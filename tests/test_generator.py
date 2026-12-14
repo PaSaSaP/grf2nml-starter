@@ -1,7 +1,10 @@
 import ast
 import unittest
 
-from grf2nml.generator import generate_define
+from grf2nml.generator import (
+    generate_define,
+    generate_industry_production_callback,
+)
 from grf2nml.parser import Node
 
 
@@ -200,6 +203,61 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("IND_CBF_PROD_CB_256_TICKS", output)
         self.assertIn("Legacy extra callback flags:", output)
         self.assertIn("IND_CBF_EXTRA_TEXT_INDUSTRY", output)
+
+    def test_maps_industry_layouts(self) -> None:
+        node = make_define(
+            "Define(feature=INDUSTRY, id=29, props={'layouts': "
+            "[[IndustryLayout.OldTile(xofs=0, yofs=1, id=24), "
+            "IndustryLayout.NewTile(xofs=0, yofs=0, id=175), "
+            "IndustryLayout.NewTile(xofs=1, yofs=0, id=175)]]})"
+        )
+
+        output = generate_define(node)
+
+        self.assertIn("tilelayout industry_layout_29_0 {", output)
+        self.assertIn("0, 1: 24;", output)
+        self.assertIn("0, 0: industry_tile_175;", output)
+        self.assertIn("layouts: [industry_layout_29_0];", output)
+
+    def test_maps_zero_industry_production_callback(self) -> None:
+        call = ast.parse(
+            "IndustryProductionCallback(version=0, inputs=[0, 0, 0], "
+            "outputs=[0, 0], do_again=0)"
+        ).body[0].value
+        node = Node(
+            "IndustryProductionCallback",
+            None,
+            call,
+            1402,
+            "IndustryProductionCallback(...)",
+        )
+
+        output = generate_industry_production_callback(node)
+
+        self.assertIn(
+            "produce(industry_production_callback_1402, [], []);",
+            output,
+        )
+
+    def test_maps_version_two_industry_production_callback(self) -> None:
+        call = ast.parse(
+            "IndustryProductionCallback(version=2, "
+            "inputs=[(1, 3)], outputs=[(2, 4)], do_again=5)"
+        ).body[0].value
+        node = Node(
+            "IndustryProductionCallback",
+            "industry_prod_cb",
+            call,
+            1403,
+            "IndustryProductionCallback(...)",
+        )
+
+        output = generate_industry_production_callback(node)
+
+        self.assertIn("produce(industry_prod_cb,", output)
+        self.assertIn("CARGO_0x01: LOAD_TEMP(3);", output)
+        self.assertIn("CARGO_0x02: LOAD_TEMP(4);", output)
+        self.assertIn("LOAD_TEMP(5)", output)
 
 
 if __name__ == "__main__":

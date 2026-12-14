@@ -18,20 +18,20 @@ def convert(input_path: str, output_path: str) -> None:
         "// This is a partial conversion. Review every TODO before compiling.",
         "",
     ]
-    output = "\n\n".join(header + chunks) + "\n"
+    output = "\n".join(header + chunks) + "\n"
     Path(output_path).write_text(output, encoding="utf-8")
 
-    print(f"Zapisano: {output_path}")
-    print("Rozpoznane konstrukcje:")
+    print(f"Saved: {output_path}")
+    print("Recognized constructs:")
     for kind, count in sorted(counts.items()):
         print(f"  {kind}: {count}")
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Częściowy konwerter wyjścia dekompilatora GRF do NML"
+        description="Partial converter from decompiler GRF output to NML"
     )
-    parser.add_argument("input", help="plik .txt/.py z wyjściem dekompilatora")
+    parser.add_argument("input", help="decompiler output .txt/.py file")
     parser.add_argument("-o", "--output", default="output.nml")
     args = parser.parse_args()
 

@@ -54,7 +54,7 @@ def parse_file(path: str) -> Iterator[Node]:
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as exc:
-        raise ParseError(f"Niepoprawna składnia w {path}:{exc.lineno}: {exc.msg}") from exc
+        raise ParseError(f"Invalid syntax in {path}:{exc.lineno}: {exc.msg}") from exc
 
     for statement in tree.body:
         name = None

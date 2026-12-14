@@ -164,7 +164,7 @@ def _feature(value) -> str:
 def generate_comment(node: Node) -> str:
     args = get_positional(node)
     if not args:
-        return "// TODO: Comment bez treści"
+        return "// TODO: Comment has no text"
     return "// " + _comment_text(args[0])
 
 
@@ -192,7 +192,10 @@ def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
                     else None
                 )
                 if value is None:
-                    if key in CARGO_ACCEPTANCE_PROPERTIES and isinstance(
+                    if key == "layouts":
+                        layouts = _parse_layouts(value_node)
+                        value = layouts if layouts is not None else ast.unparse(value_node)
+                    elif key in CARGO_ACCEPTANCE_PROPERTIES and isinstance(
                         value_node, (ast.List, ast.Tuple)
                     ):
                         value = tuple(
@@ -372,6 +375,81 @@ def _decode_random_sounds(value: object) -> list[int] | None:
     return None
 
 
+def _parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | None:
+    if not isinstance(value_node, ast.Call):
+        return None
+    if not isinstance(value_node.func, ast.Attribute):
+        return None
+    kind = value_node.func.attr
+    keyword_values = {
+        keyword.arg: _expression_value(keyword.value)
+        for keyword in value_node.keywords
+        if keyword.arg is not None
+    }
+    xofs = keyword_values.get("xofs")
+    yofs = keyword_values.get("yofs")
+    if not isinstance(xofs, int) or not isinstance(yofs, int):
+        return None
+    if kind == "OldTile":
+        tile_id = keyword_values.get("id")
+        if not isinstance(tile_id, int):
+            return None
+        return ("old", xofs, yofs, tile_id)
+    if kind == "NewTile":
+        tile_id = keyword_values.get("id")
+        if not isinstance(tile_id, int):
+            return None
+        return ("new", xofs, yofs, tile_id)
+    if kind == "Clear":
+        return ("clear", xofs, yofs, None)
+    return None
+
+
+def _parse_layouts(value: ast.AST) -> list[list[tuple[str, int, int, object]]] | None:
+    if not isinstance(value, ast.List):
+        return None
+    layouts = []
+    for layout_node in value.elts:
+        if not isinstance(layout_node, ast.List):
+            return None
+        layout = []
+        for tile_node in layout_node.elts:
+            parsed = _parse_layout_tile(tile_node)
+            if parsed is None:
+                return None
+            layout.append(parsed)
+        layouts.append(layout)
+    return layouts
+
+
+def _format_industry_layouts(
+    industry_id: object,
+    layouts: object,
+) -> tuple[str | None, str | None]:
+    if not isinstance(layouts, list):
+        return None, "// TODO: Cannot decode industry layouts"
+
+    blocks = []
+    layout_names = []
+    for layout_index, layout in enumerate(layouts):
+        layout_name = f"industry_layout_{industry_id}_{layout_index}"
+        layout_names.append(layout_name)
+        block = [f"tilelayout {layout_name} {{"]
+        for tile_kind, xofs, yofs, tile_id in layout:
+            if tile_kind == "old":
+                tile = str(tile_id)
+            elif tile_kind == "new":
+                tile = f"industry_tile_{tile_id}"
+            else:
+                tile = "clear"
+            block.append(f"    {xofs}, {yofs}: {tile};")
+        block.append("}")
+        blocks.append("\n".join(block))
+
+    layouts_property = f"layouts: [{', '.join(layout_names)}];"
+    return layouts_property, "\n".join(blocks)
+
+
 def _cargo_nml_label(cargo_id: int) -> str:
     return f"CARGO_0x{cargo_id:02X}"
 
@@ -452,12 +530,22 @@ def _generate_industry_define(
     industry_id: object, props: list[tuple[str, object]]
 ) -> str:
     props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
+    prop_values = dict(props)
+
+    prefix = ""
+    layouts_property = None
+    if "layouts" in prop_values:
+        layouts_property, layout_blocks = _format_industry_layouts(
+            industry_id, prop_values["layouts"]
+        )
+        if layout_blocks:
+            prefix = layout_blocks + "\n\n"
+
     lines = [
         f"item(FEAT_INDUSTRIES, industry_{industry_id}, {industry_id}) {{",
         "    property {",
     ]
 
-    prop_values = dict(props)
     production_value = prop_values.get("production_cargo")
     acceptance_value = prop_values.get("acceptance_cargo")
     produced_cargos = (
@@ -487,6 +575,15 @@ def _generate_industry_define(
     cargo_types_emitted = not cargo_types
 
     for source_name, value in props:
+        if source_name == "layouts":
+            if layouts_property is not None:
+                lines.append(f"        {layouts_property}")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode industry layouts: {value!r}"
+                )
+            continue
+
         if source_name in {
             "production_cargo",
             "acceptance_cargo",
@@ -715,7 +812,8 @@ def _generate_industry_define(
         lines.append(f"        {target_name}: {value};")
 
     lines.extend(["    }", "}"])
-    return "\n".join(lines)
+    item = "\n".join(lines)
+    return prefix + item if prefix else item
 
 
 def generate_define(node: Node) -> str:
@@ -892,10 +990,89 @@ def generate_define(node: Node) -> str:
 def generate_stub(node: Node) -> str:
     label = node.name or node.kind
     return (
-        f"// TODO: {node.kind} (linia {node.line})"
-        + (f", nazwa źródłowa: {label}" if node.name else "")
-        + "\n// Konstrukcja rozpoznana, generator jeszcze jej nie obsługuje."
+        f"// TODO: {node.kind} (line {node.line})"
+        + (f", source name: {label}" if node.name else "")
+        + "\n// Recognized construct is not supported by the generator yet."
     )
+
+
+def generate_industry_production_callback(node: Node) -> str:
+    args = get_arguments(node)
+    version = args.get("version")
+    callback_name = node.name or f"industry_production_callback_{node.line}"
+    inputs = args.get("inputs", [])
+    outputs = args.get("outputs", [])
+    do_again = args.get("do_again", 0)
+
+    lines = [
+        f"// IndustryProductionCallback version {version}",
+    ]
+
+    if version == 0:
+        if (
+            isinstance(inputs, (tuple, list))
+            and isinstance(outputs, (tuple, list))
+            and all(value == 0 for value in inputs)
+            and all(value == 0 for value in outputs)
+            and do_again == 0
+        ):
+            lines.append(f"produce({callback_name}, [], []);")
+        else:
+            lines.append(
+                f"// TODO: Version 0 fixed-cargo production callback "
+                f"requires cargo labels; inputs={inputs!r}, "
+                f"outputs={outputs!r}, do_again={do_again!r}"
+            )
+        return "\n".join(lines)
+
+    if version == 1:
+        lines.append(
+            "// TODO: Version 1 uses temporary registers for input/output "
+            "amounts; assign accepted and produced cargo labels before generating this produce block."
+        )
+        lines.append(
+            f"// inputs={inputs!r}, outputs={outputs!r}, do_again={do_again!r}"
+        )
+        return "\n".join(lines)
+
+    if version == 2:
+        consume_pairs = []
+        if isinstance(inputs, (tuple, list)):
+            for item in inputs:
+                if isinstance(item, (tuple, list)) and len(item) == 2:
+                    cargo_id, register = item
+                    if isinstance(cargo_id, int) and isinstance(register, int):
+                        consume_pairs.append(
+                            f"CARGO_0x{cargo_id:02X}: LOAD_TEMP({register});"
+                        )
+        produce_pairs = []
+        if isinstance(outputs, (tuple, list)):
+            for item in outputs:
+                if isinstance(item, (tuple, list)) and len(item) == 2:
+                    cargo_id, register = item
+                    if isinstance(cargo_id, int) and isinstance(register, int):
+                        produce_pairs.append(
+                            f"CARGO_0x{cargo_id:02X}: LOAD_TEMP({register});"
+                        )
+
+        if consume_pairs or produce_pairs:
+            lines.append(f"// TODO: Replace CARGO_0xXX placeholders with cargo labels.")
+            lines.append(f"produce({callback_name},")
+            lines.append("    [" + " ".join(consume_pairs) + "],")
+            lines.append("    [" + " ".join(produce_pairs) + "]")
+            if isinstance(do_again, int):
+                lines.append(f"    , LOAD_TEMP({do_again}))")
+            else:
+                lines.append(")")
+        else:
+            lines.append(
+                "// TODO: Cannot decode version 2 cargo/register pairs "
+                f"inputs={inputs!r}, outputs={outputs!r}"
+            )
+        return "\n".join(lines)
+
+    lines.append(f"// TODO: Unsupported production callback version {version!r}")
+    return "\n".join(lines)
 
 
 def generate_node(node: Node) -> str:
@@ -903,6 +1080,8 @@ def generate_node(node: Node) -> str:
         return generate_comment(node)
     if node.kind == "Define":
         return generate_define(node)
+    if node.kind == "IndustryProductionCallback":
+        return generate_industry_production_callback(node)
     if node.kind in STUB_KINDS:
         return generate_stub(node)
-    return f"// TODO: Brak generatora dla {node.kind} (linia {node.line})"
+    return f"// TODO: No generator for {node.kind} (line {node.line})"
