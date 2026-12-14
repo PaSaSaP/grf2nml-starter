@@ -11,7 +11,6 @@ FEATURE_NAMES = {
 DEFINE_PROPERTY_MAP = {
     "substitute_type": "substitute",
     "land_shape_flags": "land_shape_flags",
-    "cb_flags": "callback_flags",
     "anim_speed": "animation_speed",
     "cb25_triggers": "animation_triggers",
     "flags": "special_flags",
@@ -37,6 +36,23 @@ LAND_SHAPE_FLAGS = (
     (0x10, "LSF_ONLY_ON_FLAT_LAND"),
     (0x20, "LSF_ALLOW_ON_WATER"),
 )
+
+INDUSTRY_TILE_SPECIAL_FLAGS = (
+    (0x01, "INDTILE_FLAG_RANDOM_ANIMATION"),
+    (0x02, "INDTILE_FLAG_ACCEPT_ALL"),
+)
+
+CARGO_ACCEPTANCE_PROPERTIES = {
+    "tile_acceptance_1",
+    "tile_acceptance_2",
+    "tile_acceptance_3",
+}
+
+BITMASK_PROPERTIES = {
+    "land_shape_flags",
+    "cb25_triggers",
+    "flags",
+}
 
 
 def _comment_text(value) -> str:
@@ -84,16 +100,31 @@ def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
             except (ValueError, TypeError):
                 value = (
                     _integer_expression(value_node)
-                    if key == "land_shape_flags"
+                    if key in BITMASK_PROPERTIES
                     else None
                 )
                 if value is None:
-                    value = ast.unparse(value_node)
+                    if key in CARGO_ACCEPTANCE_PROPERTIES and isinstance(
+                        value_node, (ast.List, ast.Tuple)
+                    ):
+                        value = tuple(
+                            _expression_value(element)
+                            for element in value_node.elts
+                        )
+                    else:
+                        value = ast.unparse(value_node)
             properties.append((str(key), value))
         return properties
     if isinstance(fallback, dict):
         return list(fallback.items())
     return None
+
+
+def _expression_value(node: ast.AST) -> object:
+    try:
+        return ast.literal_eval(node)
+    except (ValueError, TypeError):
+        return ast.unparse(node)
 
 
 def _integer_expression(node: ast.AST) -> int | None:
@@ -117,24 +148,82 @@ def _integer_expression(node: ast.AST) -> int | None:
     return None
 
 
-def _format_land_shape_flags(value: object) -> tuple[str, str | None]:
+def _format_bitmask(
+    value: object,
+    named_flags: tuple[tuple[int, str], ...] = (),
+    field_name: str = "flags",
+) -> tuple[str, str | None]:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         return str(value), None
 
-    parts = [name for mask, name in LAND_SHAPE_FLAGS if value & mask]
-    known_mask = sum(mask for mask, _ in LAND_SHAPE_FLAGS)
-    unknown_bits = value & ~known_mask
-    if unknown_bits:
-        parts.append(f"0x{unknown_bits:X}")
+    parts = []
+    remaining = value
+    for mask, name in named_flags:
+        if value & mask:
+            parts.append(name)
+            remaining &= ~mask
+    if remaining:
+        parts.append(f"0x{remaining:X}")
     if not parts:
-        return "0", None
+        return "0x0", None
 
     todo = (
-        f"// TODO: Unmapped land_shape_flags bits: 0x{unknown_bits:X}"
-        if unknown_bits
+        f"// TODO: Unmapped {field_name} bits: 0x{remaining:X}"
+        if remaining
         else None
     )
     return " | ".join(parts), todo
+
+
+def _decode_tile_acceptance(value: object) -> list[tuple[object, int]] | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        if not 0 <= value <= 0xFFFF:
+            return None
+        cargo_id = value & 0xFF
+        amount = (value >> 8) & 0xFF
+    elif isinstance(value, (tuple, list)) and len(value) == 2:
+        cargo_id, amount = value
+        if not isinstance(amount, int) or isinstance(amount, bool):
+            return None
+        if isinstance(cargo_id, bool) or not isinstance(cargo_id, (int, str)):
+            return None
+        if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
+            return None
+        if isinstance(cargo_id, str) and not cargo_id.strip():
+            return None
+    else:
+        return None
+
+    if amount == 0:
+        return []
+    if not 0 < amount <= 0xFF:
+        return None
+    return [(cargo_id, amount)]
+
+
+def _format_animation_info(value: object) -> tuple[str | None, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None, "// TODO: Cannot decode anim_info into animation_info"
+    if value == 0xFFFF:
+        return None, None
+    if not 0 <= value <= 0xFFFF:
+        return None, "// TODO: anim_info must be a 16-bit value"
+
+    mode, frames_minus_one = value >> 8, value & 0xFF
+    if mode not in (0, 1):
+        return None, f"// TODO: Reserved anim_info mode 0x{mode:02X}"
+    frames = frames_minus_one + 1
+
+    animation_mode = (
+        "ANIMATION_LOOPING" if mode == 1 else "ANIMATION_NON_LOOPING"
+    )
+    warning = (
+        f"// WARNING: {frames} animation frames may cause problems "
+        "because the count exceeds 253"
+        if frames > 253
+        else None
+    )
+    return f"[{animation_mode}, {frames}]", warning
 
 
 def generate_define(node: Node) -> str:
@@ -163,15 +252,68 @@ def generate_define(node: Node) -> str:
     if feature == "FEAT_INDUSTRYTILES":
         props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
 
-    for source_name, value in props:
+    cargo_acceptance: list[tuple[object, int]] = []
+    cargo_errors: dict[int, str] = {}
+    cargo_property_indices = [
+        index
+        for index, (source_name, _) in enumerate(props)
+        if source_name in CARGO_ACCEPTANCE_PROPERTIES
+    ]
+    for index in cargo_property_indices:
+        source_name, value = props[index]
+        decoded = _decode_tile_acceptance(value)
+        if decoded is None:
+            cargo_errors[index] = (
+                f"// TODO: Cannot decode {source_name} as cargo acceptance"
+            )
+        else:
+            cargo_acceptance.extend(decoded)
+
+    first_cargo_property = (
+        cargo_property_indices[0] if cargo_property_indices else None
+    )
+
+    for index, (source_name, value) in enumerate(props):
+        if feature == "FEAT_INDUSTRYTILES":
+            if source_name in CARGO_ACCEPTANCE_PROPERTIES:
+                if index in cargo_errors:
+                    lines.append(f"        {cargo_errors[index]}")
+                if index == first_cargo_property and cargo_acceptance:
+                    cargo_pairs = ", ".join(
+                        f"[{cargo_id}, {amount}]"
+                        for cargo_id, amount in cargo_acceptance
+                    )
+                    lines.append(f"        accepted_cargos: [{cargo_pairs}];")
+                continue
+            if source_name == "cb_flags":
+                lines.append(
+                    "        // TODO: Legacy callback flags are not emitted; "
+                    "handle callbacks in graphics {}."
+                )
+                continue
+            if source_name == "anim_info":
+                animation_info, todo = _format_animation_info(value)
+                if todo is not None:
+                    lines.append(f"        {todo}")
+                if animation_info is not None:
+                    lines.append(f"        animation_info: {animation_info};")
+                continue
+
         target_name = DEFINE_PROPERTY_MAP.get(source_name)
         if target_name is None:
             lines.append(
                 f"        // TODO: Unsupported property {source_name!r}: {value!r}"
             )
             continue
-        if feature == "FEAT_INDUSTRYTILES" and source_name == "land_shape_flags":
-            formatted_value, todo = _format_land_shape_flags(value)
+        if feature == "FEAT_INDUSTRYTILES" and source_name in BITMASK_PROPERTIES:
+            named_flags = ()
+            if source_name == "land_shape_flags":
+                named_flags = LAND_SHAPE_FLAGS
+            elif source_name == "flags":
+                named_flags = INDUSTRY_TILE_SPECIAL_FLAGS
+            formatted_value, todo = _format_bitmask(
+                value, named_flags, source_name
+            )
             if todo is not None:
                 lines.append(f"        {todo}")
             value = formatted_value
