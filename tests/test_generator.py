@@ -80,9 +80,12 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "INDTILE_FLAG_ACCEPT_ALL;",
             output,
         )
-        self.assertIn("animation_triggers: 0x11;", output)
-        self.assertIn("TODO: Unmapped cb25_triggers bits: 0x11", output)
-        self.assertIn("TODO: Legacy callback flags", output)
+        self.assertIn(
+            "animation_triggers: ANIM_TRIGGER_INDTILE_CONSTRUCTION_STATE "
+            "| ANIM_TRIGGER_INDTILE_DISTRIBUTES_CARGO;",
+            output,
+        )
+        self.assertIn("Legacy callback flags are handled", output)
         self.assertNotIn("callback_flags:", output)
 
     def test_keeps_256_frame_animation_and_warns(self) -> None:
@@ -97,6 +100,47 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "WARNING: animation_info frame count clamped from 256 to 253",
             output,
         )
+
+    def test_combines_industry_cargo_matrix_into_cargo_types(self) -> None:
+        node = make_define(
+            "Define(feature=INDUSTRY, id=30, props={"
+            "'production_cargo': 3076, "
+            "'acceptance_cargo': 4294967052, "
+            "'production_multipliers': (8, 4), "
+            "'input_mult1': 0x01000100})"
+        )
+
+        output = generate_define(node)
+
+        self.assertIn("produce_cargo(CARGO_0x04, 8)", output)
+        self.assertIn("produce_cargo(CARGO_0x0C, 4)", output)
+        self.assertIn(
+            "accept_cargo(CARGO_0x0C, "
+            "produce_cargo(CARGO_0x04, 1), "
+            "produce_cargo(CARGO_0x0C, 1))",
+            output,
+        )
+
+    def test_maps_industry_tile_modern_list_and_flags(self) -> None:
+        node = make_define(
+            "Define(feature='INDUSTRY_TILE', id=16, props={"
+            "'tile_acceptance_list': (1, 8, 2, 4), "
+            "'cb25_triggers': 3, "
+            "'cb_flags': 0x50})"
+        )
+
+        output = generate_define(node)
+
+        self.assertIn(
+            "accepted_cargos: [[CARGO_0x01, 8], [CARGO_0x02, 4]];",
+            output,
+        )
+        self.assertIn(
+            "ANIM_TRIGGER_INDTILE_CONSTRUCTION_STATE",
+            output,
+        )
+        self.assertIn("INDTILE_CBF_SLOPE_IS_SUITABLE", output)
+        self.assertIn("INDTILE_CBF_AUTOSLOPE", output)
 
     def test_maps_industry_define_properties(self) -> None:
         node = make_define(
@@ -138,8 +182,10 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output,
         )
         self.assertIn("fund_cost_multiplier: 255;", output)
-        self.assertIn("production_cargo: [4, 12];", output)
-        self.assertIn("acceptance_cargo: [12];", output)
+        self.assertIn("cargo_types: [", output)
+        self.assertIn("produce_cargo(CARGO_0x04, 0)", output)
+        self.assertIn("produce_cargo(CARGO_0x0C, 0)", output)
+        self.assertIn("accept_cargo(CARGO_0x0C)", output)
         self.assertIn("random_sound_effects: [0x34, 0x39, 0x44, 0x48];", output)
         self.assertIn("conflicting_ind_types: [];", output)
         self.assertIn(

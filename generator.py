@@ -45,6 +45,7 @@ INDUSTRY_TILE_SPECIAL_FLAGS = (
 
 INDUSTRY_PROPERTY_MAP = {
     "substitute_type": "substitute",
+    "override_type": "override",
     "production_flags": "life_type",
     "fund_cost": "fund_cost_multiplier",
     "minimal_distributed": "min_cargo_distr",
@@ -109,6 +110,24 @@ INDUSTRY_EXTRA_CALLBACK_FLAGS = (
     (0x10, "IND_CBF_CARGO_INPUT"),
     (0x20, "IND_CBF_CARGO_OUTPUT"),
     (0x40, "IND_CBF_INITIAL_PRODUCTION_LEVEL"),
+)
+
+INDUSTRY_TILE_CALLBACK_FLAGS = (
+    (0x01, "INDTILE_CBF_ANIM_NEXT_FRAME"),
+    (0x02, "INDTILE_CBF_ANIM_SPEED"),
+    (0x04, "INDTILE_CBF_CARGO_AMOUNT_ACCEPT"),
+    (0x08, "INDTILE_CBF_CARGO_TYPE_ACCEPT"),
+    (0x10, "INDTILE_CBF_SLOPE_IS_SUITABLE"),
+    (0x20, "INDTILE_CBF_FOUNDATIONS"),
+    (0x40, "INDTILE_CBF_AUTOSLOPE"),
+)
+
+INDUSTRY_TILE_ANIMATION_TRIGGERS = (
+    (0x01, "ANIM_TRIGGER_INDTILE_CONSTRUCTION_STATE"),
+    (0x02, "ANIM_TRIGGER_INDTILE_TILE_LOOP"),
+    (0x04, "ANIM_TRIGGER_INDTILE_INDUSTRY_LOOP"),
+    (0x08, "ANIM_TRIGGER_INDTILE_RECEIVED_CARGO"),
+    (0x10, "ANIM_TRIGGER_INDTILE_DISTRIBUTES_CARGO"),
 )
 
 CARGO_ACCEPTANCE_PROPERTIES = {
@@ -353,6 +372,82 @@ def _decode_random_sounds(value: object) -> list[int] | None:
     return None
 
 
+def _cargo_nml_label(cargo_id: int) -> str:
+    return f"CARGO_0x{cargo_id:02X}"
+
+
+def _format_factor_256(value: int) -> str:
+    if value % 256 == 0:
+        return str(value // 256)
+    return f"{value / 256:.4f}".rstrip("0").rstrip(".")
+
+
+def _industry_cargo_types(
+    produced_cargos: list[int],
+    accepted_cargos: list[int],
+    production_multipliers: object,
+    input_multipliers: object,
+) -> tuple[list[str], str | None]:
+    entries: list[str] = []
+    for cargo_id in produced_cargos:
+        rate = 0
+        if isinstance(production_multipliers, (tuple, list)):
+            index = produced_cargos.index(cargo_id)
+            if index < len(production_multipliers):
+                candidate = production_multipliers[index]
+                if isinstance(candidate, int) and not isinstance(candidate, bool):
+                    rate = candidate & 0xFF
+        elif isinstance(production_multipliers, int) and not isinstance(
+            production_multipliers, bool
+        ):
+            index = produced_cargos.index(cargo_id)
+            rate = (production_multipliers >> (8 * index)) & 0xFF
+        entries.append(
+            f"produce_cargo({_cargo_nml_label(cargo_id)}, {rate})"
+        )
+
+    for input_index, cargo_id in enumerate(accepted_cargos[:3]):
+        matrix_entry = None
+        if isinstance(input_multipliers, (tuple, list)):
+            if input_index < len(input_multipliers):
+                matrix_entry = input_multipliers[input_index]
+        elif isinstance(input_multipliers, dict):
+            matrix_entry = input_multipliers.get(f"input_mult{input_index + 1}")
+
+        if isinstance(matrix_entry, int) and not isinstance(matrix_entry, bool):
+            low = matrix_entry & 0xFFFF
+            high = (matrix_entry >> 16) & 0xFFFF
+            outputs = []
+            for output_index, output_cargo_id in enumerate(produced_cargos[:2]):
+                factor = low if output_index == 0 else high
+                if factor:
+                    outputs.append(
+                        f"produce_cargo({_cargo_nml_label(output_cargo_id)}, "
+                        f"{_format_factor_256(factor)})"
+                    )
+            if outputs:
+                entries.append(
+                    f"accept_cargo({_cargo_nml_label(cargo_id)}, "
+                    f"{', '.join(outputs)})"
+                )
+            else:
+                entries.append(
+                    f"accept_cargo({_cargo_nml_label(cargo_id)})"
+                )
+        else:
+            entries.append(
+                f"accept_cargo({_cargo_nml_label(cargo_id)})"
+            )
+
+    warning = (
+        "// TODO: Cargo labels CARGO_0xXX are placeholders; replace them "
+        "with cargo labels from the cargo translation table."
+        if produced_cargos or accepted_cargos
+        else None
+    )
+    return entries, warning
+
+
 def _generate_industry_define(
     industry_id: object, props: list[tuple[str, object]]
 ) -> str:
@@ -362,7 +457,56 @@ def _generate_industry_define(
         "    property {",
     ]
 
+    prop_values = dict(props)
+    production_value = prop_values.get("production_cargo")
+    acceptance_value = prop_values.get("acceptance_cargo")
+    produced_cargos = (
+        _decode_industry_cargos(production_value, 2, 2)
+        if production_value is not None
+        else []
+    ) or []
+    accepted_cargos = (
+        _decode_industry_cargos(acceptance_value, 4, 3)
+        if acceptance_value is not None
+        else []
+    ) or []
+    production_multipliers = prop_values.get("production_multipliers")
+    if production_multipliers is None:
+        production_multipliers = prop_values.get("produciton_multipliers")
+    input_multipliers = {
+        source_name: prop_values[source_name]
+        for source_name in ("input_mult1", "input_mult2", "input_mult3")
+        if source_name in prop_values
+    }
+    cargo_types, cargo_warning = _industry_cargo_types(
+        produced_cargos,
+        accepted_cargos,
+        production_multipliers,
+        input_multipliers,
+    )
+    cargo_types_emitted = not cargo_types
+
     for source_name, value in props:
+        if source_name in {
+            "production_cargo",
+            "acceptance_cargo",
+            "production_multipliers",
+            "produciton_multipliers",
+            "acceptance_multipliers",
+            "input_mult1",
+            "input_mult2",
+            "input_mult3",
+        }:
+            if not cargo_types_emitted:
+                if cargo_warning:
+                    lines.append(f"        {cargo_warning}")
+                lines.append("        cargo_types: [")
+                for entry in cargo_types:
+                    lines.append(f"            {entry},")
+                lines.append("        ];")
+                cargo_types_emitted = True
+            continue
+
         cargo_property = INDUSTRY_CARGO_PROPERTIES.get(source_name)
         if cargo_property is not None:
             target_name, byte_count, cargo_count = cargo_property
@@ -626,6 +770,66 @@ def generate_define(node: Node) -> str:
 
     for index, (source_name, value) in enumerate(props):
         if feature == "FEAT_INDUSTRYTILES":
+            if source_name == "override_type":
+                lines.append(f"        override: {value};")
+                continue
+            if source_name in {
+                "tile_acceptance_list",
+                "accepted_cargos",
+            }:
+                entries = []
+                if isinstance(value, (tuple, list)):
+                    if source_name == "tile_acceptance_list":
+                        for pair_index in range(0, len(value) - 1, 2):
+                            cargo_id = value[pair_index]
+                            amount = value[pair_index + 1]
+                            if (
+                                isinstance(cargo_id, int)
+                                and not isinstance(cargo_id, bool)
+                                and isinstance(amount, int)
+                                and not isinstance(amount, bool)
+                            ):
+                                entries.append(
+                                    f"[CARGO_0x{cargo_id:02X}, {amount}]"
+                                )
+                    else:
+                        for pair in value:
+                            if isinstance(pair, (tuple, list)) and len(pair) == 2:
+                                cargo_id, amount = pair
+                                if isinstance(cargo_id, (int, str)) and isinstance(
+                                    amount, int
+                                ):
+                                    cargo_label = (
+                                        f"CARGO_0x{cargo_id:02X}"
+                                        if isinstance(cargo_id, int)
+                                        else cargo_id
+                                    )
+                                    entries.append(f"[{cargo_label}, {amount}]")
+                if entries:
+                    lines.append(
+                        "        // TODO: Replace CARGO_0xXX placeholders "
+                        "with cargo labels from the cargo translation table."
+                    )
+                    lines.append(
+                        f"        accepted_cargos: [{', '.join(entries)}];"
+                    )
+                else:
+                    lines.append(
+                        f"        // TODO: Cannot decode {source_name}: {value!r}"
+                    )
+                continue
+            if source_name == "badges":
+                if isinstance(value, (tuple, list)):
+                    formatted_badges = ", ".join(
+                        repr(badge) if isinstance(badge, str) else str(badge)
+                        for badge in value
+                    )
+                    lines.append(
+                            f"        badges: [{formatted_badges}];"
+                    )
+                else:
+                    lines.append(f"        // TODO: Cannot decode badges: {value!r}")
+                continue
             if source_name in CARGO_ACCEPTANCE_PROPERTIES:
                 if index in cargo_errors:
                     lines.append(f"        {cargo_errors[index]}")
@@ -637,9 +841,17 @@ def generate_define(node: Node) -> str:
                     lines.append(f"        accepted_cargos: [{cargo_pairs}];")
                 continue
             if source_name == "cb_flags":
+                formatted_value, todo = _format_bitmask(
+                    value,
+                    INDUSTRY_TILE_CALLBACK_FLAGS,
+                    source_name,
+                )
+                if todo is not None:
+                    lines.append(f"        {todo}")
                 lines.append(
-                    "        // TODO: Legacy callback flags are not emitted; "
-                    "handle callbacks in graphics {}."
+                    "        // Legacy callback flags are handled through "
+                    "the modern callbacks block: "
+                    f"{formatted_value}"
                 )
                 continue
             if source_name == "anim_info":
@@ -662,6 +874,8 @@ def generate_define(node: Node) -> str:
                 named_flags = LAND_SHAPE_FLAGS
             elif source_name == "flags":
                 named_flags = INDUSTRY_TILE_SPECIAL_FLAGS
+            elif source_name == "cb25_triggers":
+                named_flags = INDUSTRY_TILE_ANIMATION_TRIGGERS
             formatted_value, todo = _format_bitmask(
                 value, named_flags, source_name
             )
