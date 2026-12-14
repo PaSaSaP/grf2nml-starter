@@ -1,5 +1,6 @@
 import ast
 import re
+from pathlib import Path
 
 from .parser import Node, get_arguments, get_positional
 
@@ -142,6 +143,162 @@ BITMASK_PROPERTIES = {
     "cb25_triggers",
     "flags",
 }
+
+INDUSTRY_VARIABLE_ALIASES = {
+    "waiting_cargo_1": "incoming_cargo_waiting(CARGO_INPUT_1)",
+    "waiting_cargo_2": "incoming_cargo_waiting(CARGO_INPUT_2)",
+    "waiting_cargo_3": "incoming_cargo_waiting(CARGO_INPUT_3)",
+    "produced_cargo_waiting_1": "produced_cargo_waiting(CARGO_OUTPUT_1)",
+    "produced_cargo_waiting_2": "produced_cargo_waiting(CARGO_OUTPUT_2)",
+    "produced_this_month_1": "this_month_production(CARGO_OUTPUT_1)",
+    "produced_this_month_2": "this_month_production(CARGO_OUTPUT_2)",
+    "produced_last_month_1": "last_month_production(CARGO_OUTPUT_1)",
+    "produced_last_month_2": "last_month_production(CARGO_OUTPUT_2)",
+    "transported_this_month_1": "this_month_transported(CARGO_OUTPUT_1)",
+    "transported_this_month_2": "this_month_transported(CARGO_OUTPUT_2)",
+    "transported_last_month_1": "last_month_transported(CARGO_OUTPUT_1)",
+    "transported_last_month_2": "last_month_transported(CARGO_OUTPUT_2)",
+    "transported_last_month_pct_1": "transported_last_month_pct(CARGO_OUTPUT_1)",
+    "transported_last_month_pct_2": "transported_last_month_pct(CARGO_OUTPUT_2)",
+    "production_rate_1": "production_rate(CARGO_OUTPUT_1)",
+    "production_rate_2": "production_rate(CARGO_OUTPUT_2)",
+}
+
+ACTION2_VARIABLE_TABLES: dict[str, dict[str, dict[str, object]]] = {}
+
+
+def _ast_integer(value: ast.AST) -> int | None:
+    if isinstance(value, ast.Constant) and isinstance(value.value, int):
+        return value.value
+    if isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.USub):
+        operand = _ast_integer(value.operand)
+        return -operand if operand is not None else None
+    if isinstance(value, ast.BinOp):
+        left = _ast_integer(value.left)
+        right = _ast_integer(value.right)
+        if left is not None and right is not None:
+            if isinstance(value.op, ast.BitOr):
+                return left | right
+            if isinstance(value.op, ast.BitAnd):
+                return left & right
+            if isinstance(value.op, ast.BitXor):
+                return left ^ right
+    return None
+
+
+def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
+    variable_file = Path(__file__).parent / "external_doc" / "action2var_variables.py"
+    if not variable_file.is_file():
+        return {}
+
+    try:
+        tree = ast.parse(variable_file.read_text(encoding="utf-8"), filename=str(variable_file))
+    except (OSError, SyntaxError):
+        return {}
+
+    assignments: dict[str, ast.Dict] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            target = statement.targets[0]
+            if isinstance(target, ast.Name) and isinstance(statement.value, ast.Dict):
+                assignments[target.id] = statement.value
+
+    def parse_table(table_name: str, seen: set[str] | None = None) -> dict[str, dict[str, object]]:
+        if seen is None:
+            seen = set()
+        if table_name in seen:
+            return {}
+        seen = seen | {table_name}
+        table_node = assignments.get(table_name)
+        if table_node is None:
+            return {}
+
+        table: dict[str, dict[str, object]] = {}
+        for key_node, value_node in zip(table_node.keys, table_node.values):
+            if key_node is None and isinstance(value_node, ast.Name):
+                table.update(parse_table(value_node.id, seen))
+                continue
+            if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
+                continue
+            if not isinstance(value_node, ast.Dict):
+                continue
+
+            entry: dict[str, object] = {}
+            for entry_key_node, entry_value_node in zip(
+                value_node.keys, value_node.values
+            ):
+                if not isinstance(entry_key_node, ast.Constant):
+                    continue
+                entry_key = entry_key_node.value
+                if not isinstance(entry_key, str):
+                    continue
+                if entry_key in {"var", "start", "size"}:
+                    integer = _ast_integer(entry_value_node)
+                    if integer is not None:
+                        entry[entry_key] = integer
+                elif entry_key == "replaced_by":
+                    if isinstance(entry_value_node, ast.Constant):
+                        entry[entry_key] = entry_value_node.value
+                elif entry_key in {"param_function", "value_function"}:
+                    if isinstance(entry_value_node, ast.Name):
+                        entry[entry_key] = entry_value_node.id
+                    elif isinstance(entry_value_node, ast.Call):
+                        if isinstance(entry_value_node.func, ast.Name):
+                            entry[entry_key] = entry_value_node.func.id
+
+            if "var" in entry:
+                table[key_node.value] = entry
+        return table
+
+    global_table = parse_table("varact2_globalvars")
+    feature_tables: dict[str, dict[str, dict[str, object]]] = {
+        "FEAT_GLOBALVARS": global_table,
+    }
+
+    table_by_feature = {
+        "FEAT_TRAINS": "varact2vars_trains",
+        "FEAT_ROADVEHS": "varact2vars_roadvehs",
+        "FEAT_SHIPS": "varact2vars_ships",
+        "FEAT_AIRCRAFT": "varact2vars_aircraft",
+        "FEAT_STATIONS": "varact2vars_stations",
+        "FEAT_CANALS": "varact2vars_canals",
+        "FEAT_HOUSES": "varact2vars_houses",
+        "FEAT_INDUSTRYTILES": "varact2vars_industrytiles",
+        "FEAT_INDUSTRIES": "varact2vars_industries",
+        "FEAT_AIRPORTS": "varact2vars_airports",
+        "FEAT_OBJECTS": "varact2vars_objects",
+        "FEAT_RAILTYPES": "varact2vars_railtype",
+        "FEAT_AIRPORTTILES": "varact2vars_airporttiles",
+        "FEAT_ROADTYPES": "varact2vars_roadtype",
+        "FEAT_TRAMTYPES": "varact2vars_tramtype",
+        "FEAT_ROADSTOPS": "varact2vars_roadstop",
+        "FEAT_BADGES": "varact2vars_badges",
+    }
+    sixty_table_by_feature = {
+        "FEAT_STATIONS": "varact2vars60x_stations",
+        "FEAT_HOUSE": "varact2vars60x_houses",
+        "FEAT_HOUSES": "varact2vars60x_houses",
+        "FEAT_INDUSTRYTILES": "varact2vars60x_industrytiles",
+        "FEAT_INDUSTRIES": "varact2vars60x_industries",
+        "FEAT_AIRPORTS": "varact2vars60x_airports",
+        "FEAT_OBJECTS": "varact2vars60x_objects",
+        "FEAT_RAILTYPES": "varact2vars60x_railtype",
+        "FEAT_AIRPORTTILES": "varact2vars60x_airporttiles",
+        "FEAT_ROADSTOPS": "varact2vars60x_roadstop",
+    }
+
+    for feature, table_name in table_by_feature.items():
+        feature_table = dict(global_table)
+        feature_table.update(parse_table(table_name))
+        sixty_table_name = sixty_table_by_feature.get(feature)
+        if sixty_table_name:
+            feature_table.update(parse_table(sixty_table_name))
+        feature_tables[feature] = feature_table
+
+    return feature_tables
+
+
+ACTION2_VARIABLE_TABLES = _load_action2_variable_tables()
 
 
 def _comment_text(value) -> str:
@@ -999,7 +1156,15 @@ def _format_register_address(address: str) -> str:
     return address
 
 
-def _format_var_inner(arguments: str) -> str:
+def _parse_packed_tile_offset(value: int, param_name: str) -> str:
+    x = value & 0xF
+    y = (value >> 4) & 0xF
+    x = x - 16 if x >= 8 else x
+    y = y - 16 if y >= 8 else y
+    return f"{param_name}({x}, {y})"
+
+
+def _format_var_inner(arguments: str, feature: str = "") -> str:
     first, *rest = [part.strip() for part in arguments.split(",", 1)]
     variable = first.strip()
     options = rest[0] if rest else ""
@@ -1010,6 +1175,91 @@ def _format_var_inner(arguments: str) -> str:
 
     shift_match = re.search(r"\bshift\s*=\s*([^,\s]+)", options)
     mask_match = re.search(r"\band\s*=\s*([^,\s]+)", options)
+    param_match = re.search(r"\bparam\s*=\s*\(([^)]*)\)", options)
+
+    variable_id = int(variable, 16)
+    shift = shift_match.group(1) if shift_match else "0"
+    if shift.isdigit():
+        shift = str(int(shift, 10))
+    else:
+        try:
+            shift = str(int(shift, 16 if shift.lower().startswith("0x") else 10))
+        except ValueError:
+            pass
+    shift_value = 0
+    try:
+        shift_value = int(shift, 0)
+    except ValueError:
+        pass
+
+    table = ACTION2_VARIABLE_TABLES.get(feature, {})
+    matching_entry_name = None
+    matching_entry = None
+    for entry_name, entry in table.items():
+        if entry.get("var") != variable_id:
+            continue
+        entry_start = entry.get("start", 0)
+        if entry_start == shift_value:
+            mask = mask_match.group(1) if mask_match else None
+            if mask is not None:
+                try:
+                    mask_value = int(
+                        mask,
+                        16 if mask.lower().startswith("0x") else 10,
+                    )
+                    expected_size = mask_value.bit_length()
+                    if entry.get("size") not in (expected_size, 32):
+                        continue
+                except ValueError:
+                    pass
+            matching_entry_name = entry_name
+            matching_entry = entry
+            break
+
+    if matching_entry is not None:
+        name = str(matching_entry.get("replaced_by") or matching_entry_name)
+        param_function = matching_entry.get("param_function")
+
+        param_value = None
+        if param_match:
+            param_text = param_match.group(1).strip()
+            try:
+                param_value = int(
+                    param_text,
+                    16 if param_text.lower().startswith("0x") else 10,
+                )
+            except ValueError:
+                param_value = None
+
+        if param_function in {"signed_tile_offset", "unsigned_tile_offset"}:
+            if param_value is not None:
+                return _parse_packed_tile_offset(param_value, name)
+            return f"{name}(x, y)"
+
+        if param_function == "industry_cargotype":
+            if param_value is not None:
+                return f"{name}(CARGO_0x{param_value:02X})"
+            return f'{name}(CARGO_LABEL)'
+
+        if param_function:
+            if param_value is not None:
+                return f"{name}(0x{param_value:X})"
+            return f"{name}(param)"
+
+        result = name
+        value_function = matching_entry.get("value_function")
+        if value_function:
+            if value_function in {"value_add_constant"}:
+                return f"({result} + CONST)"
+            if value_function in {"value_equals"}:
+                return f"({result} == CONST)"
+            if value_function in {"value_mul_div"}:
+                return f"({result} * MUL / DIV)"
+            if value_function == "value_sign_extend":
+                size = int(matching_entry.get("size", 8))
+                return f"getbits({result}, 0, {size})"
+        return result
+
     if shift_match or mask_match:
         shift = shift_match.group(1) if shift_match else "0"
         if shift.isdigit():
@@ -1024,16 +1274,18 @@ def _format_var_inner(arguments: str) -> str:
         if mask_value is not None:
             amount = mask_value.bit_length()
         amount_text = str(amount) if amount is not None else f"(1 + (log2({mask})))"
-        return f"getbits(var({variable}), {shift}, {amount_text})"
+        return f"TODO_GETBITS_VAR_0x{variable_id:X}_{shift}_{amount_text}"
 
-    return f"var({variable})"
-
-
-def _format_var_expression(match: re.Match[str]) -> str:
-    return _format_var_inner(match.group(1))
+    return f"TODO_UNKNOWN_VAR_0x{variable_id:X}"
 
 
-def _format_switch_expression(code: object) -> tuple[str, str | None]:
+def _format_var_expression(match: re.Match[str], feature: str = "") -> str:
+    return _format_var_inner(match.group(1), feature)
+
+
+def _format_switch_expression(
+    code: object, feature: str = ""
+) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
 
@@ -1042,11 +1294,17 @@ def _format_switch_expression(code: object) -> tuple[str, str | None]:
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
     expression = re.sub(r"\bs>>\s*", " >> ", expression)
     expression = re.sub(r"\b([us])<<\s*", " << ", expression)
+    for old_name, modern_expression in INDUSTRY_VARIABLE_ALIASES.items():
+        expression = re.sub(
+            rf"\b{re.escape(old_name)}\b",
+            modern_expression,
+            expression,
+        )
     var_placeholders: dict[str, str] = {}
 
     def protect_var(match: re.Match[str]) -> str:
         placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
-        var_placeholders[placeholder] = _format_var_expression(match)
+        var_placeholders[placeholder] = _format_var_expression(match, feature)
         return placeholder
 
     var_parts = []
@@ -1071,7 +1329,7 @@ def _format_switch_expression(code: object) -> tuple[str, str | None]:
             end += 1
         inner = expression[open_index + 1:end - 1]
         placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
-        var_placeholders[placeholder] = _format_var_inner(inner)
+        var_placeholders[placeholder] = _format_var_inner(inner, feature)
         var_parts.append(placeholder)
         cursor = end
     expression = "".join(var_parts)
@@ -1190,7 +1448,7 @@ def generate_switch(node: Node) -> str:
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
     switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
     code = args.get("code", "")
-    expression, expression_todo = _format_switch_expression(code)
+    expression, expression_todo = _format_switch_expression(code, feature)
 
     lines = [
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"

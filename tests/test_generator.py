@@ -350,9 +350,54 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertIn("switch(FEAT_INDUSTRIES, PARENT, ref_12_1", output)
         self.assertIn("LOAD_TEMP(0x0)", output)
-        self.assertIn("getbits(var(0x7C), 24, 8)", output)
+        self.assertIn("TODO_GETBITS_VAR_0x7C", output)
         self.assertIn("LOAD_TEMP(0x4)", output)
         self.assertIn("STORE_TEMP(", output)
+
+    def test_modernizes_industry_variable_aliases(self) -> None:
+        examples = {
+            "transported_last_month_pct_1":
+                "transported_last_month_pct(CARGO_OUTPUT_1)",
+            "waiting_cargo_2":
+                "incoming_cargo_waiting(CARGO_INPUT_2)",
+            "production_rate_1":
+                "production_rate(CARGO_OUTPUT_1)",
+            "produced_this_month_2":
+                "this_month_production(CARGO_OUTPUT_2)",
+        }
+
+        for old_name, modern_expression in examples.items():
+            source = (
+                "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+                f"code='{old_name}', ranges={{}}, default=Ref(1))"
+            )
+            call = ast.parse(source).body[0].value
+            node = Node("Switch", "industry_alias_test", call, 1, source)
+
+            output = generate_switch(node)
+
+            self.assertIn(modern_expression, output)
+
+    def test_maps_action2_variables_to_named_industry_variables(self) -> None:
+        examples = {
+            "var(0x93)": "production_level",
+            "var(0x62, param=(1), shift=10, and=0x7)": "nearby_tile_terrain_type(1, 0)",
+            "var(0x71, param=(1))": "transported_last_month_pct(CARGO_0x01)",
+            "var(0x45, shift=24, and=0xf)": "founder_colour1",
+        }
+
+        for expression, modern_name in examples.items():
+            source = (
+                "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+                f"code='{expression}', ranges={{}}, default=Ref(1))"
+            )
+            call = ast.parse(source).body[0].value
+            node = Node("Switch", "industry_var_test", call, 1, source)
+
+            output = generate_switch(node)
+
+            self.assertIn(modern_name, output)
+            self.assertNotIn("var(0x", output)
 
 
 if __name__ == "__main__":
