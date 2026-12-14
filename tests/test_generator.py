@@ -4,6 +4,7 @@ import unittest
 from grf2nml.generator import (
     generate_define,
     generate_industry_production_callback,
+    generate_switch,
 )
 from grf2nml.parser import Node
 
@@ -258,6 +259,100 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("CARGO_0x01: LOAD_TEMP(3);", output)
         self.assertIn("CARGO_0x02: LOAD_TEMP(4);", output)
         self.assertIn("LOAD_TEMP(5)", output)
+
+    def test_maps_version_one_industry_production_callback_register_stubs(self) -> None:
+        call = ast.parse(
+            "IndustryProductionCallback(version=1, "
+            "inputs=[0, 1, 2], outputs=[3, 4], do_again=5)"
+        ).body[0].value
+        node = Node(
+            "IndustryProductionCallback",
+            "industry_prod_cb",
+            call,
+            1404,
+            "IndustryProductionCallback(...)",
+        )
+
+        output = generate_industry_production_callback(node)
+
+        self.assertIn(
+            "CARGO_INPUT_1: LOAD_TEMP(0x0);",
+            output,
+        )
+        self.assertIn(
+            "CARGO_INPUT_2: LOAD_TEMP(0x1);",
+            output,
+        )
+        self.assertIn(
+            "CARGO_INPUT_3: LOAD_TEMP(0x2);",
+            output,
+        )
+        self.assertIn(
+            "CARGO_OUTPUT_1: LOAD_TEMP(0x3);",
+            output,
+        )
+        self.assertIn(
+            "CARGO_OUTPUT_2: LOAD_TEMP(0x4);",
+            output,
+        )
+        self.assertIn("LOAD_TEMP(0x5)", output)
+        self.assertIn("Replace CARGO_INPUT_*", output)
+
+    def test_maps_switch_assignments_registers_and_ranges(self) -> None:
+        source = (
+            "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+            "code='TEMP[0x05] = TEMP[0x02] = TEMP[0x01] = 0', "
+            "ranges={0: Ref(1)}, default=Ref(1))"
+        )
+        call = ast.parse(source).body[0].value
+        node = Node("Switch", "ref_7_1", call, 1, source)
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, ref_7_1, "
+            "[STORE_TEMP(0, 0x05), STORE_TEMP(0, 0x02), "
+            "STORE_TEMP(0, 0x01)])",
+            output,
+        )
+        self.assertIn("0: return 1;", output)
+        self.assertIn("return 1;", output)
+
+    def test_maps_switch_expression_register_division_and_loads(self) -> None:
+        source = (
+            "Switch(feature=INDUSTRY, ref_id=16, related_scope=False, "
+            "code='TEMP[0x03] = TEMP[3] u/ 2', "
+            "ranges={0: ref_7_2}, default=ref_7_2)"
+        )
+        call = ast.parse(source).body[0].value
+        node = Node("Switch", "ref_16_2", call, 2, source)
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "STORE_TEMP(LOAD_TEMP(0x3) / 2, 0x03)",
+            output,
+        )
+        self.assertIn("0: ref_7_2;", output)
+        self.assertIn("ref_7_2;", output)
+
+    def test_maps_switch_var_getbits_expression(self) -> None:
+        source = (
+            "Switch(feature=INDUSTRY, ref_id=12, related_scope=True, "
+            "code='TEMP[0x00] = TEMP[0] - "
+            "var(0x7c, param=(1), shift=24, and=0xff) + TEMP[4]', "
+            "ranges={}, default=Ref(1))"
+        )
+        call = ast.parse(source).body[0].value
+        node = Node("Switch", "ref_12_1", call, 3, source)
+
+        output = generate_switch(node)
+
+        self.assertIn("switch(FEAT_INDUSTRIES, PARENT, ref_12_1", output)
+        self.assertIn("LOAD_TEMP(0x0)", output)
+        self.assertIn("getbits(var(0x7C), 24, 8)", output)
+        self.assertIn("LOAD_TEMP(0x4)", output)
+        self.assertIn("STORE_TEMP(", output)
 
 
 if __name__ == "__main__":

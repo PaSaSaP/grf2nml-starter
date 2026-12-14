@@ -1,4 +1,5 @@
 import ast
+import re
 
 from .parser import Node, get_arguments, get_positional
 
@@ -987,6 +988,250 @@ def generate_define(node: Node) -> str:
     return "\n".join(lines)
 
 
+def _format_register_address(address: str) -> str:
+    address = address.strip()
+    if address.lower().startswith("0x"):
+        number = int(address, 16)
+        return f"0x{number:02X}" if number < 0x10 else f"0x{number:X}"
+    elif address.isdigit():
+        number = int(address, 10)
+        return f"0x{number:X}"
+    return address
+
+
+def _format_var_inner(arguments: str) -> str:
+    first, *rest = [part.strip() for part in arguments.split(",", 1)]
+    variable = first.strip()
+    options = rest[0] if rest else ""
+    if not variable.startswith("0x") and variable.isdigit():
+        variable = f"0x{int(variable, 10):X}"
+    elif variable.lower().startswith("0x"):
+        variable = f"0x{int(variable, 16):X}"
+
+    shift_match = re.search(r"\bshift\s*=\s*([^,\s]+)", options)
+    mask_match = re.search(r"\band\s*=\s*([^,\s]+)", options)
+    if shift_match or mask_match:
+        shift = shift_match.group(1) if shift_match else "0"
+        if shift.isdigit():
+            shift = str(int(shift, 10))
+        mask = mask_match.group(1) if mask_match else "0xff"
+        mask_value = (
+            int(mask, 16 if mask.lower().startswith("0x") else 10)
+            if mask.lower().startswith("0x") or mask.isdigit()
+            else None
+        )
+        amount = None
+        if mask_value is not None:
+            amount = mask_value.bit_length()
+        amount_text = str(amount) if amount is not None else f"(1 + (log2({mask})))"
+        return f"getbits(var({variable}), {shift}, {amount_text})"
+
+    return f"var({variable})"
+
+
+def _format_var_expression(match: re.Match[str]) -> str:
+    return _format_var_inner(match.group(1))
+
+
+def _format_switch_expression(code: object) -> tuple[str, str | None]:
+    if not isinstance(code, str):
+        return str(code), "// TODO: Cannot convert non-string switch expression"
+
+    expression = code.strip()
+    expression = re.sub(r"\bu/\s*", " / ", expression)
+    expression = re.sub(r"\bu>>\s*", " >> ", expression)
+    expression = re.sub(r"\bs>>\s*", " >> ", expression)
+    expression = re.sub(r"\b([us])<<\s*", " << ", expression)
+    var_placeholders: dict[str, str] = {}
+
+    def protect_var(match: re.Match[str]) -> str:
+        placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
+        var_placeholders[placeholder] = _format_var_expression(match)
+        return placeholder
+
+    var_parts = []
+    cursor = 0
+    while True:
+        start = expression.find("var(", cursor)
+        if start < 0:
+            var_parts.append(expression[cursor:])
+            break
+        var_parts.append(expression[cursor:start])
+        open_index = start + 3
+        depth = 0
+        end = open_index
+        while end < len(expression):
+            if expression[end] == "(":
+                depth += 1
+            elif expression[end] == ")":
+                depth -= 1
+                if depth == 0:
+                    end += 1
+                    break
+            end += 1
+        inner = expression[open_index + 1:end - 1]
+        placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
+        var_placeholders[placeholder] = _format_var_inner(inner)
+        var_parts.append(placeholder)
+        cursor = end
+    expression = "".join(var_parts)
+
+    assignment_split = []
+    depth = 0
+    start = 0
+    index = 0
+    while index < len(expression):
+        char = expression[index]
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        elif char == "=" and depth == 0:
+            before = expression[index - 1] if index > 0 else ""
+            after = expression[index + 1] if index + 1 < len(expression) else ""
+            if before not in "=!<>":
+                assignment_split.append(expression[start:index].strip())
+                start = index + 1
+                index += 1
+                continue
+        index += 1
+    if start > 0:
+        assignment_split.append(expression[start:].strip())
+    if len(assignment_split) > 1:
+        value = assignment_split[-1].strip()
+        targets = assignment_split[:-1]
+        stores = []
+        for target in targets:
+            target_match = re.search(
+                r"(TEMP|PERM)\[([^\]]+)\]\s*$",
+                target,
+            )
+            if not target_match:
+                continue
+            storage, address = target_match.groups()
+            address = _format_register_address(address)
+            value_expression = re.sub(
+                r"\b(TEMP|PERM)\[([^\]]+)\]",
+                lambda match: (
+                    f"LOAD_{match.group(1)}({_format_register_address(match.group(2))})"
+                ),
+                value,
+            )
+            for placeholder, formatted in var_placeholders.items():
+                value_expression = value_expression.replace(placeholder, formatted)
+            value_expression = re.sub(r"\s+", " ", value_expression).strip()
+            function = f"STORE_{storage}"
+            stores.append(f"{function}({value_expression}, {address})")
+
+        if stores:
+            if len(stores) == 1:
+                formatted = stores[0]
+            else:
+                formatted = "[" + ", ".join(stores) + "]"
+            return formatted, None
+
+    expression = re.sub(
+        r"\b(TEMP|PERM)\[([^\]]+)\]",
+        lambda match: (
+            f"LOAD_{match.group(1)}({_format_register_address(match.group(2))})"
+        ),
+        expression,
+    )
+    for placeholder, formatted in var_placeholders.items():
+        expression = expression.replace(placeholder, formatted)
+    expression = re.sub(r"\s+", " ", expression).strip()
+    return expression, None
+
+
+def _switch_return_value(value: object) -> str:
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        if value.func.id == "Ref" and len(value.args) == 1:
+            try:
+                result = ast.literal_eval(value.args[0])
+            except (ValueError, TypeError):
+                result = ast.unparse(value.args[0])
+            if isinstance(result, int):
+                return f"return {result};"
+            return f"// TODO: Cannot decode Ref target {result!r}"
+
+    if isinstance(value, ast.Name):
+        return f"{value.id};"
+    if isinstance(value, ast.Constant):
+        if isinstance(value.value, int):
+            return f"return {value.value};"
+        if isinstance(value.value, str):
+            return f'return "{value.value}";'
+    if isinstance(value, ast.Call):
+        call = ast.unparse(value)
+        if call.startswith("Ref("):
+            return f"// TODO: Cannot decode Ref value: {call}"
+        return f"return {call};"
+    return f"// TODO: Cannot decode switch return: {ast.unparse(value)}"
+
+
+def _switch_range_key(value: ast.AST) -> str:
+    if isinstance(value, ast.Constant) and isinstance(value.value, int):
+        number = value.value
+        if 0 <= number <= 9:
+            return str(number)
+        return f"0x{number:X}"
+    if isinstance(value, ast.Tuple) and len(value.elts) == 2:
+        start = _switch_range_key(value.elts[0])
+        end = _switch_range_key(value.elts[1])
+        return f"{start} .. {end}"
+    return ast.unparse(value)
+
+
+def generate_switch(node: Node) -> str:
+    args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
+    args = get_arguments(node)
+
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    scope = "PARENT" if args.get("related_scope") is True else "SELF"
+    switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
+    code = args.get("code", "")
+    expression, expression_todo = _format_switch_expression(code)
+
+    lines = [
+        f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
+    ]
+    if expression_todo:
+        lines.append(f"    {expression_todo}")
+
+    ranges_node = args_node.get("ranges")
+    range_entries = []
+    if isinstance(ranges_node, ast.Dict):
+        for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+            if key_node is None:
+                continue
+            range_entries.append(
+                (
+                    _switch_range_key(key_node),
+                    _switch_return_value(value_node),
+                )
+            )
+    elif isinstance(ranges_node, ast.Constant) and isinstance(ranges_node.value, dict):
+        for key, value in ranges_node.value.items():
+            range_entries.append((str(key), str(value)))
+
+    for range_key, return_value in range_entries:
+        if return_value.startswith("//"):
+            lines.append(f"    {range_key}: {return_value}")
+        else:
+            lines.append(f"    {range_key}: {return_value}")
+
+    default_node = args_node.get("default")
+    if default_node is not None:
+        return_value = _switch_return_value(default_node)
+        if return_value.startswith("//"):
+            lines.append(f"    {return_value}")
+        else:
+            lines.append(f"    {return_value}")
+
+    lines.append("}")
+    return "\n".join(lines)
+
+
 def generate_stub(node: Node) -> str:
     label = node.name or node.kind
     return (
@@ -1026,13 +1271,47 @@ def generate_industry_production_callback(node: Node) -> str:
         return "\n".join(lines)
 
     if version == 1:
+        consume_pairs = []
+        if isinstance(inputs, (tuple, list)):
+            for index, register in enumerate(inputs[:3], start=1):
+                if isinstance(register, int) and not isinstance(register, bool):
+                    consume_pairs.append(
+                        f"CARGO_INPUT_{index}: LOAD_TEMP(0x{register:X});"
+                    )
+
+        produce_pairs = []
+        if isinstance(outputs, (tuple, list)):
+            for index, register in enumerate(outputs[:2], start=1):
+                if isinstance(register, int) and not isinstance(register, bool):
+                    produce_pairs.append(
+                        f"CARGO_OUTPUT_{index}: LOAD_TEMP(0x{register:X});"
+                    )
+
         lines.append(
-            "// TODO: Version 1 uses temporary registers for input/output "
-            "amounts; assign accepted and produced cargo labels before generating this produce block."
+            "// Version 1: input register numbers define consumed cargo amounts;"
         )
         lines.append(
-            f"// inputs={inputs!r}, outputs={outputs!r}, do_again={do_again!r}"
+            "// output register numbers define produced cargo amounts."
         )
+        lines.append(
+            "// TODO: Replace CARGO_INPUT_* and CARGO_OUTPUT_* placeholders "
+            "with cargo labels from the industry's cargo_types property."
+        )
+        lines.append(f"produce({callback_name},")
+        lines.append(
+            "    [" + " ".join(consume_pairs) + "],"
+            if consume_pairs
+            else "    [],"
+        )
+        lines.append(
+            "    [" + " ".join(produce_pairs) + "]"
+            if produce_pairs
+            else "    []"
+        )
+        if isinstance(do_again, int) and not isinstance(do_again, bool):
+            lines.append(f"    , LOAD_TEMP(0x{do_again:X}))")
+        else:
+            lines.append(")")
         return "\n".join(lines)
 
     if version == 2:
@@ -1082,6 +1361,8 @@ def generate_node(node: Node) -> str:
         return generate_define(node)
     if node.kind == "IndustryProductionCallback":
         return generate_industry_production_callback(node)
+    if node.kind == "Switch":
+        return generate_switch(node)
     if node.kind in STUB_KINDS:
         return generate_stub(node)
     return f"// TODO: No generator for {node.kind} (line {node.line})"
