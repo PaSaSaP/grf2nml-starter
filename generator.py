@@ -301,6 +301,84 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
 ACTION2_VARIABLE_TABLES = _load_action2_variable_tables()
 
 
+def _load_industry_callback_names() -> dict[int, str | None]:
+    callback_file = Path(__file__).parent / "external_doc" / "action3_callbacks.py"
+    if not callback_file.is_file():
+        return {}
+
+    try:
+        tree = ast.parse(
+            callback_file.read_text(encoding="utf-8"),
+            filename=str(callback_file),
+        )
+    except (OSError, SyntaxError):
+        return {}
+
+    industry_callbacks = None
+    for statement in tree.body:
+        if not isinstance(statement, ast.Assign) or not isinstance(
+            statement.value, ast.Dict
+        ):
+            continue
+        for target in statement.targets:
+            if not isinstance(target, ast.Subscript):
+                continue
+            if not isinstance(target.value, ast.Name) or target.value.id != "callbacks":
+                continue
+            feature_id = target.slice
+            if isinstance(feature_id, ast.Constant) and feature_id.value == 0x0A:
+                industry_callbacks = statement.value
+                break
+        if industry_callbacks is not None:
+            break
+
+    if industry_callbacks is None:
+        return {}
+
+    callback_names: dict[int, str | None] = {}
+    for name_node, properties_node in zip(
+        industry_callbacks.keys,
+        industry_callbacks.values,
+    ):
+        if (
+            not isinstance(name_node, ast.Constant)
+            or not isinstance(name_node.value, str)
+            or not isinstance(properties_node, ast.Dict)
+        ):
+            continue
+
+        properties = {}
+        for key_node, value_node in zip(
+            properties_node.keys,
+            properties_node.values,
+        ):
+            if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
+                properties[key_node.value] = _ast_integer(value_node)
+                if key_node.value == "type":
+                    properties[key_node.value] = (
+                        value_node.value
+                        if isinstance(value_node, ast.Constant)
+                        else None
+                    )
+
+        callback_id = properties.get("num")
+        if properties.get("type") != "cb" or not isinstance(callback_id, int):
+            continue
+        if callback_id == 0:
+            continue
+
+        callback_name = name_node.value
+        if callback_id in callback_names:
+            callback_names[callback_id] = None
+        else:
+            callback_names[callback_id] = callback_name
+
+    return callback_names
+
+
+INDUSTRY_CALLBACK_NAMES = _load_industry_callback_names()
+
+
 def _comment_text(value) -> str:
     if isinstance(value, bytes):
         # GRF comments commonly contain a leading control byte before the text.
@@ -313,6 +391,10 @@ def _comment_text(value) -> str:
     return " ".join(text.split()).strip()
 
 
+def _mark_generator_comments(output: str) -> str:
+    return re.sub(r"(?m)^([ \t]*)//(?!/)", r"\1///", output)
+
+
 def _feature(value) -> str:
     if isinstance(value, str):
         return FEATURE_NAMES.get(value, value)
@@ -322,7 +404,7 @@ def _feature(value) -> str:
 def generate_comment(node: Node) -> str:
     args = get_positional(node)
     if not args:
-        return "// TODO: Comment has no text"
+        return "/// TODO: Comment has no text"
     return "// " + _comment_text(args[0])
 
 
@@ -981,13 +1063,13 @@ def generate_define(node: Node) -> str:
     props = _define_properties(node, args.get("props", {}))
 
     if props is None:
-        return (
+        return _mark_generator_comments(
             f"// TODO: Cannot parse Define properties (line {node.line})\n"
             f"// {node.source.replace(chr(10), chr(10) + '// ')}"
         )
 
     if feature == "FEAT_INDUSTRIES":
-        return _generate_industry_define(item_id, props)
+        return _mark_generator_comments(_generate_industry_define(item_id, props))
 
     # The source name is not an NML identifier. Generate a predictable one.
     if feature == "FEAT_INDUSTRYTILES":
@@ -1142,7 +1224,7 @@ def generate_define(node: Node) -> str:
 
     lines.extend(["    }", "}"])
 
-    return "\n".join(lines)
+    return _mark_generator_comments("\n".join(lines))
 
 
 def _format_register_address(address: str) -> str:
@@ -1587,6 +1669,12 @@ def _switch_return_value(value: object) -> str:
         if isinstance(value.value, str):
             return f'return "{value.value}";'
     if isinstance(value, ast.Call):
+        if (
+            isinstance(value.func, ast.Name)
+            and value.func.id == "CB"
+            and len(value.args) == 1
+        ):
+            return f"return {ast.unparse(value.args[0])};"
         call = ast.unparse(value)
         if call.startswith("Ref("):
             return f"// TODO: Cannot decode Ref value: {call}"
@@ -1816,16 +1904,202 @@ def generate_switch(node: Node) -> str:
             lines.append(f"    {return_value}")
 
     lines.append("}")
-    return "\n".join(lines)
+    return _mark_generator_comments("\n".join(lines))
 
 
 def generate_stub(node: Node) -> str:
     label = node.name or node.kind
-    return (
+    return _mark_generator_comments(
         f"// TODO: {node.kind} (line {node.line})"
         + (f", source name: {label}" if node.name else "")
         + "\n// Recognized construct is not supported by the generator yet."
     )
+
+
+def _node_switch_ref_id(node: Node) -> int | None:
+    if node.kind != "Switch":
+        return None
+    for keyword in node.call.keywords:
+        if keyword.arg == "ref_id":
+            return _ast_integer(keyword.value)
+    return None
+
+
+def _action3_target(
+    value: ast.AST,
+    nodes_by_name: dict[str, Node],
+    switches_by_ref_id: dict[int, list[str]],
+) -> str:
+    if isinstance(value, ast.Name):
+        target_node = nodes_by_name.get(value.id)
+        if target_node is not None and target_node.kind == "Switch":
+            return f"{value.id};"
+        return f"// TODO: Unresolved Action2 switch reference {value.id!r}"
+
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        if value.func.id == "CB" and len(value.args) == 1:
+            return f"return {ast.unparse(value.args[0])};"
+        if value.func.id == "Ref" and len(value.args) == 1:
+            reference_id = _ast_integer(value.args[0])
+            matching_switches = (
+                switches_by_ref_id.get(reference_id, [])
+                if reference_id is not None
+                else []
+            )
+            if len(matching_switches) == 1:
+                return f"{matching_switches[0]};"
+            return (
+                f"// TODO: Cannot resolve Action2 Ref({ast.unparse(value.args[0])}) "
+                "to a unique switch"
+            )
+        return f"// TODO: Unsupported Action3 target {ast.unparse(value)}"
+
+    if isinstance(value, ast.Constant) and isinstance(value.value, int):
+        return f"return {value.value};"
+    return f"// TODO: Unsupported Action3 target {ast.unparse(value)}"
+
+
+def _industry_action3_dispatcher(
+    action3: Node,
+    nodes_by_name: dict[str, Node],
+) -> tuple[str, list[tuple[ast.AST, ast.AST]], ast.AST | None] | None:
+    default_node = next(
+        (keyword.value for keyword in action3.call.keywords if keyword.arg == "default"),
+        None,
+    )
+    if not isinstance(default_node, ast.Name):
+        return None
+    dispatcher = nodes_by_name.get(default_node.id)
+    if dispatcher is None or dispatcher.kind != "Switch":
+        return None
+    dispatcher_args = get_arguments(dispatcher)
+    if (
+        _feature(dispatcher_args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES"
+        or dispatcher_args.get("code") != "current_callback"
+    ):
+        return None
+
+    ranges_node = next(
+        (keyword.value for keyword in dispatcher.call.keywords if keyword.arg == "ranges"),
+        None,
+    )
+    if not isinstance(ranges_node, ast.Dict):
+        return default_node.id, [], next(
+            (
+                keyword.value
+                for keyword in dispatcher.call.keywords
+                if keyword.arg == "default"
+            ),
+            None,
+        )
+
+    ranges = []
+    for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+        if key_node is not None:
+            ranges.append((key_node, value_node))
+    dispatcher_default = next(
+        (
+            keyword.value
+            for keyword in dispatcher.call.keywords
+            if keyword.arg == "default"
+        ),
+        None,
+    )
+    return default_node.id, ranges, dispatcher_default
+
+
+def generate_industry_action3(node: Node, all_nodes: list[Node]) -> str:
+    nodes_by_name = {
+        candidate.name: candidate
+        for candidate in all_nodes
+        if candidate.name is not None
+    }
+    switches_by_ref_id: dict[int, list[str]] = {}
+    for candidate in all_nodes:
+        reference_id = _node_switch_ref_id(candidate)
+        if reference_id is not None and candidate.name is not None:
+            switches_by_ref_id.setdefault(reference_id, []).append(candidate.name)
+
+    feature_node = next(
+        (keyword.value for keyword in node.call.keywords if keyword.arg == "feature"),
+        None,
+    )
+    if feature_node is None or _feature(
+        get_arguments(node).get("feature", "UNKNOWN")
+    ) != "FEAT_INDUSTRIES":
+        return generate_stub(node)
+
+    args = get_arguments(node)
+    ids = args.get("ids", [])
+    if not isinstance(ids, (list, tuple)) or not ids:
+        return "/// TODO: Industry Action3 has no decodable IDs"
+
+    dispatcher = _industry_action3_dispatcher(
+        node,
+        nodes_by_name,
+    )
+    lines = []
+    if dispatcher is not None:
+        dispatcher_name, callback_ranges, dispatcher_default = dispatcher
+
+    for industry_id in ids:
+        if not isinstance(industry_id, int) or isinstance(industry_id, bool):
+            lines.append(f"// TODO: Cannot decode industry ID {industry_id!r}")
+            continue
+
+        lines.extend(
+            [
+                "// This item maps callback bindings from the original Action3.",
+                f"item(FEAT_INDUSTRIES, industry_{industry_id}, {industry_id}) {{",
+                "    graphics {",
+            ]
+        )
+        if args.get("wagon_override") is True:
+            lines.append("        // TODO: Industry wagon overrides are unsupported")
+        if args.get("maps") not in ({}, None):
+            lines.append("        // TODO: Industry Action3 maps are unsupported")
+
+        if dispatcher is not None:
+            lines.append(
+                f"        // Callback entries expanded from Action2 dispatcher "
+                f"{dispatcher_name}."
+            )
+            for key_node, target_node in callback_ranges:
+                callback_id = _ast_integer(key_node)
+                if callback_id is None:
+                    lines.append(
+                        "        // TODO: Unsupported callback range "
+                        f"{ast.unparse(key_node)}"
+                    )
+                    continue
+                callback_name = INDUSTRY_CALLBACK_NAMES.get(callback_id)
+                if callback_name is None:
+                    lines.append(
+                        f"        // TODO: No unique NML callback name for "
+                        f"industry callback ID 0x{callback_id:X}"
+                    )
+                    continue
+                target = _action3_target(
+                    target_node,
+                    nodes_by_name,
+                    switches_by_ref_id,
+                )
+                lines.append(f"        {callback_name}: {target}")
+
+            if dispatcher_default is not None:
+                default_target = _action3_target(
+                    dispatcher_default,
+                    nodes_by_name,
+                    switches_by_ref_id,
+                )
+                lines.append(f"        default: {default_target}")
+        else:
+            lines.append(
+                "        // TODO: Cannot resolve the Action3 callback dispatcher"
+            )
+        lines.extend(["    }", "}"])
+
+    return _mark_generator_comments("\n".join(lines))
 
 
 def generate_industry_production_callback(node: Node) -> str:
@@ -1855,7 +2129,7 @@ def generate_industry_production_callback(node: Node) -> str:
                 f"requires cargo labels; inputs={inputs!r}, "
                 f"outputs={outputs!r}, do_again={do_again!r}"
             )
-        return "\n".join(lines)
+        return _mark_generator_comments("\n".join(lines))
 
     if version == 1:
         consume_pairs = []
@@ -1899,7 +2173,7 @@ def generate_industry_production_callback(node: Node) -> str:
             lines.append(f"    , LOAD_TEMP(0x{do_again:X}))")
         else:
             lines.append(")")
-        return "\n".join(lines)
+        return _mark_generator_comments("\n".join(lines))
 
     if version == 2:
         consume_pairs = []
@@ -1935,13 +2209,13 @@ def generate_industry_production_callback(node: Node) -> str:
                 "// TODO: Cannot decode version 2 cargo/register pairs "
                 f"inputs={inputs!r}, outputs={outputs!r}"
             )
-        return "\n".join(lines)
+        return _mark_generator_comments("\n".join(lines))
 
     lines.append(f"// TODO: Unsupported production callback version {version!r}")
-    return "\n".join(lines)
+    return _mark_generator_comments("\n".join(lines))
 
 
-def generate_node(node: Node) -> str:
+def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
     if node.kind == "Comment":
         return generate_comment(node)
     if node.kind == "Define":
@@ -1950,6 +2224,8 @@ def generate_node(node: Node) -> str:
         return generate_industry_production_callback(node)
     if node.kind == "Switch":
         return generate_switch(node)
+    if node.kind == "Action3":
+        return generate_industry_action3(node, all_nodes or [node])
     if node.kind in STUB_KINDS:
         return generate_stub(node)
-    return f"// TODO: No generator for {node.kind} (line {node.line})"
+    return f"/// TODO: No generator for {node.kind} (line {node.line})"

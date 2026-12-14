@@ -4,6 +4,7 @@ import unittest
 from grf2nml.generator import (
     generate_define,
     generate_industry_production_callback,
+    generate_node,
     generate_switch,
 )
 from grf2nml.parser import Node
@@ -12,6 +13,17 @@ from grf2nml.parser import Node
 def make_define(source: str) -> Node:
     call = ast.parse(source).body[0].value
     return Node("Define", None, call, 1, source)
+
+
+def make_node(source: str, line: int = 1) -> Node:
+    statement = ast.parse(source).body[0]
+    if isinstance(statement, ast.Assign):
+        name = statement.targets[0].id
+        call = statement.value
+    else:
+        name = None
+        call = statement.value
+    return Node(call.func.id, name, call, line, source)
 
 
 class GenerateIndustryTileDefineTests(unittest.TestCase):
@@ -32,7 +44,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                     "        substitute: 3;",
                     "        land_shape_flags: LSF_CANNOT_LOWER_NW_EDGE | "
                     "LSF_CANNOT_LOWER_NE_EDGE;",
-                    "        // TODO: Unsupported property 'unmapped_prop': 7",
+                    "        /// TODO: Unsupported property 'unmapped_prop': 7",
                     "    }",
                     "}",
                 ]
@@ -317,6 +329,78 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         )
         self.assertIn("0: return 1;", output)
         self.assertIn("return 1;", output)
+
+    def test_removes_cb_wrapper_from_switch_results(self) -> None:
+        source = (
+            "Switch(feature=INDUSTRY, ref_id=35, related_scope=False, "
+            "code='production_level', ranges={0: CB(142)}, default=CB(0))"
+        )
+        node = make_node(source)
+
+        output = generate_switch(node)
+
+        self.assertIn("0: return 142;", output)
+        self.assertIn("return 0;", output)
+        self.assertNotIn("CB(", output)
+
+    def test_expands_industry_action3_dispatcher_into_graphics_callbacks(self) -> None:
+        dispatcher = make_node(
+            "ref_255_2 = Switch(feature=INDUSTRY, ref_id=255, "
+            "related_scope=False, code='current_callback', "
+            "ranges={40: ref_241_1, 41: CB(0), 56: CB(226), 330: CB(12)}, "
+            "default=ref_255_1)",
+            1,
+        )
+        ref_target = make_node(
+            "ref_241_1 = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        default_target = make_node(
+            "ref_255_1 = Switch(feature=INDUSTRY, ref_id=255, "
+            "related_scope=False, code='1', ranges={}, default=CB(0))",
+            3,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[29], "
+            "maps={}, default=ref_255_2)",
+            4,
+        )
+
+        output = generate_node(
+            action3,
+            [dispatcher, ref_target, default_target, action3],
+        )
+
+        self.assertIn(
+            "item(FEAT_INDUSTRIES, industry_29, 29) {",
+            output,
+        )
+        self.assertIn(
+            "location_check: ref_241_1;",
+            output,
+        )
+        self.assertIn(
+            "random_prod_change: return 0;",
+            output,
+        )
+        self.assertIn(
+            "extra_text_fund: return 226;",
+            output,
+        )
+        self.assertIn("colour: return 12;", output)
+        self.assertIn("default: ref_255_1;", output)
+        self.assertIn("expanded from Action2 dispatcher ref_255_2", output)
+        self.assertIn(
+            "/// This item maps callback bindings from the original Action3.",
+            output,
+        )
+        self.assertIn(
+            "/// Callback entries expanded from Action2 dispatcher ref_255_2.",
+            output,
+        )
+        self.assertNotIn("CB(", output)
+        self.assertNotIn("TODO: Action3", output)
 
     def test_maps_switch_expression_register_division_and_loads(self) -> None:
         source = (
