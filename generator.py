@@ -1260,23 +1260,45 @@ def _format_var_inner(arguments: str, feature: str = "") -> str:
                 return f"getbits({result}, 0, {size})"
         return result
 
-    if shift_match or mask_match:
-        shift = shift_match.group(1) if shift_match else "0"
-        if shift.isdigit():
-            shift = str(int(shift, 10))
-        mask = mask_match.group(1) if mask_match else "0xff"
-        mask_value = (
-            int(mask, 16 if mask.lower().startswith("0x") else 10)
-            if mask.lower().startswith("0x") or mask.isdigit()
-            else None
-        )
-        amount = None
-        if mask_value is not None:
-            amount = mask_value.bit_length()
-        amount_text = str(amount) if amount is not None else f"(1 + (log2({mask})))"
-        return f"TODO_GETBITS_VAR_0x{variable_id:X}_{shift}_{amount_text}"
+    shift_text = "0"
+    if shift_match:
+        raw_shift = shift_match.group(1)
+        if raw_shift.isdigit():
+            shift_text = str(int(raw_shift, 10))
+        elif raw_shift.lower().startswith("0x"):
+            shift_text = f"0x{int(raw_shift, 16):X}"
+        else:
+            shift_text = raw_shift
 
-    return f"TODO_UNKNOWN_VAR_0x{variable_id:X}"
+    mask_text = None
+    if mask_match:
+        raw_mask = mask_match.group(1)
+        if raw_mask.isdigit():
+            mask_text = f"0x{int(raw_mask, 10):X}"
+        elif raw_mask.lower().startswith("0x"):
+            mask_text = f"0x{int(raw_mask, 16):X}"
+        else:
+            mask_text = raw_mask
+
+    param_text = None
+    if param_match:
+        raw_param = param_match.group(1).strip()
+        if raw_param.isdigit():
+            param_text = str(int(raw_param, 10))
+        elif raw_param.lower().startswith("0x"):
+            param_text = f"0x{int(raw_param, 16):X}"
+        else:
+            param_text = raw_param
+
+    if shift_match or mask_match or param_text is not None:
+        parts = [variable]
+        parts.append(shift_text)
+        parts.append(mask_text or "0xFFFFFFFF")
+        if param_text is not None:
+            parts.append(param_text)
+        return f"var[{', '.join(parts)}]"
+
+    return f"var[{variable}]"
 
 
 def _format_var_expression(match: re.Match[str], feature: str = "") -> str:

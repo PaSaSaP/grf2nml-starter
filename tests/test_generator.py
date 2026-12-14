@@ -350,7 +350,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertIn("switch(FEAT_INDUSTRIES, PARENT, ref_12_1", output)
         self.assertIn("LOAD_TEMP(0x0)", output)
-        self.assertIn("TODO_GETBITS_VAR_0x7C", output)
+        self.assertIn("var[0x7C, 24, 0xFF, 1]", output)
         self.assertIn("LOAD_TEMP(0x4)", output)
         self.assertIn("STORE_TEMP(", output)
 
@@ -398,6 +398,25 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
             self.assertIn(modern_name, output)
             self.assertNotIn("var(0x", output)
+
+    def test_uses_direct_nml_var_syntax_for_unnamed_variables(self) -> None:
+        examples = {
+            "var(0x02)": "current_month",
+            "var(0x02, shift=8, and=0x1F)": "current_day_of_month",
+            "var(0x7C, param=(1), shift=24, and=0xFF)": "var[0x7C, 24, 0xFF, 1]",
+        }
+
+        for expression, expected in examples.items():
+            source = (
+                "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+                f"code='{expression}', ranges={{}}, default=Ref(1))"
+            )
+            call = ast.parse(source).body[0].value
+            node = Node("Switch", "direct_var_test", call, 1, source)
+
+            output = generate_switch(node)
+
+            self.assertIn(expected, output)
 
 
 if __name__ == "__main__":
