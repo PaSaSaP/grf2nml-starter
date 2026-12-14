@@ -1325,6 +1325,8 @@ def _format_pseudo_operator(expression: str) -> str:
     names = (
         "cmpu",
         "cmps",
+        "cmp",
+        "ucmp",
         "minu",
         "maxu",
         "mins",
@@ -1368,7 +1370,7 @@ def _format_pseudo_operator(expression: str) -> str:
             inner = expression[open_index + 1:end - 1]
             arguments = _split_expression_arguments(inner)
 
-            if name in {"cmpu", "cmps"} and len(arguments) == 2:
+            if name in {"cmpu", "cmps", "cmp", "ucmp"} and len(arguments) == 2:
                 left = _format_pseudo_operator(arguments[0].strip())
                 right = _format_pseudo_operator(arguments[1].strip())
                 replacement = (
@@ -1605,6 +1607,128 @@ def _switch_range_key(value: ast.AST) -> str:
     return ast.unparse(value)
 
 
+def _range_key_contains(key_node: ast.AST, result: int) -> bool:
+    integer = _ast_integer(key_node)
+    if integer is not None:
+        return integer == result
+    if isinstance(key_node, ast.Tuple) and len(key_node.elts) == 2:
+        start = _ast_integer(key_node.elts[0])
+        end = _ast_integer(key_node.elts[1])
+        if start is not None and end is not None:
+            return start <= result <= end
+    return False
+
+
+def _targets_equal(targets: set[str | None]) -> bool:
+    return len(targets) == 1
+
+
+def _parse_comparison_call(code: str) -> tuple[str, str, str] | None:
+    expression = code.strip()
+    match = re.fullmatch(r"(cmpu|cmps|cmp|ucmp)\s*\((.*)\)", expression, re.DOTALL)
+    if not match:
+        return None
+    operator = match.group(1).lower()
+    arguments = _split_expression_arguments(match.group(2))
+    if len(arguments) != 2:
+        return None
+    left = _format_pseudo_operator(arguments[0].strip())
+    right = _format_pseudo_operator(arguments[1].strip())
+    signed = operator in {"cmp", "cmps"}
+    return operator, left, right
+
+
+def _optimize_comparison_switch(
+    code: str,
+    range_entries: list[tuple[ast.AST, str]],
+    default_node: ast.AST | None,
+) -> tuple[str, list[tuple[str, str]], str | None] | None:
+    parsed = _parse_comparison_call(code)
+    if parsed is None:
+        return None
+
+    _, left, right = parsed
+    default_target = (
+        _switch_return_value(default_node) if default_node is not None else None
+    )
+    if default_target is not None and default_target.startswith("//"):
+        return None
+
+    result_targets: dict[int, str | None] = {}
+    explicit_results = set()
+    for result in (0, 1, 2):
+        target = default_target
+        for key_node, return_value in range_entries:
+            if _range_key_contains(key_node, result):
+                explicit_results.add(result)
+                if not return_value.startswith("//"):
+                    target = return_value
+                else:
+                    target = None
+                break
+        result_targets[result] = target
+
+    if explicit_results in ({0, 2}, {0, 1, 2}):
+        return None
+
+    candidates_by_used = {
+        frozenset({0}): (
+            (f"({left} < {right})", {0}, {1, 2}),
+        ),
+        frozenset({1}): (
+            (f"({left} == {right})", {1}, {0, 2}),
+        ),
+        frozenset({2}): (
+            (f"({left} > {right})", {2}, {0, 1}),
+        ),
+        frozenset({0, 1}): (
+            (f"({left} <= {right})", {0, 1}, {2}),
+        ),
+        frozenset({1, 2}): (
+            (f"({left} >= {right})", {1, 2}, {0}),
+        ),
+    }
+    candidates = candidates_by_used.get(frozenset(explicit_results))
+    if candidates is None:
+        candidates = (
+            (f"({left} < {right})", {0}, {1, 2}),
+            (f"({left} == {right})", {1}, {0, 2}),
+            (f"({left} <= {right})", {0, 1}, {2}),
+            (f"({left} >= {right})", {1, 2}, {0}),
+            (f"({left} > {right})", {2}, {0, 1}),
+        )
+
+    for expression, true_results, false_results in candidates:
+        true_targets = {result_targets[result] for result in true_results}
+        false_targets = {result_targets[result] for result in false_results}
+        if not _targets_equal(true_targets) or not _targets_equal(false_targets):
+            continue
+
+        true_target = next(iter(true_targets))
+        false_target = next(iter(false_targets))
+        optimized_ranges = []
+        optimized_default = false_target
+
+        if true_target is not None and true_target != false_target:
+            optimized_ranges.append(("1", true_target))
+        elif true_target is not None and true_target == false_target:
+            optimized_default = true_target
+
+        if true_target is None:
+            optimized_ranges = []
+            optimized_default = false_target
+
+        if true_target is None and false_target is not None:
+            # A condition true has no target: there is no NML range for 1,
+            # and the default must represent both false and true? This is
+            # not an equality-preserving common relation, so keep ternary.
+            continue
+
+        return expression, optimized_ranges, optimized_default
+
+    return None
+
+
 def generate_switch(node: Node) -> str:
     args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
     args = get_arguments(node)
@@ -1613,13 +1737,6 @@ def generate_switch(node: Node) -> str:
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
     switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
     code = args.get("code", "")
-    expression, expression_todo = _format_switch_expression(code, feature)
-
-    lines = [
-        f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
-    ]
-    if expression_todo:
-        lines.append(f"    {expression_todo}")
 
     ranges_node = args_node.get("ranges")
     range_entries = []
@@ -1637,17 +1754,64 @@ def generate_switch(node: Node) -> str:
         for key, value in ranges_node.value.items():
             range_entries.append((str(key), str(value)))
 
+    default_node = args_node.get("default")
+    optimized_range_entries = None
+    optimized_default = None
+
+    ast_range_entries = []
+    if isinstance(ranges_node, ast.Dict):
+        ast_range_entries = [
+            (_switch_return_value(value_node), key_node)
+            for key_node, value_node in zip(ranges_node.keys, ranges_node.values)
+            if key_node is not None
+        ]
+        ast_range_entries = [
+            (key_node, return_value)
+            for return_value, key_node in ast_range_entries
+        ]
+
+    optimized = _optimize_comparison_switch(
+        code,
+        ast_range_entries,
+        default_node,
+    )
+    if optimized is not None:
+        expression, optimized_range_entries, optimized_default = optimized
+        expression, expression_todo = _format_switch_expression(expression, feature)
+        range_entries = optimized_range_entries or []
+        range_entries = [
+            (key, target)
+            for key, target in range_entries
+        ]
+    else:
+        expression, expression_todo = _format_switch_expression(code, feature)
+
+    lines = [
+        f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
+    ]
+    if expression_todo:
+        lines.append(f"    {expression_todo}")
+
     for range_key, return_value in range_entries:
         if return_value.startswith("//"):
             lines.append(f"    {range_key}: {return_value}")
         else:
             lines.append(f"    {range_key}: {return_value}")
 
-    default_node = args_node.get("default")
-    if default_node is not None:
-        return_value = _switch_return_value(default_node)
-        if return_value.startswith("//"):
-            lines.append(f"    {return_value}")
+    if optimized is not None:
+        if optimized_default is not None:
+            if optimized_default.startswith("//"):
+                lines.append(f"    {optimized_default}")
+            else:
+                lines.append(f"    {optimized_default}")
+    else:
+        if default_node is not None:
+            return_value = _switch_return_value(default_node)
+            if return_value.startswith("//"):
+                lines.append(f"    {return_value}")
+            else:
+                lines.append(f"    {return_value}")
+
         else:
             lines.append(f"    {return_value}")
 

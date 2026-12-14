@@ -421,8 +421,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     def test_maps_cmpu_and_decompiler_pseudo_operators(self) -> None:
         examples = {
             "cmpu(incoming_cargo_waiting(\"FISH\"), var[0x7C, 0, 0xFFFF, 4])":
-                "(incoming_cargo_waiting(\"FISH\") < var[0x7C, 0, 0xFFFF, 4] ? 0 : "
-                "(incoming_cargo_waiting(\"FISH\") == var[0x7C, 0, 0xFFFF, 4] ? 1 : 2))",
+                "(incoming_cargo_waiting(\"FISH\") < var[0x7C, 0, 0xFFFF, 4])",
             "minu(4, 5)": "min(4, 5)",
             "maxs(4, 5)": "max(4, 5)",
             "divu(10, 3)": "(10 / 3)",
@@ -447,6 +446,47 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             if expression.startswith("minu") or expression.startswith("maxs"):
                 self.assertNotIn("minu(", output)
                 self.assertNotIn("maxs(", output)
+
+    def test_optimizes_cmpu_used_results(self) -> None:
+        cases = [
+            ("{0: ref_less}", "less", "a < b", "1: ref_less;", "ref_other;"),
+            ("{1: ref_equal}", "equal", "a == b", "1: ref_equal;", "ref_other;"),
+            ("{2: ref_greater}", "greater", "a > b", "1: ref_greater;", "ref_other;"),
+            ("{0: ref_less_equal, 1: ref_less_equal}", "le", "a <= b", "1: ref_less_equal;", "ref_other;"),
+            ("{1: ref_greater_equal, 2: ref_greater_equal}", "ge", "a >= b", "1: ref_greater_equal;", "ref_other;"),
+        ]
+
+        for ranges_text, label, expression, optimized_range, default_text in cases:
+            source = (
+                "Switch(feature=INDUSTRY, ref_id=112, related_scope=False, "
+                f"code='cmpu(a, b)', ranges={ranges_text}, default=ref_other)"
+            )
+            call = ast.parse(source).body[0].value
+            node = Node("Switch", f"cmpu_{label}", call, 1, source)
+
+            output = generate_switch(node)
+
+            self.assertIn(expression, output)
+            self.assertIn(optimized_range, output)
+            self.assertIn(default_text, output)
+            self.assertNotIn("? 0 :", output)
+
+    def test_keeps_ternary_for_0_and_2_or_all_results(self) -> None:
+        for ranges_text in (
+            "{0: ref_less, 1: ref_equal, 2: ref_greater}",
+        ):
+            source = (
+                "Switch(feature=INDUSTRY, ref_id=112, related_scope=False, "
+                f"code='cmpu(a, b)', ranges={ranges_text}, default=ref_other)"
+            )
+            call = ast.parse(source).body[0].value
+            node = Node("Switch", "cmpu_ternary", call, 1, source)
+
+            output = generate_switch(node)
+
+            self.assertIn("? 0 :", output)
+            self.assertIn("? 1 :", output)
+            self.assertIn("0: ", output)
 
 
 if __name__ == "__main__":
