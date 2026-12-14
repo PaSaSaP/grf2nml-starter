@@ -1,5 +1,7 @@
 import ast
+import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .parser import Node, get_arguments, get_positional
@@ -26,9 +28,6 @@ STUB_KINDS = {
     "ExtendedSpriteLayout",
     "Switch",
     "IndustryProductionCallback",
-    "ReplaceOldSprites",
-    "FileSprite",
-    "ImageFile",
 }
 
 LAND_SHAPE_FLAGS = (
@@ -377,6 +376,33 @@ def _load_industry_callback_names() -> dict[int, str | None]:
 
 
 INDUSTRY_CALLBACK_NAMES = _load_industry_callback_names()
+
+SOURCE_ZOOM_LEVELS = {
+    "ZOOM_NORMAL": None,
+    "ZOOM_LEVEL_NORMAL": None,
+    "ZOOM_OUT_8X": "ZOOM_LEVEL_OUT_8X",
+    "ZOOM_LEVEL_OUT_8X": "ZOOM_LEVEL_OUT_8X",
+    "ZOOM_OUT_4X": "ZOOM_LEVEL_OUT_4X",
+    "ZOOM_LEVEL_OUT_4X": "ZOOM_LEVEL_OUT_4X",
+    "ZOOM_OUT_2X": "ZOOM_LEVEL_OUT_2X",
+    "ZOOM_LEVEL_OUT_2X": "ZOOM_LEVEL_OUT_2X",
+    "ZOOM_IN_2X": "ZOOM_LEVEL_IN_2X",
+    "ZOOM_LEVEL_IN_2X": "ZOOM_LEVEL_IN_2X",
+    "ZOOM_IN_4X": "ZOOM_LEVEL_IN_4X",
+    "ZOOM_LEVEL_IN_4X": "ZOOM_LEVEL_IN_4X",
+}
+
+
+@dataclass(frozen=True)
+class FileSpriteInfo:
+    zoom: str | None
+    bit_depth: str
+    filename: str
+    coordinates: tuple[str, str, str, str]
+    xofs: str
+    yofs: str
+    flags: str | None
+    mask: str | None
 
 
 def _comment_text(value) -> str:
@@ -1963,6 +1989,313 @@ def generate_switch(node: Node) -> str:
     return _mark_generator_comments("\n".join(lines))
 
 
+def _replace_sprite_helpers(node: Node, all_nodes: list[Node]) -> list[Node]:
+    node_index = next(
+        (index for index, candidate in enumerate(all_nodes) if candidate is node),
+        None,
+    )
+    if node_index is None:
+        return []
+
+    helpers = []
+    for candidate in all_nodes[node_index + 1:]:
+        if candidate.kind == "Comment":
+            continue
+        if candidate.kind not in {"ImageFile", "FileSprite"}:
+            break
+        helpers.append(candidate)
+    return helpers
+
+
+def _image_file_paths(nodes: list[Node]) -> dict[str, str]:
+    image_paths = {}
+    for node in nodes:
+        if node.kind != "ImageFile" or node.name is None or not node.call.args:
+            continue
+        path_node = node.call.args[0]
+        if isinstance(path_node, ast.Constant) and isinstance(path_node.value, str):
+            image_paths[node.name] = path_node.value
+    return image_paths
+
+
+def _file_sprite_info(
+    node: Node,
+    image_paths: dict[str, str],
+) -> tuple[FileSpriteInfo | None, list[str]]:
+    call = node.call
+    if len(call.args) < 5:
+        return None, ["FileSprite requires an image and four source rectangle values"]
+
+    image_node = call.args[0]
+    if isinstance(image_node, ast.Name):
+        filename = image_paths.get(image_node.id)
+        if filename is None:
+            return None, [f"Cannot resolve ImageFile reference {image_node.id!r}"]
+    elif isinstance(image_node, ast.Constant) and isinstance(image_node.value, str):
+        filename = image_node.value
+    elif (
+        isinstance(image_node, ast.Call)
+        and isinstance(image_node.func, ast.Name)
+        and image_node.func.id == "ImageFile"
+        and image_node.args
+        and isinstance(image_node.args[0], ast.Constant)
+        and isinstance(image_node.args[0].value, str)
+    ):
+        filename = image_node.args[0].value
+    else:
+        return None, [f"Unsupported FileSprite image {ast.unparse(image_node)!r}"]
+
+    keyword_nodes = {
+        keyword.arg: keyword.value
+        for keyword in call.keywords
+        if keyword.arg is not None
+    }
+
+    def value_text(value: ast.AST | None, fallback: str) -> str:
+        return ast.unparse(value) if value is not None else fallback
+
+    xofs_node = keyword_nodes.get("xofs")
+    yofs_node = keyword_nodes.get("yofs")
+    if len(call.args) > 5:
+        xofs_node = call.args[5]
+    if len(call.args) > 6:
+        yofs_node = call.args[6]
+
+    zoom_node = keyword_nodes.get("zoom")
+    if len(call.args) > 7:
+        zoom_node = call.args[7]
+    if zoom_node is None:
+        zoom_name = "ZOOM_NORMAL"
+    elif isinstance(zoom_node, ast.Name):
+        zoom_name = zoom_node.id
+    else:
+        return None, [f"Unsupported FileSprite zoom {ast.unparse(zoom_node)!r}"]
+    if zoom_name not in SOURCE_ZOOM_LEVELS:
+        return None, [f"Unsupported FileSprite zoom {zoom_name!r}"]
+    zoom = SOURCE_ZOOM_LEVELS[zoom_name]
+
+    depth_node = keyword_nodes.get(
+        "bit_depth",
+        keyword_nodes.get("bpp", keyword_nodes.get("type")),
+    )
+    if depth_node is None:
+        bit_depth = "BIT_DEPTH_8BPP"
+    elif isinstance(depth_node, ast.Name) and depth_node.id in {
+        "BIT_DEPTH_8BPP",
+        "BIT_DEPTH_32BPP",
+    }:
+        bit_depth = depth_node.id
+    elif isinstance(depth_node, ast.Constant) and depth_node.value in {8, 32}:
+        bit_depth = f"BIT_DEPTH_{depth_node.value}BPP"
+    else:
+        return None, [f"Unsupported FileSprite bit depth {ast.unparse(depth_node)!r}"]
+
+    flags_node = keyword_nodes.get("flags")
+    mask_node = keyword_nodes.get("mask")
+    mask = None
+    if mask_node is not None:
+        if isinstance(mask_node, ast.Constant) and isinstance(mask_node.value, str):
+            mask = json.dumps(mask_node.value)
+        elif isinstance(mask_node, ast.Name) and mask_node.id in image_paths:
+            mask = json.dumps(image_paths[mask_node.id])
+        else:
+            mask = ast.unparse(mask_node)
+
+    supported_keywords = {
+        "xofs",
+        "yofs",
+        "zoom",
+        "flags",
+        "mask",
+        "bit_depth",
+        "bpp",
+        "type",
+    }
+    warnings = [
+        f"Unsupported FileSprite option {keyword.arg!r}"
+        for keyword in call.keywords
+        if keyword.arg is not None and keyword.arg not in supported_keywords
+    ]
+
+    info = FileSpriteInfo(
+        zoom=zoom,
+        bit_depth=bit_depth,
+        filename=filename,
+        coordinates=(
+            ast.unparse(call.args[1]),
+            ast.unparse(call.args[2]),
+            ast.unparse(call.args[3]),
+            ast.unparse(call.args[4]),
+        ),
+        xofs=value_text(xofs_node, "0"),
+        yofs=value_text(yofs_node, "0"),
+        flags=ast.unparse(flags_node) if flags_node is not None else None,
+        mask=mask,
+    )
+    return info, warnings
+
+
+def _render_file_sprite(
+    sprite: FileSpriteInfo,
+    default_filename: str | None,
+) -> str:
+    parts = [
+        *sprite.coordinates,
+        sprite.xofs,
+        sprite.yofs,
+    ]
+    if sprite.flags is not None:
+        parts.append(sprite.flags)
+    if sprite.filename != default_filename or sprite.mask is not None:
+        parts.append(json.dumps(sprite.filename))
+    if sprite.mask is not None:
+        parts.append(sprite.mask)
+    return "[" + ", ".join(parts) + "]"
+
+
+def _generate_old_sprite_set(
+    block_name: str,
+    first_sprite: int,
+    sprites: list[FileSpriteInfo],
+    zoom: str | None,
+    bit_depth: str,
+    lines: list[str],
+) -> bool:
+    if not sprites:
+        return False
+
+    filenames = {sprite.filename for sprite in sprites}
+    default_filename = next(iter(filenames)) if len(filenames) == 1 else None
+    if zoom is None and bit_depth == "BIT_DEPTH_8BPP":
+        parameters = [str(first_sprite)]
+        if default_filename is not None:
+            parameters.append(json.dumps(default_filename))
+        lines.append(f"replace {block_name}({', '.join(parameters)}) {{")
+    else:
+        if zoom is None:
+            zoom = "ZOOM_LEVEL_NORMAL"
+        parameters = [block_name, zoom, bit_depth]
+        if default_filename is not None:
+            parameters.append(json.dumps(default_filename))
+        lines.append(f"alternative_sprites({', '.join(parameters)}) {{")
+
+    for sprite in sprites:
+        lines.append(f"    {_render_file_sprite(sprite, default_filename)}")
+    lines.append("}")
+    return True
+
+
+def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
+    sets = get_arguments(node).get("sets")
+    if not isinstance(sets, (list, tuple)) or not sets:
+        return "/// TODO: ReplaceOldSprites has no decodable sprite sets"
+
+    valid_sets = []
+    lines = ["/// NFO Action A sprite replacements."]
+    for entry in sets:
+        if (
+            not isinstance(entry, (list, tuple))
+            or len(entry) != 2
+            or any(not isinstance(value, int) or isinstance(value, bool) for value in entry)
+            or entry[0] <= 0
+            or entry[1] < 0
+        ):
+            lines.append(f"/// TODO: Invalid Action A sprite set {entry!r}")
+            continue
+        first_sprite, count = entry
+        valid_sets.append((first_sprite, count))
+
+    if not valid_sets:
+        return "\n".join(lines)
+
+    helpers = _replace_sprite_helpers(node, all_nodes)
+    image_paths = _image_file_paths(all_nodes)
+    zoom_groups: dict[tuple[str | None, str], list[FileSpriteInfo]] = {}
+    for helper in helpers:
+        if helper.kind != "FileSprite":
+            continue
+        sprite, warnings = _file_sprite_info(helper, image_paths)
+        for warning in warnings:
+            lines.append(f"/// TODO: {warning}")
+        if sprite is None:
+            continue
+        zoom_groups.setdefault((sprite.zoom, sprite.bit_depth), []).append(sprite)
+
+    expected_count = sum(count for _, count in valid_sets)
+    base_key = (None, "BIT_DEPTH_8BPP")
+    zoom_groups.setdefault(base_key, [])
+    for (zoom, bit_depth), sprites in zoom_groups.items():
+        if len(sprites) != expected_count:
+            zoom_label = zoom or "ZOOM_NORMAL"
+            lines.append(
+                f"/// TODO: Action A declares {expected_count} sprites per "
+                f"zoom/depth, but {len(sprites)} FileSprite entries were found "
+                f"for {zoom_label}/{bit_depth}."
+            )
+
+    base_sprites = zoom_groups.get(base_key, [])
+    complete_base_sets = set()
+    sprite_offset = 0
+    for set_index, (first_sprite, count) in enumerate(valid_sets):
+        sprite_set = list(base_sprites[sprite_offset:sprite_offset + count])
+        sprite_offset += count
+        if len(sprite_set) < count:
+            lines.append(
+                f"/// TODO: Action A set starting at {first_sprite} is missing "
+                f"{count - len(sprite_set)} normal 8bpp FileSprite entries; "
+                "missing replacements were omitted."
+            )
+        if _generate_old_sprite_set(
+            f"old_sprites_{node.line}_{set_index}",
+            first_sprite,
+            sprite_set,
+            None,
+            "BIT_DEPTH_8BPP",
+            lines,
+        ) and len(sprite_set) == count:
+            complete_base_sets.add(set_index)
+
+    for (zoom, bit_depth), sprites in zoom_groups.items():
+        if (zoom, bit_depth) == base_key:
+            continue
+        sprite_offset = 0
+        for set_index, (_, count) in enumerate(valid_sets):
+            sprite_set = list(sprites[sprite_offset:sprite_offset + count])
+            sprite_offset += count
+            if len(sprite_set) != count:
+                lines.append(
+                    f"/// TODO: Skipping incomplete alternative sprite set "
+                    f"{set_index} for {zoom or 'ZOOM_NORMAL'}/{bit_depth}."
+                )
+                continue
+            if set_index not in complete_base_sets:
+                lines.append(
+                    f"/// TODO: Cannot attach alternative sprites for set "
+                    f"{set_index} without a complete normal 8bpp replacement."
+                )
+                continue
+            _generate_old_sprite_set(
+                f"old_sprites_{node.line}_{set_index}",
+                valid_sets[set_index][0],
+                sprite_set,
+                zoom,
+                bit_depth,
+                lines,
+            )
+
+    return _mark_generator_comments("\n".join(lines))
+
+
+def _sprite_helper_is_consumed(node: Node, all_nodes: list[Node]) -> bool:
+    for candidate in all_nodes:
+        if candidate.kind != "ReplaceOldSprites" or candidate.line >= node.line:
+            continue
+        helpers = _replace_sprite_helpers(candidate, all_nodes)
+        if any(helper is node for helper in helpers):
+            return True
+    return False
+
+
 def generate_stub(node: Node) -> str:
     label = node.name or node.kind
     return _mark_generator_comments(
@@ -2272,6 +2605,7 @@ def generate_industry_production_callback(node: Node) -> str:
 
 
 def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
+    context_nodes = all_nodes or [node]
     if node.kind == "Comment":
         return generate_comment(node)
     if node.kind == "Define":
@@ -2281,7 +2615,15 @@ def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
     if node.kind == "Switch":
         return generate_switch(node)
     if node.kind == "Action3":
-        return generate_industry_action3(node, all_nodes or [node])
+        return generate_industry_action3(node, context_nodes)
+    if node.kind == "ReplaceOldSprites":
+        return generate_replace_old_sprites(node, context_nodes)
+    if node.kind in {"ImageFile", "FileSprite"}:
+        if _sprite_helper_is_consumed(node, context_nodes):
+            return ""
+        return _mark_generator_comments(
+            f"/// TODO: {node.kind} is not associated with a supported sprite block"
+        )
     if node.kind in STUB_KINDS:
         return generate_stub(node)
     return f"/// TODO: No generator for {node.kind} (line {node.line})"

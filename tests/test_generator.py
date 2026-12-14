@@ -1,4 +1,6 @@
 import ast
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from grf2nml.generator import (
@@ -7,7 +9,7 @@ from grf2nml.generator import (
     generate_node,
     generate_switch,
 )
-from grf2nml.parser import Node
+from grf2nml.parser import Node, parse_file
 
 
 def make_define(source: str) -> Node:
@@ -27,6 +29,64 @@ def make_node(source: str, line: int = 1) -> Node:
 
 
 class GenerateIndustryTileDefineTests(unittest.TestCase):
+    def test_parses_action_a_and_external_file_sprite(self) -> None:
+        source = "\n".join(
+            [
+                "ReplaceOldSprites(sets=[(1, 2)])",
+                "action_a_3_png = ImageFile('resources/action_a_3.png')",
+                "g.add(FileSprite(action_a_3_png, 5, 5, 540, 1, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "sprites.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        self.assertEqual(
+            [node.kind for node in nodes],
+            ["ReplaceOldSprites", "ImageFile", "FileSprite"],
+        )
+        output = generate_node(nodes[0], nodes)
+
+        self.assertIn('replace old_sprites_1_0(1, "resources/action_a_3.png") {', output)
+        self.assertIn("[5, 5, 540, 1, 0, 0]", output)
+        self.assertIn("Action A declares 2 sprites", output)
+        self.assertIn("missing replacements were omitted", output)
+        self.assertNotIn("    []", output)
+        self.assertEqual(generate_node(nodes[1], nodes), "")
+        self.assertEqual(generate_node(nodes[2], nodes), "")
+
+    def test_maps_action_a_ranges_and_named_zoom_levels(self) -> None:
+        source = "\n".join(
+            [
+                "ReplaceOldSprites(sets=[(10, 1), (20, 2)])",
+                "sheet = ImageFile('sprites.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_OUT_2X))",
+                "g.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_OUT_2X))",
+                "g.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_OUT_2X))",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "sprites.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        output = generate_node(nodes[0], nodes)
+
+        self.assertIn('replace old_sprites_1_0(10, "sprites.png") {', output)
+        self.assertIn('replace old_sprites_1_1(20, "sprites.png") {', output)
+        self.assertIn(
+            'alternative_sprites(old_sprites_1_0, ZOOM_LEVEL_OUT_2X, '
+            'BIT_DEPTH_8BPP, "sprites.png") {',
+            output,
+        )
+        self.assertNotIn("TODO", output)
+        self.assertNotIn("ZOOM_NORMAL", output)
+
     def test_parses_symbolic_properties_and_keeps_todo_in_place(self) -> None:
         node = make_define(
             "Define(feature='INDUSTRY_TILE', id=12, props={"

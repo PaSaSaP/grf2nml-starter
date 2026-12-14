@@ -50,7 +50,8 @@ def _call_name(node: ast.Call) -> str | None:
 
 
 def parse_file(path: str) -> Iterator[Node]:
-    source = open(path, "r", encoding="utf-8").read()
+    with open(path, "r", encoding="utf-8") as source_file:
+        source = source_file.read()
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as exc:
@@ -63,6 +64,14 @@ def parse_file(path: str) -> Iterator[Node]:
         # Comment(...) / Action3(...) etc.
         if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
             call = statement.value
+            if (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr == "add"
+                and len(call.args) == 1
+                and isinstance(call.args[0], ast.Call)
+                and _call_name(call.args[0]) == "FileSprite"
+            ):
+                call = call.args[0]
 
         # ref_123_1 = Switch(...)
         elif isinstance(statement, ast.Assign) and len(statement.targets) == 1:
