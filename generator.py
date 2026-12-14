@@ -1989,7 +1989,7 @@ def generate_switch(node: Node) -> str:
     return _mark_generator_comments("\n".join(lines))
 
 
-def _replace_sprite_helpers(node: Node, all_nodes: list[Node]) -> list[Node]:
+def _sprite_helpers(node: Node, all_nodes: list[Node]) -> list[Node]:
     node_index = next(
         (index for index, candidate in enumerate(all_nodes) if candidate is node),
         None,
@@ -2185,6 +2185,114 @@ def _generate_old_sprite_set(
     return True
 
 
+def _render_spriteset_sprite(
+    sprite: FileSpriteInfo,
+    default_filename: str | None,
+    x_width: int,
+    offset_width: int,
+) -> str:
+    x, y, width, height = sprite.coordinates
+    parts = [
+        x,
+        y,
+        width,
+        height,
+        sprite.xofs.rjust(offset_width),
+        sprite.yofs.rjust(offset_width),
+    ]
+    if sprite.flags is not None:
+        parts.append(sprite.flags)
+    if sprite.filename != default_filename or sprite.mask is not None:
+        parts.append(json.dumps(sprite.filename))
+    if sprite.mask is not None:
+        parts.append(sprite.mask)
+    x_padding = " " * (x_width - len(x) + 1)
+    return "[" + x + "," + x_padding + ", ".join(parts[1:]) + "]"
+
+
+def _action1_counts(node: Node) -> tuple[int, int] | None:
+    arguments = get_arguments(node)
+    set_count = arguments.get("set_count")
+    sprite_count = arguments.get("sprite_count")
+    if (
+        not isinstance(set_count, int)
+        or isinstance(set_count, bool)
+        or set_count <= 0
+        or not isinstance(sprite_count, int)
+        or isinstance(sprite_count, bool)
+        or sprite_count <= 0
+    ):
+        return None
+    return set_count, sprite_count
+
+
+def generate_action1(node: Node, all_nodes: list[Node]) -> str:
+    counts = _action1_counts(node)
+    if counts is None:
+        return generate_stub(node)
+    set_count, sprite_count = counts
+
+    helpers = _sprite_helpers(node, all_nodes)
+    file_sprite_nodes = [helper for helper in helpers if helper.kind == "FileSprite"]
+    if not file_sprite_nodes:
+        return "/// TODO: Action1 has no associated FileSprite entries"
+
+    lines = []
+    image_paths = _image_file_paths(all_nodes)
+    sprites = []
+    for helper in file_sprite_nodes:
+        sprite, warnings = _file_sprite_info(helper, image_paths)
+        lines.extend(f"/// TODO: {warning}" for warning in warnings)
+        if sprite is None:
+            continue
+        if sprite.zoom is not None or sprite.bit_depth != "BIT_DEPTH_8BPP":
+            lines.append(
+                f"/// TODO: Action1 spriteset does not support "
+                f"{sprite.zoom or 'ZOOM_NORMAL'}/{sprite.bit_depth}; "
+                "this sprite was omitted."
+            )
+            continue
+        sprites.append(sprite)
+
+    expected_count = set_count * sprite_count
+    if len(sprites) != expected_count:
+        lines.append(
+            f"/// TODO: Action1 declares {expected_count} sprites, "
+            f"but {len(sprites)} usable FileSprite entries were found."
+        )
+    if not sprites:
+        return "\n".join(lines)
+
+    filenames = {sprite.filename for sprite in sprites}
+    default_filename = next(iter(filenames)) if len(filenames) == 1 else None
+    name = re.sub(r"\W", "_", Path(sprites[0].filename).stem)
+    if not name or name[0].isdigit():
+        name = f"_{name}"
+    name = f"{name}_sprites"
+    parameters = [name]
+    if default_filename is not None:
+        parameters.append(json.dumps(default_filename))
+    lines.append(f"spriteset({', '.join(parameters)}) {{")
+
+    x_width = max(len(sprite.coordinates[0]) for sprite in sprites)
+    offset_width = max(
+        max(len(sprite.xofs), len(sprite.yofs))
+        for sprite in sprites
+    )
+    for sprite in sprites:
+        lines.append(
+            "    "
+            + _render_spriteset_sprite(
+                sprite,
+                default_filename,
+                x_width,
+                offset_width,
+            )
+        )
+    lines.append("}")
+    return _mark_generator_comments("\n".join(lines))
+
+
 def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
     sets = get_arguments(node).get("sets")
     if not isinstance(sets, (list, tuple)) or not sets:
@@ -2208,7 +2316,7 @@ def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
     if not valid_sets:
         return "\n".join(lines)
 
-    helpers = _replace_sprite_helpers(node, all_nodes)
+    helpers = _sprite_helpers(node, all_nodes)
     image_paths = _image_file_paths(all_nodes)
     zoom_groups: dict[tuple[str | None, str], list[FileSpriteInfo]] = {}
     for helper in helpers:
@@ -2288,9 +2396,15 @@ def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
 
 def _sprite_helper_is_consumed(node: Node, all_nodes: list[Node]) -> bool:
     for candidate in all_nodes:
-        if candidate.kind != "ReplaceOldSprites" or candidate.line >= node.line:
+        if (
+            candidate.kind not in {"Action1", "ReplaceOldSprites"}
+            or candidate.line >= node.line
+        ):
             continue
-        helpers = _replace_sprite_helpers(candidate, all_nodes)
+        if candidate.kind == "Action1":
+            if _action1_counts(candidate) is None:
+                continue
+        helpers = _sprite_helpers(candidate, all_nodes)
         if any(helper is node for helper in helpers):
             return True
     return False
@@ -2616,6 +2730,8 @@ def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
         return generate_switch(node)
     if node.kind == "Action3":
         return generate_industry_action3(node, context_nodes)
+    if node.kind == "Action1":
+        return generate_action1(node, context_nodes)
     if node.kind == "ReplaceOldSprites":
         return generate_replace_old_sprites(node, context_nodes)
     if node.kind in {"ImageFile", "FileSprite"}:

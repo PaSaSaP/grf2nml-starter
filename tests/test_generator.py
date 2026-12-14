@@ -29,6 +29,58 @@ def make_node(source: str, line: int = 1) -> Node:
 
 
 class GenerateIndustryTileDefineTests(unittest.TestCase):
+    def test_generates_spriteset_from_action1_file_sprites(self) -> None:
+        source = "\n".join(
+            [
+                "Action1(feature=INDUSTRY_TILE, set_count=7, sprite_count=1, "
+                "first_set=None)",
+                "industry_tile_0_png = ImageFile('resources/industry_tile_0.png')",
+                "g.add(FileSprite(industry_tile_0_png, 5, 5, 96, 47, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 111, 5, 96, 47, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 217, 5, 96, 47, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 323, 5, 44, 31, "
+                "xofs=-11, yofs=-10, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 377, 5, 44, 44, "
+                "xofs=-11, yofs=-23, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 431, 5, 44, 41, "
+                "xofs=-11, yofs=-20, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 485, 5, 96, 47, "
+                "xofs=-63, yofs=0, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "sprites.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        chunks = []
+        for node in nodes:
+            chunk = generate_node(node, nodes)
+            if chunk:
+                chunks.append(chunk)
+        output = "\n".join(chunks)
+
+        self.assertEqual(
+            output,
+            "\n".join(
+                [
+                    'spriteset(industry_tile_0_sprites, '
+                    '"resources/industry_tile_0.png") {',
+                    "    [5,   5, 96, 47,   0,   0]",
+                    "    [111, 5, 96, 47,   0,   0]",
+                    "    [217, 5, 96, 47,   0,   0]",
+                    "    [323, 5, 44, 31, -11, -10]",
+                    "    [377, 5, 44, 44, -11, -23]",
+                    "    [431, 5, 44, 41, -11, -20]",
+                    "    [485, 5, 96, 47, -63,   0]",
+                    "}",
+                ]
+            ),
+        )
+
     def test_parses_action_a_and_external_file_sprite(self) -> None:
         source = "\n".join(
             [
