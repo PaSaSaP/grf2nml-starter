@@ -1305,6 +1305,148 @@ def _format_var_expression(match: re.Match[str], feature: str = "") -> str:
     return _format_var_inner(match.group(1), feature)
 
 
+def _split_expression_arguments(text: str) -> list[str]:
+    arguments = []
+    start = 0
+    depth = 0
+    for index, char in enumerate(text):
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        elif char == "," and depth == 0:
+            arguments.append(text[start:index].strip())
+            start = index + 1
+    arguments.append(text[start:].strip())
+    return arguments
+
+
+def _format_pseudo_operator(expression: str) -> str:
+    names = (
+        "cmpu",
+        "cmps",
+        "minu",
+        "maxu",
+        "mins",
+        "maxs",
+        "divu",
+        "modu",
+        "divs",
+        "mods",
+        "rotu",
+        "TSTO",
+        "PSTO",
+        "hasbit",
+        "nhasbit",
+        "SHRU",
+        "SHR",
+        "SHL",
+    )
+
+    for name in names:
+        pattern = rf"\b{re.escape(name)}\("
+        cursor = 0
+        while True:
+            match = re.search(pattern, expression[cursor:])
+            if match is None:
+                break
+            start = cursor + match.start()
+            open_index = start + len(name)
+            depth = 0
+            end = open_index
+            while end < len(expression):
+                if expression[end] == "(":
+                    depth += 1
+                elif expression[end] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end += 1
+                        break
+                end += 1
+            if end > len(expression):
+                break
+            inner = expression[open_index + 1:end - 1]
+            arguments = _split_expression_arguments(inner)
+
+            if name in {"cmpu", "cmps"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                replacement = (
+                    f"({left} < {right} ? 0 : "
+                    f"({left} == {right} ? 1 : 2))"
+                )
+            elif name in {"mins", "maxs", "minu", "maxu"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                function = "min" if name in {"mins", "minu"} else "max"
+                replacement = f"{function}({left}, {right})"
+            elif name in {"divu", "modu", "divs", "mods"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                operator = "/" if name in {"divu", "divs"} else "%"
+                replacement = f"({left} {operator} {right})"
+            elif name == "rotu" and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                replacement = (
+                    f"(({left} >> {right}) | "
+                    f"({left} << (32 - ({right}))))"
+                )
+            elif name == "TSTO" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                address = arguments[1].strip()
+                try:
+                    address_value = int(
+                        address,
+                        16 if address.lower().startswith("0x") else 10,
+                    )
+                except ValueError:
+                    address_value = 0
+                    address = f"UNKNOWN({address})"
+                replacement = (
+                    f"STORE_TEMP({value}, 0x{address_value:X})"
+                    if address_value or address.isdigit()
+                    else f"STORE_TEMP({value}, {address})"
+                )
+            elif name == "PSTO" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                address = arguments[1].strip()
+                try:
+                    address_value = int(
+                        address,
+                        16 if address.lower().startswith("0x") else 10,
+                    )
+                except ValueError:
+                    address_value = 0
+                    address = f"UNKNOWN({address})"
+                replacement = (
+                    f"STORE_PERM({value}, 0x{address_value:X})"
+                    if address_value or address.isdigit()
+                    else f"STORE_PERM({value}, {address})"
+                )
+            elif name == "hasbit" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                bit = _format_pseudo_operator(arguments[1].strip())
+                replacement = f"hasbit({value}, {bit})"
+            elif name == "nhasbit" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                bit = _format_pseudo_operator(arguments[1].strip())
+                replacement = f"!hasbit({value}, {bit})"
+            elif name in {"SHRU", "SHR", "SHL"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                operator = "<<" if name == "SHL" else ">>"
+                replacement = f"({left} {operator} {right})"
+            else:
+                cursor = end
+                continue
+
+            expression = expression[:start] + replacement + expression[end:]
+            cursor = start + len(replacement)
+
+    return expression
+
+
 def _format_switch_expression(
     code: object, feature: str = ""
 ) -> tuple[str, str | None]:
@@ -1322,6 +1464,7 @@ def _format_switch_expression(
             modern_expression,
             expression,
         )
+    expression = _format_pseudo_operator(expression)
     var_placeholders: dict[str, str] = {}
 
     def protect_var(match: re.Match[str]) -> str:
