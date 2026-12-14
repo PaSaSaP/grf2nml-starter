@@ -1531,6 +1531,54 @@ def _format_pseudo_operator(expression: str) -> str:
     return expression
 
 
+def _split_switch_statements(code: str) -> list[str]:
+    statements = []
+    start = 0
+    depth = 0
+    quote = None
+    triple_quote = False
+    escaped = False
+    index = 0
+
+    while index < len(code):
+        char = code[index]
+
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif triple_quote and code.startswith(quote * 3, index):
+                quote = None
+                triple_quote = False
+                index += 2
+            elif not triple_quote and char == quote:
+                quote = None
+        elif char in {"'", '"'}:
+            quote = char
+            triple_quote = code.startswith(char * 3, index)
+            if triple_quote:
+                index += 2
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char in "\r\n" and depth == 0:
+            statement = code[start:index].strip()
+            if statement:
+                statements.append(statement)
+            if char == "\r" and index + 1 < len(code) and code[index + 1] == "\n":
+                index += 1
+            start = index + 1
+
+        index += 1
+
+    statement = code[start:].strip()
+    if statement:
+        statements.append(statement)
+    return statements
+
+
 def _format_switch_expression(
     code: object, feature: str = ""
 ) -> tuple[str, str | None]:
@@ -1538,6 +1586,14 @@ def _format_switch_expression(
         return str(code), "// TODO: Cannot convert non-string switch expression"
 
     expression = code.strip()
+    statements = _split_switch_statements(expression)
+    if len(statements) > 1:
+        formatted_statements = [
+            _format_switch_expression(statement, feature)[0]
+            for statement in statements
+        ]
+        return f"[{', '.join(formatted_statements)}]", None
+
     expression = re.sub(r"\bu/\s*", " / ", expression)
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
     expression = re.sub(r"\bs>>\s*", " >> ", expression)

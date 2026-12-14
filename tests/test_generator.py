@@ -330,6 +330,27 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("0: return 1;", output)
         self.assertIn("return 1;", output)
 
+    def test_keeps_multiline_switch_instructions_as_separate_expressions(self) -> None:
+        source = (
+            "Switch(feature=INDUSTRY, ref_id=111, related_scope=False, "
+            "code='''\n"
+            "    TEMP[0x100] = 56324\n"
+            "    var(0x7c, param=(0), shift=3, and=0x1f)\n"
+            "''', ranges={(24, 31): CB(256), 12: ref_111_2}, "
+            "default=ref_113_3)"
+        )
+        node = make_node(source)
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "[STORE_TEMP(56324, 0x100), var[0x7C, 3, 0x1F, 0]]",
+            output,
+        )
+        self.assertIn("0x18 .. 0x1F: return 256;", output)
+        self.assertIn("0xC: ref_111_2;", output)
+        self.assertNotIn("56324 var[", output)
+
     def test_removes_cb_wrapper_from_switch_results(self) -> None:
         source = (
             "Switch(feature=INDUSTRY, ref_id=35, related_scope=False, "
