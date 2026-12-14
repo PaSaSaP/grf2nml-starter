@@ -4,6 +4,7 @@ from .parser import Node, get_arguments, get_positional
 
 
 FEATURE_NAMES = {
+    "INDUSTRY": "FEAT_INDUSTRIES",
     "INDUSTRY_TILE": "FEAT_INDUSTRYTILES",
 }
 
@@ -40,6 +41,74 @@ LAND_SHAPE_FLAGS = (
 INDUSTRY_TILE_SPECIAL_FLAGS = (
     (0x01, "INDTILE_FLAG_RANDOM_ANIMATION"),
     (0x02, "INDTILE_FLAG_ACCEPT_ALL"),
+)
+
+INDUSTRY_PROPERTY_MAP = {
+    "substitute_type": "substitute",
+    "production_flags": "life_type",
+    "fund_cost": "fund_cost_multiplier",
+    "minimal_distributed": "min_cargo_distr",
+    "mapgen_probability": "prob_map_gen",
+    "ingame_probability": "prob_in_game",
+    "map_colour": "map_colour",
+}
+
+INDUSTRY_TEXT_PROPERTIES = {
+    "closure_message": "closure_msg",
+    "production_increase_message": "prod_increase_msg",
+    "production_decrease_message": "prod_decrease_msg",
+    "text_id": "new_ind_msg",
+    "name": "name",
+    "station_text": "nearby_station_name",
+}
+
+INDUSTRY_CARGO_PROPERTIES = {
+    "production_cargo": ("production_cargo", 2, 2),
+    "acceptance_cargo": ("acceptance_cargo", 4, 3),
+}
+
+INDUSTRY_SPECIAL_FLAGS = (
+    (0x00001, "IND_FLAG_PLANT_FIELDS_PERIODICALLY"),
+    (0x00002, "IND_FLAG_CUT_TREES"),
+    (0x00004, "IND_FLAG_BUILT_ON_WATER"),
+    (0x00008, "IND_FLAG_ONLY_IN_LARGE_TOWNS"),
+    (0x00010, "IND_FLAG_ONLY_IN_TOWNS"),
+    (0x00020, "IND_FLAG_BUILT_NEAR_TOWN"),
+    (0x00040, "IND_FLAG_PLANT_FIELDS_WHEN_BUILT"),
+    (0x00080, "IND_FLAG_NO_PRODUCTION_INCREASE"),
+    (0x00100, "IND_FLAG_BUILT_ONLY_BEFORE_1950"),
+    (0x00200, "IND_FLAG_BUILT_ONLY_AFTER_1960"),
+    (0x00400, "IND_FLAG_AI_CREATES_AIR_AND_SHIP_ROUTES"),
+    (0x00800, "IND_FLAG_MILITARY_AIRPLANE_CAN_EXPLODE"),
+    (0x01000, "IND_FLAG_MILITARY_HELICOPTER_CAN_EXPLODE"),
+    (0x02000, "IND_FLAG_CAN_CAUSE_SUBSIDENCE"),
+    (0x04000, "IND_FLAG_AUTOMATIC_PRODUCTION_MULTIPLIER"),
+    (0x08000, "IND_FLAG_RANDOM_BITS_IN_PRODUCTION_CALLBACK"),
+    (0x10000, "IND_FLAG_DO_NOT_FORCE_INSTANCE_AT_MAP_GENERATION"),
+    (0x20000, "IND_FLAG_ALLOW_CLOSING_LAST_INSTANCE"),
+    (0x40000, "IND_FLAG_LONG_CARGO_TYPE_LISTS"),
+    (0x80000, "IND_FLAG_DO_NOT_CLAMP_PASSENGER_PRODUCTION"),
+)
+
+INDUSTRY_CALLBACK_FLAGS = (
+    (0x01, "IND_CBF_AVAILABILITY"),
+    (0x02, "IND_CBF_PROD_CB_CARGO_ARRIVE"),
+    (0x04, "IND_CBF_PROD_CB_256_TICKS"),
+    (0x08, "IND_CBF_LOCATION_CHECK"),
+    (0x10, "IND_CBF_RANDOM_PROD_CHANGE"),
+    (0x20, "IND_CBF_MONTHLY_PROD_CHANGE"),
+    (0x40, "IND_CBF_CARGO_SUBTYPE_DISPLAY"),
+    (0x80, "IND_CBF_EXTRA_TEXT_FUND"),
+)
+
+INDUSTRY_EXTRA_CALLBACK_FLAGS = (
+    (0x01, "IND_CBF_EXTRA_TEXT_INDUSTRY"),
+    (0x02, "IND_CBF_CONTROL_SPECIAL"),
+    (0x04, "IND_CBF_STOP_ACCEPT_CARGO"),
+    (0x08, "IND_CBF_COLOUR"),
+    (0x10, "IND_CBF_CARGO_INPUT"),
+    (0x20, "IND_CBF_CARGO_OUTPUT"),
+    (0x40, "IND_CBF_INITIAL_PRODUCTION_LEVEL"),
 )
 
 CARGO_ACCEPTANCE_PROPERTIES = {
@@ -212,18 +281,297 @@ def _format_animation_info(value: object) -> tuple[str | None, str | None]:
     mode, frames_minus_one = value >> 8, value & 0xFF
     if mode not in (0, 1):
         return None, f"// TODO: Reserved anim_info mode 0x{mode:02X}"
-    frames = frames_minus_one + 1
+    source_frames = frames_minus_one + 1
+    frames = min(source_frames, 253)
 
     animation_mode = (
         "ANIMATION_LOOPING" if mode == 1 else "ANIMATION_NON_LOOPING"
     )
     warning = (
-        f"// WARNING: {frames} animation frames may cause problems "
-        "because the count exceeds 253"
-        if frames > 253
+        f"// WARNING: animation_info frame count clamped from "
+        f"{source_frames} to 253; counts above 253 may cause problems"
+        if source_frames > 253
         else None
     )
     return f"[{animation_mode}, {frames}]", warning
+
+
+def _decode_industry_cargos(
+    value: object, byte_count: int, cargo_count: int
+) -> list[int] | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        if not 0 <= value < 1 << (byte_count * 8):
+            return None
+        cargos = [
+            (value >> (8 * byte_index)) & 0xFF
+            for byte_index in range(byte_count)
+        ]
+    elif isinstance(value, (tuple, list)):
+        cargos = list(value)
+        if len(cargos) != byte_count or any(
+            not isinstance(cargo, int)
+            or isinstance(cargo, bool)
+            or not 0 <= cargo <= 0xFF
+            for cargo in cargos
+        ):
+            return None
+    else:
+        return None
+
+    return [cargo for cargo in cargos[:cargo_count] if cargo != 0xFF]
+
+
+def _format_industry_text_id(value: object, industry_id: object) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not 0 <= value <= 0xFFFF or value == 0xFFFF:
+        return None
+    return f"string(STR_INDUSTRY_{industry_id}_0x{value:04X})"
+
+
+def _decode_random_sounds(value: object) -> list[int] | None:
+    if isinstance(value, bytes):
+        return list(value)
+    if isinstance(value, (tuple, list)):
+        if not value:
+            return []
+        if not all(
+            isinstance(sound, int)
+            and not isinstance(sound, bool)
+            and 0 <= sound <= 0xFF
+            for sound in value
+        ):
+            return None
+        return list(value)
+    if isinstance(value, (tuple, list)) and all(
+        isinstance(sound, int)
+        and not isinstance(sound, bool)
+        and 0 <= sound <= 0xFF
+        for sound in value
+    ):
+        return list(value)
+    return None
+
+
+def _generate_industry_define(
+    industry_id: object, props: list[tuple[str, object]]
+) -> str:
+    props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
+    lines = [
+        f"item(FEAT_INDUSTRIES, industry_{industry_id}, {industry_id}) {{",
+        "    property {",
+    ]
+
+    for source_name, value in props:
+        cargo_property = INDUSTRY_CARGO_PROPERTIES.get(source_name)
+        if cargo_property is not None:
+            target_name, byte_count, cargo_count = cargo_property
+            cargos = _decode_industry_cargos(value, byte_count, cargo_count)
+            if cargos is None:
+                lines.append(
+                    f"        // TODO: Cannot decode {source_name} cargo list: "
+                    f"{value!r}"
+                )
+            else:
+                if cargos:
+                    lines.append(
+                        "        // TODO: Verify numeric cargo IDs against the "
+                        "GRF version and cargo translation table."
+                    )
+                lines.append(
+                    f"        {target_name}: "
+                    f"[{', '.join(str(cargo) for cargo in cargos)}];"
+                )
+            continue
+
+        target_name = INDUSTRY_TEXT_PROPERTIES.get(source_name)
+        if target_name is not None:
+            string_value = _format_industry_text_id(value, industry_id)
+            if string_value is None:
+                lines.append(
+                    f"        // TODO: Cannot create string stub for "
+                    f"{source_name}: {value!r}"
+                )
+            else:
+                lines.append(f"        {target_name}: {string_value};")
+            continue
+
+        if source_name == "special_flags":
+            formatted_value, todo = _format_bitmask(
+                value, INDUSTRY_SPECIAL_FLAGS, source_name
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(f"        spec_flags: {formatted_value};")
+            continue
+
+        if source_name == "random_sound":
+            sounds = _decode_random_sounds(value)
+            if sounds is None:
+                lines.append(
+                    f"        // TODO: Cannot decode random_sound: {value!r}"
+                )
+            else:
+                formatted_sounds = ", ".join(f"0x{sound:02X}" for sound in sounds)
+                lines.append(f"        random_sound_effects: [{formatted_sounds}];")
+            continue
+
+        if source_name == "conflicting_indtypes":
+            if isinstance(value, (tuple, list)) and all(
+                isinstance(industry, int)
+                and not isinstance(industry, bool)
+                and 0 <= industry <= 0xFF
+                for industry in value
+            ):
+                conflicts = [industry for industry in value if industry != 0xFF]
+                formatted_conflicts = ", ".join(
+                    f"0x{industry:02X}" for industry in conflicts
+                )
+                lines.append(
+                    f"        conflicting_ind_types: [{formatted_conflicts}];"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode conflicting_indtypes: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "prospecting_chance":
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and 0 <= value <= 0xFFFFFFFF
+            ):
+                percentage = (value * 100 + 0x7FFFFFFF) // 0xFFFFFFFF
+                lines.append(
+                    f"        // Converted from 32-bit NFO chance "
+                    f"0x{value:08X} to {percentage}%"
+                )
+                lines.append(f"        prospect_chance: {percentage / 100};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode prospecting_chance: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "cb_flags":
+            formatted_value, todo = _format_bitmask(
+                value, INDUSTRY_CALLBACK_FLAGS, source_name
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(
+                f"        // Legacy callback flags: {formatted_value}"
+            )
+            if isinstance(value, int) and value & 0x06:
+                lines.append(
+                    "        // Cargo arrival/256-tick callbacks require "
+                    "produce blocks in graphics {}."
+                )
+            continue
+
+        if source_name == "extra_cb_flags":
+            formatted_value, todo = _format_bitmask(
+                value, INDUSTRY_EXTRA_CALLBACK_FLAGS, source_name
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(
+                f"        // Legacy extra callback flags: {formatted_value}"
+            )
+            continue
+
+        if source_name in {
+            "production_multipliers",
+            "produciton_multipliers",
+        }:
+            if value == 0:
+                lines.append(
+                    "        // Legacy production multipliers are zero; "
+                    "there is no periodic cargo production."
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Convert legacy production_multipliers="
+                    f"{value!r} to cargo_types produce_cargo(..., rate)"
+                )
+            continue
+
+        if source_name == "acceptance_multipliers":
+            lines.append(
+                f"        // This is not an NFO industry property: "
+                f"acceptance_multipliers={value!r}"
+            )
+            continue
+
+        if source_name in {"input_mult1", "input_mult2", "input_mult3"}:
+            input_index = int(source_name[-1])
+            low = (
+                value & 0xFFFF
+                if isinstance(value, int) and not isinstance(value, bool)
+                else None
+            )
+            high = (
+                (value >> 16) & 0xFFFF
+                if isinstance(value, int) and not isinstance(value, bool)
+                else None
+            )
+            if low == 0 and high == 0:
+                lines.append(
+                    f"        // input_mult{input_index} is zero; "
+                    "the input produces no cargo."
+                )
+            elif low is not None and high is not None:
+                low_factor = low / 256
+                high_factor = high / 256
+                lines.append(
+                    f"        // TODO: Convert input_mult{input_index} "
+                    f"0x{value:08X} to accept_cargo input-to-output "
+                    f"factors {low_factor:g}/256 and {high_factor:g}/256"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Convert legacy input_mult{input_index}: "
+                    f"{value!r}"
+                )
+            continue
+
+        target_name = INDUSTRY_PROPERTY_MAP.get(source_name)
+        if target_name is None:
+            lines.append(
+                f"        // TODO: Unsupported industry property "
+                f"{source_name!r}: {value!r}"
+            )
+            continue
+
+        if source_name == "production_flags":
+            if value not in (0, 1, 2, 4):
+                lines.append(
+                    f"        // TODO: Reserved production_flags value: {value!r}"
+                )
+                continue
+            life_types = {
+                0: "IND_LIFE_TYPE_BLACK_HOLE",
+                1: "IND_LIFE_TYPE_EXTRACTIVE",
+                2: "IND_LIFE_TYPE_ORGANIC",
+                4: "IND_LIFE_TYPE_PROCESSING",
+            }
+            lines.append(f"        life_type: {life_types[value]};")
+            continue
+        if source_name == "fund_cost" and (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 0 <= value <= 0xFF
+        ):
+            lines.append(f"        // TODO: Invalid fund_cost multiplier: {value!r}")
+            continue
+
+        lines.append(f"        {target_name}: {value};")
+
+    lines.extend(["    }", "}"])
+    return "\n".join(lines)
 
 
 def generate_define(node: Node) -> str:
@@ -237,6 +585,9 @@ def generate_define(node: Node) -> str:
             f"// TODO: Cannot parse Define properties (line {node.line})\n"
             f"// {node.source.replace(chr(10), chr(10) + '// ')}"
         )
+
+    if feature == "FEAT_INDUSTRIES":
+        return _generate_industry_define(item_id, props)
 
     # The source name is not an NML identifier. Generate a predictable one.
     if feature == "FEAT_INDUSTRYTILES":

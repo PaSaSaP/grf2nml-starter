@@ -92,11 +92,68 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         output = generate_define(node)
 
-        self.assertIn("animation_info: [ANIMATION_LOOPING, 256];", output)
+        self.assertIn("animation_info: [ANIMATION_LOOPING, 253];", output)
         self.assertIn(
-            "WARNING: 256 animation frames may cause problems",
+            "WARNING: animation_info frame count clamped from 256 to 253",
             output,
         )
+
+    def test_maps_industry_define_properties(self) -> None:
+        node = make_define(
+            "Define(feature=INDUSTRY, id=29, props={"
+            "'substitute_type': 5, "
+            "'production_flags': 2, "
+            "'closure_message': 18482, "
+            "'production_increase_message': 18485, "
+            "'production_decrease_message': 18489, "
+            "'fund_cost': 255, "
+            "'production_cargo': 3076, "
+            "'acceptance_cargo': 4294967052, "
+            "'produciton_multipliers': 0, "
+            "'acceptance_multipliers': 0, "
+            "'minimal_distributed': 5, "
+            "'random_sound': b'49DH', "
+            "'conflicting_indtypes': (255, 255, 255), "
+            "'mapgen_probability': 4, "
+            "'ingame_probability': 3, "
+            "'map_colour': 192, "
+            "'special_flags': 32772, "
+            "'text_id': 18477, "
+            "'input_mult1': 0, "
+            "'input_mult2': 0, "
+            "'input_mult3': 0, "
+            "'name': 56437, "
+            "'prospecting_chance': 3221225471, "
+            "'cb_flags': 252, "
+            "'extra_cb_flags': 13, "
+            "'station_text': 56438})"
+        )
+
+        output = generate_define(node)
+
+        self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29)", output)
+        self.assertIn("life_type: IND_LIFE_TYPE_ORGANIC;", output)
+        self.assertIn(
+            "closure_msg: string(STR_INDUSTRY_29_0x4832);",
+            output,
+        )
+        self.assertIn("fund_cost_multiplier: 255;", output)
+        self.assertIn("production_cargo: [4, 12];", output)
+        self.assertIn("acceptance_cargo: [12];", output)
+        self.assertIn("random_sound_effects: [0x34, 0x39, 0x44, 0x48];", output)
+        self.assertIn("conflicting_ind_types: [];", output)
+        self.assertIn(
+            "spec_flags: IND_FLAG_BUILT_ON_WATER | "
+            "IND_FLAG_RANDOM_BITS_IN_PRODUCTION_CALLBACK;",
+            output,
+        )
+        self.assertIn("name: string(STR_INDUSTRY_29_0xDC75);", output)
+        self.assertIn("prospect_chance: 0.75;", output)
+        self.assertIn("nearby_station_name: string(STR_INDUSTRY_29_0xDC76);", output)
+        self.assertIn("Legacy callback flags:", output)
+        self.assertIn("IND_CBF_PROD_CB_256_TICKS", output)
+        self.assertIn("Legacy extra callback flags:", output)
+        self.assertIn("IND_CBF_EXTRA_TEXT_INDUSTRY", output)
 
 
 if __name__ == "__main__":
