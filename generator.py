@@ -1,3 +1,5 @@
+import ast
+
 from .parser import Node, get_arguments, get_positional
 
 
@@ -27,6 +29,15 @@ STUB_KINDS = {
     "ImageFile",
 }
 
+LAND_SHAPE_FLAGS = (
+    (0x01, "LSF_CANNOT_LOWER_NW_EDGE"),
+    (0x02, "LSF_CANNOT_LOWER_NE_EDGE"),
+    (0x04, "LSF_CANNOT_LOWER_SW_EDGE"),
+    (0x08, "LSF_CANNOT_LOWER_SE_EDGE"),
+    (0x10, "LSF_ONLY_ON_FLAT_LAND"),
+    (0x20, "LSF_ALLOW_ON_WATER"),
+)
+
 
 def _comment_text(value) -> str:
     if isinstance(value, bytes):
@@ -53,15 +64,88 @@ def generate_comment(node: Node) -> str:
     return "// " + _comment_text(args[0])
 
 
+def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
+    props_node = next(
+        (keyword.value for keyword in node.call.keywords if keyword.arg == "props"),
+        None,
+    )
+    if isinstance(props_node, ast.Dict):
+        properties = []
+        for key_node, value_node in zip(props_node.keys, props_node.values):
+            if key_node is None:
+                properties.append(("**" + ast.unparse(value_node), None))
+                continue
+            try:
+                key = ast.literal_eval(key_node)
+            except (ValueError, TypeError):
+                key = ast.unparse(key_node)
+            try:
+                value = ast.literal_eval(value_node)
+            except (ValueError, TypeError):
+                value = (
+                    _integer_expression(value_node)
+                    if key == "land_shape_flags"
+                    else None
+                )
+                if value is None:
+                    value = ast.unparse(value_node)
+            properties.append((str(key), value))
+        return properties
+    if isinstance(fallback, dict):
+        return list(fallback.items())
+    return None
+
+
+def _integer_expression(node: ast.AST) -> int | None:
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        operand = _integer_expression(node.operand)
+        if operand is not None:
+            return operand if isinstance(node.op, ast.UAdd) else -operand
+    if isinstance(node, ast.BinOp) and isinstance(
+        node.op, (ast.BitOr, ast.BitAnd, ast.BitXor)
+    ):
+        left = _integer_expression(node.left)
+        right = _integer_expression(node.right)
+        if left is not None and right is not None:
+            if isinstance(node.op, ast.BitOr):
+                return left | right
+            if isinstance(node.op, ast.BitAnd):
+                return left & right
+            return left ^ right
+    return None
+
+
+def _format_land_shape_flags(value: object) -> tuple[str, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return str(value), None
+
+    parts = [name for mask, name in LAND_SHAPE_FLAGS if value & mask]
+    known_mask = sum(mask for mask, _ in LAND_SHAPE_FLAGS)
+    unknown_bits = value & ~known_mask
+    if unknown_bits:
+        parts.append(f"0x{unknown_bits:X}")
+    if not parts:
+        return "0", None
+
+    todo = (
+        f"// TODO: Unmapped land_shape_flags bits: 0x{unknown_bits:X}"
+        if unknown_bits
+        else None
+    )
+    return " | ".join(parts), todo
+
+
 def generate_define(node: Node) -> str:
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
-    props = args.get("props", {})
+    props = _define_properties(node, args.get("props", {}))
 
-    if not isinstance(props, dict):
+    if props is None:
         return (
-            f"// TODO: Define z nierozpoznanym formatem props (linia {node.line})\\n"
+            f"// TODO: Cannot parse Define properties (line {node.line})\n"
             f"// {node.source.replace(chr(10), chr(10) + '// ')}"
         )
 
@@ -76,20 +160,24 @@ def generate_define(node: Node) -> str:
         "    property {",
     ]
 
-    unsupported = []
-    for source_name, value in props.items():
+    if feature == "FEAT_INDUSTRYTILES":
+        props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
+
+    for source_name, value in props:
         target_name = DEFINE_PROPERTY_MAP.get(source_name)
         if target_name is None:
-            unsupported.append((source_name, value))
+            lines.append(
+                f"        // TODO: Unsupported property {source_name!r}: {value!r}"
+            )
             continue
+        if feature == "FEAT_INDUSTRYTILES" and source_name == "land_shape_flags":
+            formatted_value, todo = _format_land_shape_flags(value)
+            if todo is not None:
+                lines.append(f"        {todo}")
+            value = formatted_value
         lines.append(f"        {target_name}: {value};")
 
     lines.extend(["    }", "}"])
-
-    if unsupported:
-        lines.append("// TODO: Właściwości wymagające osobnego mapowania:")
-        for key, value in unsupported:
-            lines.append(f"//   {key} = {value!r}")
 
     return "\n".join(lines)
 
