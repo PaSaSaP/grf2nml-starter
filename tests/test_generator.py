@@ -320,8 +320,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                     "item(FEAT_INDUSTRYTILES, industry_tile_12, 12) {",
                     "    property {",
                     "        substitute: 3;",
-                    "        land_shape_flags: LSF_CANNOT_LOWER_NW_EDGE | "
-                    "LSF_CANNOT_LOWER_NE_EDGE;",
+                    "        land_shape_flags: "
+                    "bitmask(LSF_CANNOT_LOWER_NW_EDGE, "
+                    "LSF_CANNOT_LOWER_NE_EDGE);",
                     "        /// TODO: Unsupported property 'unmapped_prop': 7",
                     "    }",
                     "}",
@@ -332,19 +333,92 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     def test_converts_numeric_land_shape_flags_to_named_constants(self) -> None:
         node = make_define(
             "Define(feature='INDUSTRY_TILE', id=13, props={"
-            "'land_shape_flags': 16 | 2 | 0x40, 'substitute_type': 2})"
+            "'land_shape_flags': 32 | 16 | 2 | 0x40, 'substitute_type': 2})"
         )
 
         output = generate_define(node)
 
         self.assertIn("substitute: 2;", output)
         self.assertIn(
-            "land_shape_flags: LSF_CANNOT_LOWER_NE_EDGE | "
-            "LSF_ONLY_ON_FLAT_LAND | 0x40;",
+            "land_shape_flags: bitmask(LSF_CANNOT_LOWER_NE_EDGE, "
+            "LSF_ONLY_ON_FLAT_LAND, LSF_ALLOW_ON_WATER) | 0x40;",
             output,
         )
         self.assertIn("TODO: Unmapped land_shape_flags bits: 0x40", output)
         self.assertLess(output.index("substitute:"), output.index("land_shape_flags:"))
+
+    def test_decodes_land_shape_flags_as_bitmasks(self) -> None:
+        mask_names = (
+            (0b000001, "LSF_CANNOT_LOWER_NW_EDGE"),
+            (0b000010, "LSF_CANNOT_LOWER_NE_EDGE"),
+            (0b000100, "LSF_CANNOT_LOWER_SW_EDGE"),
+            (0b001000, "LSF_CANNOT_LOWER_SE_EDGE"),
+            (0b010000, "LSF_ONLY_ON_FLAT_LAND"),
+            (0b100000, "LSF_ALLOW_ON_WATER"),
+        )
+        for mask, name in mask_names:
+            with self.subTest(mask=mask):
+                node = make_define(
+                    "Define(feature='INDUSTRY_TILE', id=13, props={"
+                    f"'land_shape_flags': {mask}}})"
+                )
+                output = generate_define(node)
+                self.assertIn(f"land_shape_flags: bitmask({name});", output)
+
+    def test_keeps_numeric_switch_ranges_for_bitmask_variables(self) -> None:
+        switch = make_node(
+            "Switch(feature=INDUSTRY_TILE, ref_id=15, "
+            "related_scope=False, code='land_shape_flags', "
+            "ranges={4: ref_15_1, 5: ref_15_2}, "
+            "default=ref_15_3)"
+        )
+
+        output = generate_switch(switch)
+
+        self.assertIn("4: ref_15_1;", output)
+        self.assertIn("5: ref_15_2;", output)
+        self.assertNotIn("LSF_", output)
+
+    def test_wraps_symbolic_industry_tile_flags_in_nml_bitmask(self) -> None:
+        node = make_define(
+            "Define(feature='INDUSTRY_TILE', id=18, props={"
+            "'land_shape_flags': LSF_ONLY_ON_FLAT_LAND | LSF_ALLOW_ON_WATER, "
+            "'flags': INDTILE_FLAG_RANDOM_ANIMATION | INDTILE_FLAG_ACCEPT_ALL, "
+            "'cb25_triggers': ANIM_TRIGGER_INDTILE_TILE_LOOP | "
+            "ANIM_TRIGGER_INDTILE_RECEIVED_CARGO})"
+        )
+
+        output = generate_define(node)
+
+        self.assertIn(
+            "land_shape_flags: bitmask(LSF_ONLY_ON_FLAT_LAND, "
+            "LSF_ALLOW_ON_WATER);",
+            output,
+        )
+        self.assertIn(
+            "special_flags: bitmask(INDTILE_FLAG_RANDOM_ANIMATION, "
+            "INDTILE_FLAG_ACCEPT_ALL);",
+            output,
+        )
+        self.assertIn(
+            "animation_triggers: bitmask(ANIM_TRIGGER_INDTILE_TILE_LOOP, "
+            "ANIM_TRIGGER_INDTILE_RECEIVED_CARGO);",
+            output,
+        )
+
+    def test_wraps_symbolic_industry_spec_flags_in_nml_bitmask(self) -> None:
+        node = make_define(
+            "Define(feature=INDUSTRY, id=31, props={"
+            "'special_flags': IND_FLAG_CUT_TREES | IND_FLAG_BUILT_ON_WATER})"
+        )
+
+        output = generate_define(node)
+
+        self.assertIn(
+            "spec_flags: bitmask(IND_FLAG_CUT_TREES, "
+            "IND_FLAG_BUILT_ON_WATER);",
+            output,
+        )
 
     def test_maps_cargos_animation_and_modern_flags(self) -> None:
         node = make_define(
@@ -370,13 +444,14 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output,
         )
         self.assertIn(
-            "special_flags: INDTILE_FLAG_RANDOM_ANIMATION | "
-            "INDTILE_FLAG_ACCEPT_ALL;",
+            "special_flags: bitmask(INDTILE_FLAG_RANDOM_ANIMATION, "
+            "INDTILE_FLAG_ACCEPT_ALL);",
             output,
         )
         self.assertIn(
-            "animation_triggers: ANIM_TRIGGER_INDTILE_CONSTRUCTION_STATE "
-            "| ANIM_TRIGGER_INDTILE_DISTRIBUTES_CARGO;",
+            "animation_triggers: bitmask("
+            "ANIM_TRIGGER_INDTILE_CONSTRUCTION_STATE, "
+            "ANIM_TRIGGER_INDTILE_DISTRIBUTES_CARGO);",
             output,
         )
         self.assertIn("Legacy callback flags are handled", output)
@@ -495,8 +570,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output,
         )
         self.assertIn(
-            "spec_flags: IND_FLAG_BUILT_ON_WATER | "
-            "IND_FLAG_RANDOM_BITS_IN_PRODUCTION_CALLBACK;",
+            "spec_flags: bitmask(IND_FLAG_BUILT_ON_WATER, "
+            "IND_FLAG_RANDOM_BITS_IN_PRODUCTION_CALLBACK);",
             output,
         )
         self.assertIn("name: string(STR_INDUSTRY_29_0xDC75);", output)
