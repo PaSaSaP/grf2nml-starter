@@ -260,6 +260,321 @@ def _ast_integer(value: ast.AST) -> int | None:
     return None
 
 
+def _load_global_constants() -> tuple[dict[str, int], set[str]]:
+    constants_file = Path(__file__).parent / "external_doc" / "global_constants.py"
+    if not constants_file.is_file():
+        return {}, set()
+
+    try:
+        tree = ast.parse(
+            constants_file.read_text(encoding="utf-8"),
+            filename=str(constants_file),
+        )
+    except (OSError, SyntaxError):
+        return {}, set()
+
+    constants_node = next(
+        (
+            statement.value
+            for statement in tree.body
+            if isinstance(statement, ast.Assign)
+            and any(
+                isinstance(target, ast.Name)
+                and target.id == "constant_numbers"
+                for target in statement.targets
+            )
+            and isinstance(statement.value, ast.Dict)
+        ),
+        None,
+    )
+    if constants_node is None:
+        return {}, set()
+
+    raw_constants: dict[str, int | str] = {}
+    numeric_names: set[str] = set()
+    for key_node, value_node in zip(
+        constants_node.keys, constants_node.values
+    ):
+        if not isinstance(key_node, ast.Constant) or not isinstance(
+            key_node.value, str
+        ):
+            continue
+        integer = _ast_integer(value_node)
+        if integer is not None:
+            raw_constants[key_node.value] = integer
+            numeric_names.add(key_node.value)
+        elif isinstance(value_node, ast.Constant) and isinstance(
+            value_node.value, str
+        ):
+            raw_constants[key_node.value] = value_node.value
+
+    resolved: dict[str, int] = {}
+
+    def resolve(name: str, seen: set[str]) -> int | None:
+        if name in seen:
+            return None
+        value = raw_constants.get(name)
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str):
+            return resolve(value, seen | {name})
+        return None
+
+    for name in raw_constants:
+        value = resolve(name, set())
+        if value is not None:
+            resolved[name] = value
+    return resolved, numeric_names
+
+
+GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES = _load_global_constants()
+
+
+CONSTANT_CONTEXT_PREFIXES = {
+    "airport_type": ("AIRPORTTYPE_",),
+    "build_type": ("BUILDTYPE_",),
+    "climate": ("CLIMATE_",),
+    "difficulty": ("DIFFICULTY_",),
+    "direction": ("DIRECTION_",),
+    "engine_type": ("ENGINE_CLASS_",),
+    "game_mode": ("GAMEMODE_",),
+    "ground_sprite": ("GROUNDSPRITE_",),
+    "industry_type": ("INDUSTRYTYPE_",),
+    "map_type": ("MAP_TYPE_",),
+    "palette": ("PALETTE_",),
+    "player_type": ("PLAYERTYPE_",),
+    "sound_effect": ("SOUND_",),
+    "text_string": ("TTD_STR_",),
+    "tile_type": ("TILETYPE_",),
+    "town_growth": ("TOWNGROWTH_",),
+    "town_zone": ("TOWNZONE_",),
+    "traffic_side": ("TRAFFIC_",),
+}
+
+CONSTANT_CONTEXT_PREFERENCES = {
+    ("climate", 2): "CLIMATE_TROPIC",
+}
+
+VARIABLE_CONSTANT_CONTEXTS = {
+    "airport_type": "airport_type",
+    "build_type": "build_type",
+    "climate": "climate",
+    "current_climate": "climate",
+    "difficulty": "difficulty",
+    "difficulty_level": "difficulty",
+    "direction": "direction",
+    "engine_type": "engine_type",
+    "game_mode": "game_mode",
+    "ground_sprite": "ground_sprite",
+    "industry_type": "industry_type",
+    "map_type": "map_type",
+    "player_type": "player_type",
+    "sound_effect": "sound_effect",
+    "tile_type": "tile_type",
+    "town_growth": "town_growth",
+    "town_zone": "town_zone",
+    "traffic_side": "traffic_side",
+}
+
+
+def _global_constant_name(value: int, context: str | None) -> str | None:
+    prefixes = CONSTANT_CONTEXT_PREFIXES.get(context or "")
+    if not prefixes:
+        return None
+
+    candidates = [
+        name
+        for name in GLOBAL_CONSTANT_NUMERIC_NAMES
+        if name.startswith(prefixes)
+        and GLOBAL_CONSTANT_NUMBERS.get(name) == value
+        and not (
+            context == "sound_effect" and name.startswith("SOUND_EVENT_")
+        )
+    ]
+    preferred = CONSTANT_CONTEXT_PREFERENCES.get((context, value))
+    if preferred in candidates:
+        return preferred
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def _format_contextual_constant(
+    value: int,
+    context: str | None,
+    fallback: str | None = None,
+) -> str:
+    name = _global_constant_name(value, context)
+    if name is not None:
+        return name
+    return fallback if fallback is not None else str(value)
+
+
+def _constant_context_for_expression(
+    code: object,
+    feature: str = "",
+    value_ranges: list[tuple[int, int]] | None = None,
+) -> str | None:
+    if not isinstance(code, str):
+        return None
+    try:
+        parseable_code = re.sub(r"\band(?=\s*=)", "msk", code.strip())
+        expression = ast.parse(parseable_code, mode="eval").body
+    except SyntaxError:
+        return None
+
+    if isinstance(expression, ast.Name):
+        return VARIABLE_CONSTANT_CONTEXTS.get(expression.id)
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "getbits"
+        and len(expression.args) == 3
+    ):
+        start = _ast_integer(expression.args[1])
+        size = _ast_integer(expression.args[2])
+        if start != 0 or size is None or size <= 0:
+            return None
+        if not isinstance(expression.args[0], ast.Name):
+            return None
+        context = VARIABLE_CONSTANT_CONTEXTS.get(expression.args[0].id)
+        prefixes = CONSTANT_CONTEXT_PREFIXES.get(context or "")
+        values = [
+            GLOBAL_CONSTANT_NUMBERS[name]
+            for name in GLOBAL_CONSTANT_NUMERIC_NAMES
+            if prefixes and name.startswith(prefixes)
+        ]
+        if values and max(values) < 1 << size:
+            return context
+        return None
+    if not (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "var"
+        and expression.args
+    ):
+        return None
+
+    variable_id = _ast_integer(expression.args[0])
+    if variable_id is None:
+        return None
+    keywords = {
+        keyword.arg: _ast_integer(keyword.value)
+        for keyword in expression.keywords
+        if keyword.arg in {"shift", "and", "msk"}
+    }
+    start = keywords.get("shift", 0)
+    mask = keywords.get("and", keywords.get("msk", 0xFF))
+    if (
+        start is None
+        or mask is None
+        or mask <= 0
+        or mask & (mask + 1)
+    ):
+        return None
+    end = start + mask.bit_length() - 1
+
+    for table in (
+        VA2_VARIABLE_TABLES.get(feature, {}),
+        ACTION2_VARIABLE_TABLES.get(feature, {}),
+    ):
+        for name, entry in table.items():
+            if entry.get("var") != variable_id:
+                continue
+            entry_start = entry.get("start", 0)
+            entry_size = entry.get("size", 8)
+            if (
+                isinstance(entry_start, int)
+                and isinstance(entry_size, int)
+                and entry_start == start
+                and entry_start + entry_size - 1 == end
+            ):
+                return VARIABLE_CONSTANT_CONTEXTS.get(name)
+
+    if value_ranges:
+        candidates = []
+        for table in (
+            VA2_VARIABLE_TABLES.get(feature, {}),
+            ACTION2_VARIABLE_TABLES.get(feature, {}),
+        ):
+            for name, entry in table.items():
+                context = VARIABLE_CONSTANT_CONTEXTS.get(name)
+                entry_start = entry.get("start", 0)
+                entry_size = entry.get("size", 8)
+                if (
+                    context is None
+                    or entry.get("var") != variable_id
+                    or entry_start != start
+                    or not isinstance(entry_size, int)
+                    or any(
+                        lower < 0
+                        or upper >= 1 << entry_size
+                        for lower, upper in value_ranges
+                    )
+                ):
+                    continue
+                candidates.append((entry_size, context))
+        if candidates:
+            narrowest_size = min(size for size, _ in candidates)
+            contexts = {
+                context
+                for size, context in candidates
+                if size == narrowest_size
+            }
+            if len(contexts) == 1:
+                return next(iter(contexts))
+    return None
+
+
+def _format_expression_constants(code: str, feature: str) -> str:
+    try:
+        parseable_code = re.sub(r"\band(?=\s*=)", "msk", code)
+        tree = ast.parse(parseable_code, mode="eval")
+    except SyntaxError:
+        return code
+
+    replacements = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare) or len(node.ops) != 1:
+            continue
+        left, right = node.left, node.comparators[0]
+        left_integer = _ast_integer(left)
+        right_integer = _ast_integer(right)
+        if right_integer is not None:
+            context = _constant_context_for_expression(
+                ast.unparse(left),
+                feature,
+                [(right_integer, right_integer)],
+            )
+            integer = right_integer
+            candidate = right
+        else:
+            context = _constant_context_for_expression(
+                ast.unparse(right),
+                feature,
+                [(left_integer, left_integer)]
+                if left_integer is not None
+                else None,
+            )
+            integer = left_integer
+            candidate = left
+        if context is None or integer is None:
+            continue
+        constant_name = _global_constant_name(integer, context)
+        if constant_name is not None:
+            replacements.append((candidate, constant_name))
+
+    for node, replacement in sorted(
+        replacements,
+        key=lambda item: item[0].col_offset,
+        reverse=True,
+    ):
+        start = node.col_offset
+        end = node.end_col_offset
+        code = code[:start] + replacement + code[end:]
+    return code
+
+
 def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
     variable_file = Path(__file__).parent / "external_doc" / "action2var_variables.py"
     if not variable_file.is_file():
@@ -864,6 +1179,9 @@ def _format_industry_text_id(value: object, industry_id: object) -> str | None:
         return None
     if not 0 <= value <= 0xFFFF or value == 0xFFFF:
         return None
+    text_constant = _global_constant_name(value, "text_string")
+    if text_constant is not None:
+        return f"string({text_constant})"
     return f"string(STR_INDUSTRY_{industry_id}_0x{value:04X})"
 
 
@@ -955,7 +1273,14 @@ def _format_industry_layouts(
         block = [f"tilelayout {layout_name} {{"]
         for tile_kind, xofs, yofs, tile_id in layout:
             if tile_kind == "old":
-                tile = str(tile_id)
+                if isinstance(tile_id, int) and not isinstance(tile_id, bool):
+                    tile = _format_contextual_constant(
+                        tile_id,
+                        "industry_type",
+                        str(tile_id),
+                    )
+                else:
+                    tile = str(tile_id)
             elif tile_kind == "new":
                 tile = f"industry_tile_{tile_id}"
             else:
@@ -1171,7 +1496,12 @@ def _generate_industry_define(
                     f"        // TODO: Cannot decode random_sound: {value!r}"
                 )
             else:
-                formatted_sounds = ", ".join(f"0x{sound:02X}" for sound in sounds)
+                formatted_sounds = ", ".join(
+                    _format_contextual_constant(
+                        sound, "sound_effect", f"0x{sound:02X}"
+                    )
+                    for sound in sounds
+                )
                 lines.append(f"        random_sound_effects: [{formatted_sounds}];")
             continue
 
@@ -1184,7 +1514,10 @@ def _generate_industry_define(
             ):
                 conflicts = [industry for industry in value if industry != 0xFF]
                 formatted_conflicts = ", ".join(
-                    f"0x{industry:02X}" for industry in conflicts
+                    _format_contextual_constant(
+                        industry, "industry_type", f"0x{industry:02X}"
+                    )
+                    for industry in conflicts
                 )
                 lines.append(
                     f"        conflicting_ind_types: [{formatted_conflicts}];"
@@ -2406,6 +2739,7 @@ def _format_switch_expression(
         ]
         return f"[{', '.join(formatted_statements)}]", None
 
+    expression = _format_expression_constants(expression, feature)
     expression = re.sub(r"\bu/\s*", " / ", expression)
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
     expression = re.sub(r"\bs>>\s*", " >> ", expression)
@@ -2557,15 +2891,20 @@ def _switch_return_value(value: object) -> str:
     return f"// TODO: Cannot decode switch return: {ast.unparse(value)}"
 
 
-def _switch_range_key(value: ast.AST) -> str:
+def _switch_range_key(
+    value: ast.AST, context: str | None = None
+) -> str:
     if isinstance(value, ast.Constant) and isinstance(value.value, int):
         number = value.value
+        constant_name = _global_constant_name(number, context)
+        if constant_name is not None:
+            return constant_name
         if 0 <= number <= 9:
             return str(number)
         return f"0x{number:X}"
     if isinstance(value, ast.Tuple) and len(value.elts) == 2:
-        start = _switch_range_key(value.elts[0])
-        end = _switch_range_key(value.elts[1])
+        start = _switch_range_key(value.elts[0], context)
+        end = _switch_range_key(value.elts[1], context)
         return f"{start} .. {end}"
     return ast.unparse(value)
 
@@ -2715,19 +3054,6 @@ def generate_switch(node: Node) -> str:
 
     ranges_node = args_node.get("ranges")
     range_entries = []
-    if isinstance(ranges_node, ast.Dict):
-        for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
-            if key_node is None:
-                continue
-            range_entries.append(
-                (
-                    _switch_range_key(key_node),
-                    _switch_return_value(value_node),
-                )
-            )
-    elif isinstance(ranges_node, ast.Constant) and isinstance(ranges_node.value, dict):
-        for key, value in ranges_node.value.items():
-            range_entries.append((str(key), str(value)))
 
     default_node = args_node.get("default")
     optimized_range_entries = None
@@ -2751,6 +3077,24 @@ def generate_switch(node: Node) -> str:
             switch_ranges = [
                 bounds for bounds in parsed_ranges if bounds is not None
             ]
+    code_constant_context = _constant_context_for_expression(
+        code, feature, switch_ranges
+    )
+    if isinstance(ranges_node, ast.Dict):
+        for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+            if key_node is None:
+                continue
+            range_entries.append(
+                (
+                    _switch_range_key(key_node, code_constant_context),
+                    _switch_return_value(value_node),
+                )
+            )
+    elif isinstance(ranges_node, ast.Constant) and isinstance(
+        ranges_node.value, dict
+    ):
+        for key, value in ranges_node.value.items():
+            range_entries.append((str(key), str(value)))
 
     ast_range_entries = []
     if isinstance(ranges_node, ast.Dict):
@@ -3249,7 +3593,12 @@ def _sprite_ref_output(
     sprite_id = _integer_expression(id_node)
     if is_global:
         sprite = (
-            GLOBAL_SPRITE_NAMES.get(sprite_id, str(sprite_id))
+            GLOBAL_SPRITE_NAMES.get(
+                sprite_id,
+                _format_contextual_constant(
+                    sprite_id, "ground_sprite", str(sprite_id)
+                ),
+            )
             if sprite_id is not None
             else ast.unparse(id_node)
         )
@@ -3297,7 +3646,12 @@ def _sprite_ref_output(
         palette_node = fields.get("pal")
         palette_id = _integer_expression(palette_node) if palette_node is not None else 0
         palette = (
-            SPRITE_PALETTE_NAMES.get(palette_id, str(palette_id))
+            SPRITE_PALETTE_NAMES.get(
+                palette_id,
+                _format_contextual_constant(
+                    palette_id, "palette", str(palette_id)
+                ),
+            )
             if palette_id is not None
             else ast.unparse(palette_node)
         )

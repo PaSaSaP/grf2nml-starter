@@ -451,7 +451,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "'acceptance_multipliers': 0, "
             "'minimal_distributed': 5, "
             "'random_sound': b'49DH', "
-            "'conflicting_indtypes': (255, 255, 255), "
+            "'conflicting_indtypes': (24, 255, 255), "
             "'mapgen_probability': 4, "
             "'ingame_probability': 3, "
             "'map_colour': 192, "
@@ -472,7 +472,12 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29)", output)
         self.assertIn("life_type: IND_LIFE_TYPE_ORGANIC;", output)
         self.assertIn(
-            "closure_msg: string(STR_INDUSTRY_29_0x4832);",
+            "closure_msg: string(TTD_STR_NEWS_INDUSTRY_CLOSURE_GENERAL);",
+            output,
+        )
+        self.assertIn(
+            "prod_increase_msg: "
+            "string(TTD_STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_GENERAL);",
             output,
         )
         self.assertIn("fund_cost_multiplier: 255;", output)
@@ -480,8 +485,15 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("produce_cargo(CARGO_0x04, 0)", output)
         self.assertIn("produce_cargo(CARGO_0x0C, 0)", output)
         self.assertIn("accept_cargo(CARGO_0x0C)", output)
-        self.assertIn("random_sound_effects: [0x34, 0x39, 0x44, 0x48];", output)
-        self.assertIn("conflicting_ind_types: [];", output)
+        self.assertIn(
+            "random_sound_effects: [SOUND_ARCTIC_SNOW_1, "
+            "SOUND_ARCTIC_SNOW_2, SOUND_RAINFOREST_3, SOUND_RAINFOREST_4];",
+            output,
+        )
+        self.assertIn(
+            "conflicting_ind_types: [INDUSTRYTYPE_TROPICAL_FARM];",
+            output,
+        )
         self.assertIn(
             "spec_flags: IND_FLAG_BUILT_ON_WATER | "
             "IND_FLAG_RANDOM_BITS_IN_PRODUCTION_CALLBACK;",
@@ -507,7 +519,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_define(node)
 
         self.assertIn("tilelayout industry_layout_29_0 {", output)
-        self.assertIn("-15, -2: 24;", output)
+        self.assertIn("-15, -2: INDUSTRYTYPE_TROPICAL_FARM;", output)
         self.assertIn("0, 0: industry_tile_175;", output)
         self.assertIn("127, -128: clear;", output)
         self.assertIn("layouts: [industry_layout_29_0];", output)
@@ -609,6 +621,63 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         )
         self.assertIn("0: return 1;", output)
         self.assertIn("return 1;", output)
+
+    def test_uses_contextual_constants_for_switch_ranges_and_comparisons(self) -> None:
+        game_modes = (
+            (0, "GAMEMODE_MENU"),
+            (1, "GAMEMODE_GAME"),
+            (2, "GAMEMODE_EDITOR"),
+        )
+        for value, constant in game_modes:
+            with self.subTest(value=value):
+                switch = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=4, related_scope=False, "
+                    "code='game_mode', "
+                    f"ranges={{{value}: ref_4_1}}, default=ref_4_2)"
+                )
+                output = generate_switch(switch)
+                self.assertIn(f"{constant}: ref_4_1;", output)
+
+        comparison = make_node(
+            "Switch(feature=INDUSTRY, ref_id=5, related_scope=False, "
+            "code='game_mode == 2', "
+            "ranges={1: ref_5_1}, default=ref_5_2)"
+        )
+        output = generate_switch(comparison)
+
+        self.assertIn("game_mode == GAMEMODE_EDITOR", output)
+
+        getbits_comparison = make_node(
+            "Switch(feature=INDUSTRY, ref_id=8, related_scope=False, "
+            "code='getbits(game_mode, 0, 8) == 2', "
+            "ranges={1: ref_8_1}, default=ref_8_2)"
+        )
+        output = generate_switch(getbits_comparison)
+
+        self.assertIn("getbits(game_mode, 0, 8) == GAMEMODE_EDITOR", output)
+
+    def test_preserves_numeric_switch_values_without_unambiguous_context(self) -> None:
+        switch = make_node(
+            "Switch(feature=INDUSTRY, ref_id=6, related_scope=False, "
+            "code='unknown_value', "
+            "ranges={2: ref_6_1}, default=ref_6_2)"
+        )
+
+        output = generate_switch(switch)
+
+        self.assertIn("2: ref_6_1;", output)
+
+    def test_prefers_canonical_constant_when_context_has_aliases(self) -> None:
+        switch = make_node(
+            "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+            "code='climate', "
+            "ranges={2: ref_7_1}, default=ref_7_2)"
+        )
+
+        output = generate_switch(switch)
+
+        self.assertIn("CLIMATE_TROPIC: ref_7_1;", output)
+        self.assertNotIn("CLIMATE_TROPICAL:", output)
 
     def test_keeps_multiline_switch_instructions_as_separate_expressions(self) -> None:
         source = (
@@ -928,7 +997,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "switch(FEAT_INDUSTRIES, SELF, switch_feat_industries_1, build_type) {",
             output,
         )
-        self.assertIn("1: ref_14_2;", output)
+        self.assertIn("BUILDTYPE_GAMEPLAY: ref_14_2;", output)
         self.assertIn("ref_15_1;", output)
 
     def test_keeps_raw_variable_when_switch_range_exceeds_named_width(self) -> None:
@@ -942,6 +1011,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertIn("var[0xB3, 0, 0xFF]", output)
         self.assertIn("based on VA2 variable build_type", output)
+        self.assertIn("4: return 1;", output)
+        self.assertNotIn("BUILDTYPE_", output)
 
     def test_does_not_use_switch_ranges_for_transformed_variable_expressions(self) -> None:
         node = make_node(
