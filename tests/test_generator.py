@@ -724,6 +724,96 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("default: ref_255_8;", output)
         self.assertNotIn("TODO", output)
 
+    def test_expands_industry_tile_action3_callback_dispatcher(self) -> None:
+        dispatcher = make_node(
+            "ref_255_8 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+            "related_scope=False, code='getbits(current_callback, 0, 8)', "
+            "ranges={0x26: ref_240_1, 0x2B: ref_242_1}, "
+            "default=ref_255_7)",
+            1,
+        )
+        callback_target = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        cargo_target = make_node(
+            "ref_242_1 = Switch(feature=INDUSTRY_TILE, ref_id=242, "
+            "related_scope=False, code='1', ranges={}, default=CB(2))",
+            3,
+        )
+        default_target = make_node(
+            "ref_255_7 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+            "related_scope=False, code='1', ranges={}, default=CB(0))",
+            4,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[175], "
+            "maps={}, default=ref_255_8)",
+            5,
+        )
+
+        output = generate_node(
+            action3,
+            [
+                dispatcher,
+                callback_target,
+                cargo_target,
+                default_target,
+                action3,
+            ],
+        )
+
+        self.assertIn("anim_next_frame: ref_240_1;", output)
+        self.assertIn("cargo_amount_accept: ref_242_1;", output)
+        self.assertIn("default: ref_255_7;", output)
+        self.assertNotIn("default: ref_255_8;", output)
+
+    def test_expands_action3_callback_dispatchers_for_other_features(self) -> None:
+        examples = (
+            ("TRAIN", 0x01, "random_trigger"),
+            ("RV", 0x01, "random_trigger"),
+            ("SHIP", 0x01, "random_trigger"),
+            ("AIRCRAFT", 0x01, "random_trigger"),
+            ("STATION", 0x13, "availability"),
+            ("CANAL", 0x147, "sprite_offset"),
+            ("HOUSE", 0x17, "construction_check"),
+            ("CARGO", 0x39, "profit"),
+            ("AIRPORT", 0x155, "additional_text"),
+            ("OBJECT", 0x157, "tile_check"),
+            ("AIRPORT_TILE", 0x150, "foundations"),
+            ("ROAD_STOP", 0x13, "availability"),
+        )
+        for feature, callback_id, callback_name in examples:
+            with self.subTest(feature=feature):
+                dispatcher = make_node(
+                    f"ref_240_1 = Switch(feature={feature}, ref_id=240, "
+                    "related_scope=False, code='current_callback', "
+                    f"ranges={{{callback_id}: CB(1)}}, default=CB(0))",
+                    1,
+                )
+                action3 = make_node(
+                    f"Action3(feature={feature}, wagon_override=False, "
+                    "ids=[1], maps={}, default=ref_240_1)",
+                    2,
+                )
+
+                output = generate_node(action3, [dispatcher, action3])
+
+                self.assertIn(f"{callback_name}: return 1;", output)
+                self.assertIn("default: return 0;", output)
+
+    def test_keeps_cargo_mapped_action3_features_unsupported(self) -> None:
+        action3 = make_node(
+            "Action3(feature=RAILTYPE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            1,
+        )
+
+        output = generate_node(action3, [action3])
+
+        self.assertIn("TODO: Action3", output)
+
     def test_maps_switch_expression_register_division_and_loads(self) -> None:
         source = (
             "Switch(feature=INDUSTRY, ref_id=16, related_scope=False, "

@@ -13,12 +13,40 @@ FEATURE_NAMES = {
     "SHIP": "FEAT_SHIPS",
     "AIRCRAFT": "FEAT_AIRCRAFT",
     "STATION": "FEAT_STATIONS",
+    "CANAL": "FEAT_CANALS",
     "HOUSE": "FEAT_HOUSES",
     "INDUSTRY": "FEAT_INDUSTRIES",
     "INDUSTRY_TILE": "FEAT_INDUSTRYTILES",
+    "CARGO": "FEAT_CARGOS",
+    "AIRPORT": "FEAT_AIRPORTS",
     "OBJECT": "FEAT_OBJECTS",
     "RAILTYPE": "FEAT_RAILTYPES",
+    "AIRPORT_TILE": "FEAT_AIRPORTTILES",
+    "ROADTYPE": "FEAT_ROADTYPES",
+    "TRAMTYPE": "FEAT_TRAMTYPES",
     "ROAD_STOP": "FEAT_ROADSTOPS",
+    "BADGE": "FEAT_BADGES",
+}
+
+ACTION3_FEATURE_NAMES = {
+    0x00: "FEAT_TRAINS",
+    0x01: "FEAT_ROADVEHS",
+    0x02: "FEAT_SHIPS",
+    0x03: "FEAT_AIRCRAFT",
+    0x04: "FEAT_STATIONS",
+    0x05: "FEAT_CANALS",
+    0x07: "FEAT_HOUSES",
+    0x09: "FEAT_INDUSTRYTILES",
+    0x0A: "FEAT_INDUSTRIES",
+    0x0B: "FEAT_CARGOS",
+    0x0D: "FEAT_AIRPORTS",
+    0x0F: "FEAT_OBJECTS",
+    0x10: "FEAT_RAILTYPES",
+    0x11: "FEAT_AIRPORTTILES",
+    0x12: "FEAT_ROADTYPES",
+    0x13: "FEAT_TRAMTYPES",
+    0x14: "FEAT_ROADSTOPS",
+    0x15: "FEAT_BADGES",
 }
 
 GLOBAL_SPRITE_NAMES = {
@@ -472,7 +500,7 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
 VA2_VARIABLE_TABLES = _load_va2_variable_tables()
 
 
-def _load_industry_callback_names() -> dict[int, str | None]:
+def _load_action3_callback_names() -> dict[str, dict[int, str | None]]:
     callback_file = Path(__file__).parent / "external_doc" / "action3_callbacks.py"
     if not callback_file.is_file():
         return {}
@@ -485,69 +513,113 @@ def _load_industry_callback_names() -> dict[int, str | None]:
     except (OSError, SyntaxError):
         return {}
 
-    industry_callbacks = None
-    for statement in tree.body:
-        if not isinstance(statement, ast.Assign) or not isinstance(
-            statement.value, ast.Dict
-        ):
-            continue
-        for target in statement.targets:
-            if not isinstance(target, ast.Subscript):
-                continue
-            if not isinstance(target.value, ast.Name) or target.value.id != "callbacks":
-                continue
-            feature_id = target.slice
-            if isinstance(feature_id, ast.Constant) and feature_id.value == 0x0A:
-                industry_callbacks = statement.value
-                break
-        if industry_callbacks is not None:
-            break
+    named_tables: dict[str, ast.Dict] = {}
+    callback_tables: dict[int, dict[str, ast.AST]] = {}
 
-    if industry_callbacks is None:
-        return {}
-
-    callback_names: dict[int, str | None] = {}
-    for name_node, properties_node in zip(
-        industry_callbacks.keys,
-        industry_callbacks.values,
-    ):
+    def feature_id(node: ast.AST) -> int | None:
         if (
-            not isinstance(name_node, ast.Constant)
-            or not isinstance(name_node.value, str)
-            or not isinstance(properties_node, ast.Dict)
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "callbacks"
         ):
-            continue
+            return _ast_integer(node.slice)
+        return None
 
-        properties = {}
-        for key_node, value_node in zip(
-            properties_node.keys,
-            properties_node.values,
-        ):
+    def add_table_entries(target: dict[str, ast.AST], table: ast.AST) -> None:
+        if not isinstance(table, ast.Dict):
+            return
+        for key_node, value_node in zip(table.keys, table.values):
             if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
-                properties[key_node.value] = _ast_integer(value_node)
-                if key_node.value == "type":
-                    properties[key_node.value] = (
-                        value_node.value
-                        if isinstance(value_node, ast.Constant)
-                        else None
+                target[key_node.value] = value_node
+
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign):
+            for target_node in statement.targets:
+                if isinstance(target_node, ast.Name) and isinstance(
+                    statement.value, ast.Dict
+                ):
+                    named_tables[target_node.id] = statement.value
+                current_feature_id = feature_id(target_node)
+                if (
+                    current_feature_id is not None
+                    and isinstance(statement.value, ast.Dict)
+                ):
+                    callback_tables[current_feature_id] = {}
+                    add_table_entries(
+                        callback_tables[current_feature_id],
+                        statement.value,
+                    )
+        elif isinstance(statement, ast.Expr) and isinstance(
+            statement.value, ast.Call
+        ):
+            call = statement.value
+            if (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr == "update"
+                and call.args
+            ):
+                current_feature_id = feature_id(call.func.value)
+                source_table = call.args[0]
+                if (
+                    current_feature_id is not None
+                    and isinstance(source_table, ast.Name)
+                    and source_table.id in named_tables
+                ):
+                    add_table_entries(
+                        callback_tables.setdefault(current_feature_id, {}),
+                        named_tables[source_table.id],
                     )
 
-        callback_id = properties.get("num")
-        if properties.get("type") != "cb" or not isinstance(callback_id, int):
+    callback_names_by_feature: dict[str, dict[int, str | None]] = {}
+    for callback_feature_id, entries in callback_tables.items():
+        feature_name = ACTION3_FEATURE_NAMES.get(callback_feature_id)
+        if feature_name is None:
             continue
-        if callback_id == 0:
-            continue
 
-        callback_name = name_node.value
-        if callback_id in callback_names:
-            callback_names[callback_id] = None
-        else:
-            callback_names[callback_id] = callback_name
+        callback_names: dict[int, str | None] = {}
+        for callback_name, callback_value in entries.items():
+            definitions = (
+                callback_value.elts
+                if isinstance(callback_value, ast.List)
+                else [callback_value]
+            )
+            for definition in definitions:
+                if not isinstance(definition, ast.Dict):
+                    continue
+                properties: dict[str, object] = {}
+                for key_node, value_node in zip(
+                    definition.keys,
+                    definition.values,
+                ):
+                    if not isinstance(key_node, ast.Constant) or not isinstance(
+                        key_node.value, str
+                    ):
+                        continue
+                    if key_node.value == "type" and isinstance(
+                        value_node, ast.Constant
+                    ):
+                        properties[key_node.value] = value_node.value
+                    elif key_node.value == "num":
+                        properties[key_node.value] = _ast_integer(value_node)
 
-    return callback_names
+                callback_id = properties.get("num")
+                if (
+                    properties.get("type") != "cb"
+                    or not isinstance(callback_id, int)
+                    or callback_id == 0
+                ):
+                    continue
+                if callback_id in callback_names:
+                    callback_names[callback_id] = None
+                else:
+                    callback_names[callback_id] = callback_name
+        callback_names_by_feature[feature_name] = callback_names
+
+    return callback_names_by_feature
 
 
-INDUSTRY_CALLBACK_NAMES = _load_industry_callback_names()
+ACTION3_CALLBACK_NAMES = _load_action3_callback_names()
+INDUSTRY_CALLBACK_NAMES = ACTION3_CALLBACK_NAMES.get("FEAT_INDUSTRIES", {})
 
 SOURCE_ZOOM_LEVELS = {
     "ZOOM_NORMAL": None,
@@ -3652,48 +3724,57 @@ def _action3_target(
     return f"// TODO: Unsupported Action3 target {ast.unparse(value)}"
 
 
-def _generate_industry_tile_action3(
-    node: Node,
-    args: dict[str, object],
-    nodes_by_name: dict[str, Node],
-    switches_by_ref_id: dict[int, list[str]],
-) -> str:
-    ids = args.get("ids", [])
-    if not isinstance(ids, (list, tuple)) or not ids:
-        return "/// TODO: Industry tile Action3 has no decodable IDs"
+def _is_current_callback_expression(code: object) -> bool:
+    if not isinstance(code, str):
+        return False
+    try:
+        expression = ast.parse(code, mode="eval").body
+    except SyntaxError:
+        return False
 
-    default_node = next(
-        (keyword.value for keyword in node.call.keywords if keyword.arg == "default"),
-        None,
-    )
-    target = (
-        _action3_target(default_node, nodes_by_name, switches_by_ref_id)
-        if default_node is not None
-        else "// TODO: Industry tile Action3 has no default target"
-    )
-    lines = []
-    for tile_id in ids:
-        if not isinstance(tile_id, int) or isinstance(tile_id, bool):
-            lines.append(f"// TODO: Cannot decode industry tile ID {tile_id!r}")
-            continue
-        lines.extend(
-            [
-                f"item(FEAT_INDUSTRYTILES, industry_tile_{tile_id}, {tile_id}) {{",
-                "    graphics {",
-            ]
+    def is_callback_name(node: ast.AST) -> bool:
+        return isinstance(node, ast.Name) and node.id in {
+            "current_callback",
+            "current_callback_byte",
+        }
+
+    if is_callback_name(expression):
+        return True
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "getbits"
+        and len(expression.args) == 3
+        and is_callback_name(expression.args[0])
+        and _ast_integer(expression.args[1]) == 0
+        and _ast_integer(expression.args[2]) == 8
+    ):
+        return True
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "var"
+        and len(expression.args) == 1
+        and _ast_integer(expression.args[0]) == 0x0C
+        and all(
+            (
+                keyword.arg == "shift"
+                and _ast_integer(keyword.value) == 0
+            )
+            or (
+                keyword.arg == "and"
+                and _ast_integer(keyword.value) in {0xFF, 0xFFFF}
+            )
+            for keyword in expression.keywords
         )
-        if args.get("maps") not in ({}, None):
-            lines.append("        // TODO: Industry tile Action3 maps are unsupported")
-        if target.startswith("// TODO:"):
-            lines.append(f"        {target}")
-        else:
-            lines.append(f"        default: {target}")
-        lines.extend(["    }", "}"])
-    return _mark_generator_comments("\n".join(lines))
+    ):
+        return True
+    return False
 
 
-def _industry_action3_dispatcher(
+def _action3_dispatcher(
     action3: Node,
+    feature: str,
     nodes_by_name: dict[str, Node],
 ) -> tuple[str, list[tuple[ast.AST, ast.AST]], ast.AST | None] | None:
     default_node = next(
@@ -3707,8 +3788,8 @@ def _industry_action3_dispatcher(
         return None
     dispatcher_args = get_arguments(dispatcher)
     if (
-        _feature(dispatcher_args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES"
-        or dispatcher_args.get("code") != "current_callback"
+        _feature(dispatcher_args.get("feature", "UNKNOWN")) != feature
+        or not _is_current_callback_expression(dispatcher_args.get("code"))
     ):
         return None
 
@@ -3741,7 +3822,100 @@ def _industry_action3_dispatcher(
     return default_node.id, ranges, dispatcher_default
 
 
-def generate_industry_action3(node: Node, all_nodes: list[Node]) -> str:
+def _generate_feature_action3(
+    node: Node,
+    args: dict[str, object],
+    feature: str,
+    dispatcher: tuple[
+        str,
+        list[tuple[ast.AST, ast.AST]],
+        ast.AST | None,
+    ]
+    | None,
+    callback_names: dict[int, str | None],
+    nodes_by_name: dict[str, Node],
+    switches_by_ref_id: dict[int, list[str]],
+) -> str:
+    ids = args.get("ids", [])
+    if not isinstance(ids, (list, tuple)) or not ids:
+        return f"/// TODO: {feature} Action3 has no decodable IDs"
+
+    default_node = next(
+        (keyword.value for keyword in node.call.keywords if keyword.arg == "default"),
+        None,
+    )
+    default_target = (
+        _action3_target(default_node, nodes_by_name, switches_by_ref_id)
+        if default_node is not None
+        else f"// TODO: {feature} Action3 has no default target"
+    )
+    lines = []
+    for item_id in ids:
+        if not isinstance(item_id, int) or isinstance(item_id, bool):
+            lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
+            continue
+
+        item_name = (
+            f"industry_tile_{item_id}"
+            if feature == "FEAT_INDUSTRYTILES"
+            else f"item_{item_id}"
+        )
+        lines.extend(
+            [
+                f"item({feature}, {item_name}, {item_id}) {{",
+                "    graphics {",
+            ]
+        )
+        if args.get("wagon_override") is True:
+            lines.append(f"        // TODO: {feature} wagon overrides are unsupported")
+        if args.get("maps") not in ({}, None):
+            lines.append(f"        // TODO: {feature} Action3 maps are unsupported")
+
+        if dispatcher is None:
+            if default_target.startswith("// TODO:"):
+                lines.append(f"        {default_target}")
+            else:
+                lines.append(f"        default: {default_target}")
+        else:
+            dispatcher_name, callback_ranges, dispatcher_default = dispatcher
+            lines.append(
+                f"        // Callback entries expanded from Action2 dispatcher "
+                f"{dispatcher_name}."
+            )
+            for key_node, target_node in callback_ranges:
+                callback_id = _ast_integer(key_node)
+                if callback_id is None:
+                    lines.append(
+                        "        // TODO: Unsupported callback range "
+                        f"{ast.unparse(key_node)}"
+                    )
+                    continue
+                callback_name = callback_names.get(callback_id)
+                if callback_name is None:
+                    lines.append(
+                        f"        // TODO: No unique NML callback name for "
+                        f"{feature} callback ID 0x{callback_id:X}"
+                    )
+                    continue
+                callback_target = _action3_target(
+                    target_node,
+                    nodes_by_name,
+                    switches_by_ref_id,
+                )
+                lines.append(f"        {callback_name}: {callback_target}")
+            if dispatcher_default is not None:
+                item_default = _action3_target(
+                    dispatcher_default,
+                    nodes_by_name,
+                    switches_by_ref_id,
+                )
+                lines.append(f"        default: {item_default}")
+
+        lines.extend(["    }", "}"])
+    return _mark_generator_comments("\n".join(lines))
+
+
+def generate_action3(node: Node, all_nodes: list[Node]) -> str:
     nodes_by_name = {
         candidate.name: candidate
         for candidate in all_nodes
@@ -3763,23 +3937,46 @@ def generate_industry_action3(node: Node, all_nodes: list[Node]) -> str:
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     if feature == "FEAT_INDUSTRYTILES":
-        return _generate_industry_tile_action3(
+        dispatcher = _action3_dispatcher(
+            node,
+            feature,
+            nodes_by_name,
+        )
+        return _generate_feature_action3(
             node,
             args,
+            feature,
+            dispatcher,
+            ACTION3_CALLBACK_NAMES.get(feature, {}),
             nodes_by_name,
             switches_by_ref_id,
         )
-    if feature != "FEAT_INDUSTRIES":
+    if feature not in ACTION3_FEATURE_NAMES.values():
         return generate_stub(node)
 
+    callback_names = ACTION3_CALLBACK_NAMES.get(feature, {})
+    # Cargo-mapped feature graphics need their own Action3 mapping path.
+    if feature != "FEAT_INDUSTRIES" and not callback_names:
+        return generate_stub(node)
+
+    dispatcher = _action3_dispatcher(
+        node,
+        feature,
+        nodes_by_name,
+    )
+    if feature != "FEAT_INDUSTRIES":
+        return _generate_feature_action3(
+            node,
+            args,
+            feature,
+            dispatcher,
+            callback_names,
+            nodes_by_name,
+            switches_by_ref_id,
+        )
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
         return "/// TODO: Industry Action3 has no decodable IDs"
-
-    dispatcher = _industry_action3_dispatcher(
-        node,
-        nodes_by_name,
-    )
     lines = []
     if dispatcher is not None:
         dispatcher_name, callback_ranges, dispatcher_default = dispatcher
@@ -3968,7 +4165,7 @@ def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
     if node.kind == "Switch":
         return generate_switch(node)
     if node.kind == "Action3":
-        return generate_industry_action3(node, context_nodes)
+        return generate_action3(node, context_nodes)
     if node.kind == "Action1":
         return generate_action1(node, context_nodes)
     if node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout"}:
