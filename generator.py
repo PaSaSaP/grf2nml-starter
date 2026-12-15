@@ -312,6 +312,10 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
         "FEAT_BADGES": "varact2vars_badges",
     }
     sixty_table_by_feature = {
+        "FEAT_TRAINS": "varact2vars60x_trains",
+        "FEAT_ROADVEHS": "varact2vars60x_roadvehs",
+        "FEAT_SHIPS": "varact2vars60x_vehicles",
+        "FEAT_AIRCRAFT": "varact2vars60x_vehicles",
         "FEAT_STATIONS": "varact2vars60x_stations",
         "FEAT_HOUSE": "varact2vars60x_houses",
         "FEAT_HOUSES": "varact2vars60x_houses",
@@ -1302,12 +1306,192 @@ def _format_register_address(address: str) -> str:
     return address
 
 
-def _parse_packed_tile_offset(value: int, param_name: str) -> str:
+def _parse_integer_literal(value: str) -> int | None:
+    value = value.strip()
+    sign = 1
+    if value.startswith(("-", "+")):
+        if value[0] == "-":
+            sign = -1
+        value = value[1:].strip()
+    try:
+        return sign * int(value, 16 if value.lower().startswith("0x") else 10)
+    except ValueError:
+        return None
+
+
+def _parse_packed_tile_offset(
+    value: int, signed: bool = True
+) -> tuple[int, int]:
     x = value & 0xF
     y = (value >> 4) & 0xF
-    x = x - 16 if x >= 8 else x
-    y = y - 16 if y >= 8 else y
-    return f"{param_name}({x}, {y})"
+    if signed:
+        x = x - 16 if x >= 8 else x
+        y = y - 16 if y >= 8 else y
+    return x, y
+
+
+def _decode_action2_parameter(
+    param_function: str, value: int
+) -> list[str] | None:
+    if param_function in {"signed_tile_offset", "unsigned_tile_offset"}:
+        signed = param_function == "signed_tile_offset"
+        x, y = _parse_packed_tile_offset(value & 0xFF, signed)
+        return [str(x), str(y)]
+    if param_function == "signed_byte_parameter":
+        value &= 0xFF
+        return [str(value - 0x100 if value >= 0x80 else value)]
+    if param_function in {"industry_cargotype", "cargo_accepted_nearby"}:
+        return [f"CARGO_0x{value & 0xFF:02X}"]
+    if param_function == "nearest_house_matching_criterion":
+        value &= 0xFF
+        criterion = {
+            0: "SEARCH_HOUSE_BY_TYPE",
+            1: "SEARCH_HOUSE_BY_CLASS",
+            2: "SEARCH_HOUSE_BY_GRFID",
+        }.get((value >> 6) & 0x03)
+        if criterion is None:
+            return None
+        radius = value & 0x3F
+        if radius == 0:
+            return None
+        return [str(radius), criterion]
+    if param_function == "platform_info_param":
+        platform = {
+            0x40: "PLATFORM_SAME_STATION",
+            0x41: "PLATFORM_SAME_SECTION",
+            0x46: "PLATFORM_SAME_STATION",
+            0x47: "PLATFORM_SAME_SECTION",
+            0x49: "PLATFORM_SAME_DIRECTION",
+        }.get(value & 0xFF)
+        return [platform] if platform is not None else None
+    if param_function in {
+        "badge_parameter",
+        "vehicle_railtype",
+        "vehicle_roadtype",
+        "vehicle_tramtype",
+    }:
+        label = (value & 0xFFFFFFFF).to_bytes(4, "little")
+        try:
+            text = label.decode("ascii")
+        except UnicodeDecodeError:
+            return None
+        if not all(" " <= character <= "~" for character in text):
+            return None
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", text):
+            return [text]
+        return [json.dumps(text)]
+    return None
+
+
+def _find_call_end(expression: str, open_index: int) -> int | None:
+    depth = 0
+    quote = None
+    escaped = False
+    for index in range(open_index, len(expression)):
+        character = expression[index]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == quote:
+                quote = None
+            continue
+        if character in {"'", '"'}:
+            quote = character
+        elif character == "(":
+            depth += 1
+        elif character == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+    return None
+
+
+def _format_named_action2_calls(expression: str, feature: str) -> str:
+    table = ACTION2_VARIABLE_TABLES.get(feature, {})
+    entries = dict(table)
+    for entry_name, entry in table.items():
+        replaced_by = entry.get("replaced_by")
+        if isinstance(replaced_by, str):
+            entries.setdefault(replaced_by, entry)
+
+    replacements = []
+    index = 0
+    while index < len(expression):
+        if expression[index] in {"'", '"'}:
+            quote = expression[index]
+            index += 1
+            escaped = False
+            while index < len(expression):
+                character = expression[index]
+                index += 1
+                if escaped:
+                    escaped = False
+                elif character == "\\":
+                    escaped = True
+                elif character == quote:
+                    break
+            continue
+        if not (expression[index].isalpha() or expression[index] == "_"):
+            index += 1
+            continue
+
+        name_start = index
+        index += 1
+        while index < len(expression) and (
+            expression[index].isalnum() or expression[index] == "_"
+        ):
+            index += 1
+        name = expression[name_start:index]
+        open_index = index
+        while open_index < len(expression) and expression[open_index].isspace():
+            open_index += 1
+        entry = entries.get(name)
+        if entry is None or not entry.get("param_function"):
+            continue
+        if open_index >= len(expression) or expression[open_index] != "(":
+            continue
+        end = _find_call_end(expression, open_index)
+        if end is None:
+            continue
+
+        arguments = _split_expression_arguments(
+            expression[open_index + 1:end - 1]
+        )
+        param_function = str(entry["param_function"])
+        if not arguments:
+            continue
+        if param_function == "cargo_accepted_nearby":
+            param_value = _parse_integer_literal(arguments[0])
+            if param_value is not None:
+                decoded = _decode_action2_parameter(param_function, param_value)
+                if decoded is not None:
+                    arguments[0] = decoded[0]
+                    replacements.append(
+                        (
+                            name_start,
+                            end,
+                            f"{name}({', '.join(arguments)})",
+                        )
+                    )
+                    index = end
+            continue
+        if len(arguments) != 1:
+            continue
+        param_value = _parse_integer_literal(arguments[0])
+        if param_value is None:
+            continue
+        decoded = _decode_action2_parameter(param_function, param_value)
+        if decoded is not None:
+            replacements.append(
+                (name_start, end, f"{name}({', '.join(decoded)})")
+            )
+            index = end
+
+    for start, end, replacement in reversed(replacements):
+        expression = expression[:start] + replacement + expression[end:]
+    return expression
 
 
 def _format_var_inner(arguments: str, feature: str = "") -> str:
@@ -1362,6 +1546,14 @@ def _format_var_inner(arguments: str, feature: str = "") -> str:
             matching_entry = entry
             break
 
+    if matching_entry is not None and matching_entry.get("param_function") in {
+        "cargo_accepted_nearby",
+        "industry_count",
+        "industry_layout_count",
+        "industry_town_count",
+    }:
+        matching_entry = None
+
     if matching_entry is not None:
         name = str(matching_entry.get("replaced_by") or matching_entry_name)
         param_function = matching_entry.get("param_function")
@@ -1369,27 +1561,27 @@ def _format_var_inner(arguments: str, feature: str = "") -> str:
         param_value = None
         if param_match:
             param_text = param_match.group(1).strip()
-            try:
-                param_value = int(
-                    param_text,
-                    16 if param_text.lower().startswith("0x") else 10,
-                )
-            except ValueError:
-                param_value = None
+            param_value = _parse_integer_literal(param_text)
 
         if param_function in {"signed_tile_offset", "unsigned_tile_offset"}:
             if param_value is not None:
-                return _parse_packed_tile_offset(param_value, name)
+                x, y = _parse_packed_tile_offset(
+                    param_value,
+                    signed=param_function == "signed_tile_offset",
+                )
+                return f"{name}({x}, {y})"
             return f"{name}(x, y)"
-
-        if param_function == "industry_cargotype":
-            if param_value is not None:
-                return f"{name}(CARGO_0x{param_value:02X})"
-            return f'{name}(CARGO_LABEL)'
 
         if param_function:
             if param_value is not None:
+                decoded = _decode_action2_parameter(
+                    str(param_function), param_value
+                )
+                if decoded is not None:
+                    return f"{name}({', '.join(decoded)})"
                 return f"{name}(0x{param_value:X})"
+            if param_function == "industry_cargotype":
+                return f"{name}(CARGO_LABEL)"
             return f"{name}(param)"
 
         result = name
@@ -1455,7 +1647,20 @@ def _split_expression_arguments(text: str) -> list[str]:
     arguments = []
     start = 0
     depth = 0
+    quote = None
+    escaped = False
     for index, char in enumerate(text):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in {"'", '"'}:
+            quote = char
+            continue
         if char in "([":
             depth += 1
         elif char in ")]":
@@ -1702,6 +1907,7 @@ def _format_switch_expression(
         var_parts.append(placeholder)
         cursor = end
     expression = "".join(var_parts)
+    expression = _format_named_action2_calls(expression, feature)
 
     assignment_split = []
     depth = 0

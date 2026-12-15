@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from grf2nml.generator import (
+    _format_switch_expression,
     generate_define,
     generate_industry_production_callback,
     generate_node,
@@ -777,6 +778,86 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
             self.assertIn(modern_name, output)
             self.assertNotIn("var(0x", output)
+
+    def test_decodes_action2_variable_parameters(self) -> None:
+        examples = (
+            (
+                "nearby_tile_animation_frame(240)",
+                "FEAT_INDUSTRYTILES",
+                "nearby_tile_animation_frame(0, -1)",
+            ),
+            (
+                "nearby_tile_animation_frame(240)",
+                "FEAT_INDUSTRIES",
+                "nearby_tile_animation_frame(0, 15)",
+            ),
+            (
+                "var(0x61, param=(240))",
+                "FEAT_INDUSTRYTILES",
+                "nearby_tile_animation_frame(0, -1)",
+            ),
+            (
+                "var(0x63, param=(240))",
+                "FEAT_INDUSTRIES",
+                "nearby_tile_animation_frame(0, 15)",
+            ),
+            (
+                "other_veh_x_offset(0xF0)",
+                "FEAT_TRAINS",
+                "other_veh_x_offset(-16)",
+            ),
+            (
+                "var(0x62, param=(240), shift=8)",
+                "FEAT_TRAINS",
+                "other_veh_x_offset(-16)",
+            ),
+            (
+                "nearest_house_matching_criterion(0x81)",
+                "FEAT_HOUSES",
+                "nearest_house_matching_criterion(1, SEARCH_HOUSE_BY_GRFID)",
+            ),
+            (
+                "platform_count(0x40)",
+                "FEAT_STATIONS",
+                "platform_count(PLATFORM_SAME_STATION)",
+            ),
+            (
+                "tile_is_railtype(0x4C524C45)",
+                "FEAT_TRAINS",
+                "tile_is_railtype(ELRL)",
+            ),
+            (
+                "var(0x63, param=(0x4C524C45), shift=3, and=0x1)",
+                "FEAT_TRAINS",
+                "tile_is_railtype(ELRL)",
+            ),
+            (
+                "cargo_accepted_nearby_ever(1)",
+                "FEAT_HOUSES",
+                "cargo_accepted_nearby_ever(CARGO_0x01)",
+            ),
+            (
+                "cargo_accepted_nearby_ever(1, -1, 2)",
+                "FEAT_HOUSES",
+                "cargo_accepted_nearby_ever(CARGO_0x01, -1, 2)",
+            ),
+            (
+                "var(0x64, param=(1))",
+                "FEAT_HOUSES",
+                "var[0x64, 0, 0xFFFFFFFF, 1]",
+            ),
+            (
+                "var(0x67, param=(1), shift=16, and=0xFF)",
+                "FEAT_INDUSTRIES",
+                "var[0x67, 16, 0xFF, 1]",
+            ),
+        )
+
+        for expression, feature, expected in examples:
+            with self.subTest(expression=expression, feature=feature):
+                formatted, todo = _format_switch_expression(expression, feature)
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
 
     def test_uses_direct_nml_var_syntax_for_unnamed_variables(self) -> None:
         examples = {
