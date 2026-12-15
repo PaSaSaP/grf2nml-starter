@@ -547,12 +547,21 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29)", output)
         self.assertIn("life_type: IND_LIFE_TYPE_ORGANIC;", output)
         self.assertIn(
-            "closure_msg: string(TTD_STR_NEWS_INDUSTRY_CLOSURE_GENERAL);",
+            "closure_msg: TTD_STR_NEWS_INDUSTRY_CLOSURE_GENERAL;",
             output,
         )
         self.assertIn(
             "prod_increase_msg: "
-            "string(TTD_STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_GENERAL);",
+            "TTD_STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_GENERAL;",
+            output,
+        )
+        self.assertIn(
+            "prod_decrease_msg: "
+            "TTD_STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_GENERAL;",
+            output,
+        )
+        self.assertIn(
+            "new_ind_msg: TTD_STR_NEWS_INDUSTRY_CONSTRUCTION;",
             output,
         )
         self.assertIn("fund_cost_multiplier: 255;", output)
@@ -594,7 +603,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_define(node)
 
         self.assertIn("tilelayout industry_layout_29_0 {", output)
-        self.assertIn("-15, -2: INDUSTRYTYPE_TROPICAL_FARM;", output)
+        self.assertIn("-15, -2: 24;", output)
         self.assertIn("0, 0: industry_tile_175;", output)
         self.assertIn("127, -128: clear;", output)
         self.assertIn("layouts: [industry_layout_29_0];", output)

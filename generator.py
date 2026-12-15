@@ -1219,7 +1219,7 @@ def _format_industry_text_id(value: object, industry_id: object) -> str | None:
         return None
     text_constant = _global_constant_name(value, "text_string")
     if text_constant is not None:
-        return f"string({text_constant})"
+        return text_constant
     return f"string(STR_INDUSTRY_{industry_id}_0x{value:04X})"
 
 
@@ -1311,14 +1311,7 @@ def _format_industry_layouts(
         block = [f"tilelayout {layout_name} {{"]
         for tile_kind, xofs, yofs, tile_id in layout:
             if tile_kind == "old":
-                if isinstance(tile_id, int) and not isinstance(tile_id, bool):
-                    tile = _format_contextual_constant(
-                        tile_id,
-                        "industry_type",
-                        str(tile_id),
-                    )
-                else:
-                    tile = str(tile_id)
+                tile = str(tile_id)
             elif tile_kind == "new":
                 tile = f"industry_tile_{tile_id}"
             else:
