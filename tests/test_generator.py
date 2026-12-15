@@ -29,6 +29,168 @@ def make_node(source: str, line: int = 1) -> Node:
 
 
 class GenerateIndustryTileDefineTests(unittest.TestCase):
+    def test_generates_basic_and_extended_sprite_layouts(self) -> None:
+        source = "\n".join(
+            [
+                "Action1(feature=INDUSTRY_TILE, set_count=7, sprite_count=1, "
+                "first_set=None)",
+                "industry_tile_0_png = ImageFile('resources/industry_tile_0.png')",
+                "g.add(FileSprite(industry_tile_0_png, 5, 5, 96, 47, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 111, 5, 96, 47, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 217, 5, 96, 47, "
+                "xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 323, 5, 44, 31, "
+                "xofs=-11, yofs=-10, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 377, 5, 44, 44, "
+                "xofs=-11, yofs=-23, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 431, 5, 44, 41, "
+                "xofs=-11, yofs=-20, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(industry_tile_0_png, 485, 5, 96, 47, "
+                "xofs=-63, yofs=0, zoom=ZOOM_NORMAL))",
+                "ref_143_1 = BasicSpriteLayout(feature=INDUSTRY_TILE, "
+                "ref_id=143, ground={'sprite': SpriteRef(id=4061, pal=0, "
+                "is_global=True, use_recolour=False, always_transparent=False, "
+                "no_transparent=False)}, building={'sprite': "
+                "SpriteRef(id=0, pal=0, is_global=True, use_recolour=False, "
+                "always_transparent=False, no_transparent=False), "
+                "'offset': (0, 0, 0), 'extent': (0, 0, 0)})",
+                "ref_112_7 = ExtendedSpriteLayout(feature=INDUSTRY_TILE, "
+                "ref_id=112, ground={'sprite': SpriteRef(id=4061, pal=0, "
+                "is_global=True, use_recolour=False, always_transparent=False, "
+                "no_transparent=False)}, buildings=["
+                "{'sprite': SpriteRef(id=6, pal=0, is_global=False, "
+                "use_recolour=False, always_transparent=False, "
+                "no_transparent=True), 'offset': (241, 0, 0), "
+                "'extent': (32, 16, 1)}, "
+                "{'sprite': SpriteRef(id=0, pal=0, is_global=False, "
+                "use_recolour=False, always_transparent=False, "
+                "no_transparent=True), 'pixel_offset': (0, 0)}, "
+                "{'sprite': SpriteRef(id=3, pal=0, is_global=False, "
+                "use_recolour=True, always_transparent=False, "
+                "no_transparent=False), 'offset': (254, 0, 0), "
+                "'extent': (6, 16, 20)}])",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "layouts.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        basic_output = generate_node(nodes[-2], nodes)
+        extended_output = generate_node(nodes[-1], nodes)
+
+        self.assertEqual(
+            basic_output,
+            "\n".join(
+                [
+                    "spritelayout ref_143_1 {",
+                    "    ground {",
+                    "        sprite: GROUNDSPRITE_WATER;",
+                    "    }",
+                    "}",
+                ]
+            ),
+        )
+        self.assertEqual(
+            extended_output,
+            "\n".join(
+                [
+                    "spritelayout ref_112_7 {",
+                    "    ground {",
+                    "        sprite: GROUNDSPRITE_WATER;",
+                    "    }",
+                    "    building {",
+                    "        sprite: industry_tile_0_sprites(6);",
+                    "        xoffset: 241;",
+                    "        yoffset: 0;",
+                    "        zoffset: 0;",
+                    "        xextent: 32;",
+                    "        yextent: 16;",
+                    "        zextent: 1;",
+                    "        always_draw: 1;",
+                    "    }",
+                    "    childsprite {",
+                    "        sprite: industry_tile_0_sprites(0);",
+                    "        xoffset: 0;",
+                    "        yoffset: 0;",
+                    "        always_draw: 1;",
+                    "    }",
+                    "    building {",
+                    "        sprite: industry_tile_0_sprites(3);",
+                    "        xoffset: 254;",
+                    "        yoffset: 0;",
+                    "        zoffset: 0;",
+                    "        xextent: 6;",
+                    "        yextent: 16;",
+                    "        zextent: 20;",
+                    "        recolour_mode: RECOLOUR_REMAP;",
+                    "        palette: PALETTE_USE_DEFAULT;",
+                    "    }",
+                    "}",
+                ]
+            ),
+        )
+
+    def test_preserves_named_palette_constants_in_sprite_refs(self) -> None:
+        node = make_node(
+            "layout = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=12, "
+            "ground={'sprite': SpriteRef(id=4061, pal=0, is_global=True, "
+            "use_recolour=False, always_transparent=False, no_transparent=False)}, "
+            "building={'sprite': SpriteRef(id=123, pal=PALETTE_CC_RED, "
+            "is_global=True, use_recolour=True, always_transparent=False, "
+            "no_transparent=False), 'offset': (1, 2, 3), "
+            "'extent': (4, 5, 6)})"
+        )
+
+        output = generate_node(node, [node])
+
+        self.assertIn("palette: PALETTE_CC_RED;", output)
+
+    def test_does_not_emit_unresolved_custom_sprite_ids_as_base_sprites(self) -> None:
+        node = make_node(
+            "layout = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=12, "
+            "ground={'sprite': SpriteRef(id=99, pal=0, is_global=False, "
+            "use_recolour=False, always_transparent=False, no_transparent=False)}, "
+            "building=None)"
+        )
+
+        output = generate_node(node, [node])
+
+        self.assertIn("TODO: Cannot resolve non-global SpriteRef id 99", output)
+        self.assertNotIn("sprite: 99;", output)
+        self.assertNotIn("spritelayout layout {", output)
+
+    def test_selects_construction_sprite_within_an_action1_set(self) -> None:
+        source = "\n".join(
+            [
+                "Action1(feature=INDUSTRY_TILE, set_count=1, sprite_count=2, "
+                "first_set=None)",
+                "sheet = ImageFile('industry_stage.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16))",
+                "g.add(FileSprite(sheet, 16, 0, 16, 16))",
+                "layout = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=1, "
+                "ground={'sprite': SpriteRef(id=4061, pal=0, is_global=True, "
+                "use_recolour=False, always_transparent=False, no_transparent=False)}, "
+                "building={'sprite': SpriteRef(id=0, pal=0, is_global=False, "
+                "use_recolour=False, always_transparent=False, no_transparent=False), "
+                "'offset': (0, 0, 0), 'extent': (16, 16, 8)})",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "stages.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        output = generate_node(nodes[-1], nodes)
+
+        self.assertIn(
+            "sprite: industry_stage_sprites("
+            "0 + (construction_state == 3 ? 1 : 0));",
+            output,
+        )
+
     def test_generates_spriteset_from_action1_file_sprites(self) -> None:
         source = "\n".join(
             [

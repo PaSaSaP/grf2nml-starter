@@ -12,6 +12,46 @@ FEATURE_NAMES = {
     "INDUSTRY_TILE": "FEAT_INDUSTRYTILES",
 }
 
+GLOBAL_SPRITE_NAMES = {
+    4061: "GROUNDSPRITE_WATER",
+}
+
+SPRITE_PALETTE_NAMES = {
+    0: "PALETTE_USE_DEFAULT",
+    771: "PALETTE_TILE_RED_PULSATING",
+    772: "PALETTE_SEL_TILE_RED",
+    773: "PALETTE_SEL_TILE_BLUE",
+    775: "PALETTE_CC_DARK_BLUE",
+    776: "PALETTE_CC_PALE_GREEN",
+    777: "PALETTE_CC_PINK",
+    778: "PALETTE_CC_YELLOW",
+    779: "PALETTE_CC_RED",
+    780: "PALETTE_CC_LIGHT_BLUE",
+    781: "PALETTE_CC_GREEN",
+    782: "PALETTE_CC_DARK_GREEN",
+    783: "PALETTE_CC_BLUE",
+    784: "PALETTE_CC_CREAM",
+    785: "PALETTE_CC_MAUVE",
+    786: "PALETTE_CC_PURPLE",
+    787: "PALETTE_CC_ORANGE",
+    788: "PALETTE_CC_BROWN",
+    789: "PALETTE_CC_GREY",
+    790: "PALETTE_CC_WHITE",
+    791: "PALETTE_BARE_LAND",
+    795: "PALETTE_STRUCT_BLUE",
+    796: "PALETTE_STRUCT_BROWN",
+    797: "PALETTE_STRUCT_WHITE",
+    798: "PALETTE_STRUCT_RED",
+    799: "PALETTE_STRUCT_GREEN",
+    800: "PALETTE_STRUCT_CONCRETE",
+    801: "PALETTE_STRUCT_YELLOW",
+    802: "PALETTE_TRANSPARENT",
+    803: "PALETTE_STRUCT_GREY",
+    804: "PALETTE_CRASH",
+    1438: "PALETTE_CHURCH_RED",
+    1439: "PALETTE_CHURCH_CREAM",
+}
+
 # Direct one-to-one mappings only. Anything ambiguous is deliberately TODO.
 DEFINE_PROPERTY_MAP = {
     "substitute_type": "substitute",
@@ -24,8 +64,6 @@ DEFINE_PROPERTY_MAP = {
 STUB_KINDS = {
     "Action1",
     "Action3",
-    "BasicSpriteLayout",
-    "ExtendedSpriteLayout",
     "Switch",
     "IndustryProductionCallback",
 }
@@ -2226,6 +2264,107 @@ def _action1_counts(node: Node) -> tuple[int, int] | None:
     return set_count, sprite_count
 
 
+def _spriteset_name(filename: str) -> str:
+    name = re.sub(r"\W", "_", Path(filename).stem)
+    if not name or name[0].isdigit():
+        name = f"_{name}"
+    return f"{name}_sprites"
+
+
+def _action1_spriteset_name(node: Node, all_nodes: list[Node]) -> str | None:
+    image_paths = _image_file_paths(all_nodes)
+    for helper in _sprite_helpers(node, all_nodes):
+        if helper.kind != "FileSprite":
+            continue
+        sprite, _ = _file_sprite_info(helper, image_paths)
+        if sprite is not None:
+            return _spriteset_name(sprite.filename)
+    return None
+
+
+def _keyword_values(call: ast.Call) -> dict[str, ast.AST]:
+    return {
+        keyword.arg: keyword.value
+        for keyword in call.keywords
+        if keyword.arg is not None
+    }
+
+
+def _dict_values(node: ast.AST) -> dict[str, ast.AST] | None:
+    if not isinstance(node, ast.Dict):
+        return None
+    result = {}
+    for key, value in zip(node.keys, node.values):
+        if isinstance(key, ast.Constant) and isinstance(key.value, str):
+            result[key.value] = value
+    return result
+
+
+def _action1_sprite_reference(
+    sprite_id: int,
+    feature: str | None,
+    layout: Node,
+    all_nodes: list[Node],
+) -> tuple[str | None, str | None]:
+    matches = []
+    for candidate in all_nodes:
+        if candidate.kind != "Action1" or candidate.line >= layout.line:
+            continue
+        arguments = _keyword_values(candidate.call)
+        candidate_feature = arguments.get("feature")
+        if feature is not None and (
+            candidate_feature is None
+            or ast.unparse(candidate_feature) != feature
+        ):
+            continue
+        counts = _action1_counts(candidate)
+        if counts is None:
+            continue
+        set_count, sprite_count = counts
+        first_set_node = arguments.get("first_set")
+        if (
+            first_set_node is None
+            or isinstance(first_set_node, ast.Constant)
+            and first_set_node.value is None
+        ):
+            first_set = 0
+        else:
+            first_set = _integer_expression(first_set_node)
+            if first_set is None:
+                continue
+        if first_set <= sprite_id < first_set + set_count:
+            matches.append((candidate.line, candidate, first_set, sprite_count))
+
+    if not matches:
+        feature_label = f" for {feature}" if feature is not None else ""
+        return None, (
+            f"Cannot resolve non-global SpriteRef id {sprite_id}{feature_label} "
+            "to a preceding Action1 spriteset."
+        )
+
+    _, action1, first_set, sprite_count = max(matches, key=lambda match: match[0])
+    spriteset_name = _action1_spriteset_name(action1, all_nodes)
+    if spriteset_name is None:
+        return None, f"Action1 spriteset containing id {sprite_id} has no usable FileSprite."
+
+    sprite_index = (sprite_id - first_set) * sprite_count
+    if sprite_count == 1:
+        index_expression = str(sprite_index)
+    elif sprite_count == 2:
+        index_expression = (
+            f"{sprite_index} + (construction_state == 3 ? 1 : 0)"
+        )
+    elif sprite_count == 3:
+        index_expression = (
+            f"{sprite_index} + "
+            "(construction_state == 0 ? 0 : "
+            "(construction_state == 3 ? 2 : 1))"
+        )
+    else:
+        index_expression = f"{sprite_index} + construction_state"
+    return f"{spriteset_name}({index_expression})", None
+
+
 def generate_action1(node: Node, all_nodes: list[Node]) -> str:
     counts = _action1_counts(node)
     if counts is None:
@@ -2265,10 +2404,7 @@ def generate_action1(node: Node, all_nodes: list[Node]) -> str:
 
     filenames = {sprite.filename for sprite in sprites}
     default_filename = next(iter(filenames)) if len(filenames) == 1 else None
-    name = re.sub(r"\W", "_", Path(sprites[0].filename).stem)
-    if not name or name[0].isdigit():
-        name = f"_{name}"
-    name = f"{name}_sprites"
+    name = _spriteset_name(sprites[0].filename)
     parameters = [name]
     if default_filename is not None:
         parameters.append(json.dumps(default_filename))
@@ -2291,6 +2427,330 @@ def generate_action1(node: Node, all_nodes: list[Node]) -> str:
         )
     lines.append("}")
     return _mark_generator_comments("\n".join(lines))
+
+
+def _sprite_ref_output(
+    sprite_node: ast.AST,
+    feature: str | None,
+    layout: Node,
+    all_nodes: list[Node],
+    part_kind: str,
+) -> tuple[str | None, list[str], list[str]]:
+    if not (
+        isinstance(sprite_node, ast.Call)
+        and isinstance(sprite_node.func, ast.Name)
+        and sprite_node.func.id == "SpriteRef"
+    ):
+        return ast.unparse(sprite_node), [], []
+
+    fields = _keyword_values(sprite_node)
+    id_node = fields.get("id")
+    if id_node is None:
+        return None, [], ["SpriteRef is missing its id"]
+
+    is_global_node = fields.get("is_global")
+    if not (
+        isinstance(is_global_node, ast.Constant)
+        and type(is_global_node.value) is bool
+    ):
+        return None, [], ["SpriteRef has no decodable is_global flag"]
+    is_global = is_global_node.value
+    sprite_id = _integer_expression(id_node)
+    if is_global:
+        sprite = (
+            GLOBAL_SPRITE_NAMES.get(sprite_id, str(sprite_id))
+            if sprite_id is not None
+            else ast.unparse(id_node)
+        )
+    else:
+        if sprite_id is None:
+            return None, [], [
+                f"Cannot resolve non-global SpriteRef id {ast.unparse(id_node)!r}"
+            ]
+        sprite, error = _action1_sprite_reference(
+            sprite_id,
+            feature,
+            layout,
+            all_nodes,
+        )
+        if error is not None:
+            return None, [], [error]
+
+    def boolean_field(name: str, default: bool) -> bool | None:
+        value = fields.get(name)
+        if value is None:
+            return default
+        if isinstance(value, ast.Constant) and type(value.value) is bool:
+            return value.value
+        return None
+
+    use_recolour = boolean_field("use_recolour", False)
+    always_transparent = boolean_field("always_transparent", False)
+    no_transparent = boolean_field("no_transparent", False)
+    if None in {use_recolour, always_transparent, no_transparent}:
+        return None, [], ["SpriteRef has an undecodable transparency/recolour flag"]
+    if use_recolour and always_transparent:
+        return None, [], [
+            "SpriteRef cannot request both remapping and transparent recolouring"
+        ]
+
+    properties = []
+    if no_transparent and part_kind != "ground":
+        properties.append("always_draw: 1;")
+    if use_recolour or always_transparent:
+        mode = (
+            "RECOLOUR_TRANSPARENT"
+            if always_transparent
+            else "RECOLOUR_REMAP"
+        )
+        palette_node = fields.get("pal")
+        palette_id = _integer_expression(palette_node) if palette_node is not None else 0
+        palette = (
+            SPRITE_PALETTE_NAMES.get(palette_id, str(palette_id))
+            if palette_id is not None
+            else ast.unparse(palette_node)
+        )
+        properties.extend(
+            [
+                f"recolour_mode: {mode};",
+                f"palette: {palette};",
+            ]
+        )
+
+    supported_fields = {
+        "id",
+        "pal",
+        "is_global",
+        "use_recolour",
+        "always_transparent",
+        "no_transparent",
+    }
+    warnings = [
+        f"Unsupported SpriteRef option {name!r}"
+        for name in fields
+        if name not in supported_fields
+    ]
+    return sprite, properties, warnings
+
+
+def _layout_fields(node: ast.AST) -> dict[str, ast.AST] | None:
+    fields = _dict_values(node)
+    if fields is not None:
+        return fields
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "SpriteRef"
+    ):
+        return {"sprite": node}
+    return None
+
+
+def _layout_tuple(node: ast.AST, count: int) -> list[str] | None:
+    if not isinstance(node, (ast.Tuple, ast.List)) or len(node.elts) != count:
+        return None
+    if any(
+        isinstance(value, ast.Constant) and value.value is None
+        for value in node.elts
+    ):
+        return None
+    return [ast.unparse(value) for value in node.elts]
+
+
+def _render_layout_part(
+    part_kind: str,
+    part_node: ast.AST,
+    feature: str | None,
+    layout: Node,
+    all_nodes: list[Node],
+    warnings: list[str],
+) -> list[str] | None:
+    fields = _layout_fields(part_node)
+    if fields is None:
+        warnings.append(f"Cannot decode {part_kind} sprite definition")
+        return None
+
+    sprite_node = fields.get("sprite")
+    if sprite_node is None:
+        warnings.append(f"{part_kind} sprite definition has no sprite")
+        return None
+    sprite, sprite_properties, sprite_warnings = _sprite_ref_output(
+        sprite_node,
+        feature,
+        layout,
+        all_nodes,
+        part_kind,
+    )
+    warnings.extend(sprite_warnings)
+    if sprite is None:
+        return None
+
+    lines = [f"    {part_kind} {{", f"        sprite: {sprite};"]
+    coordinate_fields = {
+        "offset": ("xoffset", "yoffset", "zoffset"),
+        "extent": ("xextent", "yextent", "zextent"),
+        "pixel_offset": ("xoffset", "yoffset"),
+    }
+    allowed_fields = {"sprite"}
+    for source_name, target_names in coordinate_fields.items():
+        values_node = fields.get(source_name)
+        if values_node is None:
+            continue
+        allowed_fields.add(source_name)
+        if source_name == "pixel_offset" and part_kind != "childsprite":
+            warnings.append(
+                f"pixel_offset is only supported for child sprites (line {layout.line})"
+            )
+            return None
+        if source_name in {"offset", "extent"} and part_kind != "building":
+            warnings.append(
+                f"{source_name} is only supported for building sprites "
+                f"(line {layout.line})"
+            )
+            return None
+        values = _layout_tuple(values_node, len(target_names))
+        if values is None:
+            warnings.append(
+                f"Cannot decode {source_name} for {part_kind} sprite "
+                f"(line {layout.line})"
+            )
+            return None
+        lines.extend(
+            f"        {target_name}: {value};"
+            for target_name, value in zip(target_names, values)
+        )
+
+    for name in fields:
+        if name not in allowed_fields:
+            warnings.append(
+                f"Unsupported {part_kind} sprite option {name!r} "
+                f"(line {layout.line})"
+            )
+    lines.extend(f"        {prop}" for prop in sprite_properties)
+    lines.append("    }")
+    return lines
+
+
+def _is_empty_basic_building(part_node: ast.AST) -> bool:
+    fields = _layout_fields(part_node)
+    if fields is None or "sprite" not in fields:
+        return False
+    sprite_node = fields["sprite"]
+    if not (
+        isinstance(sprite_node, ast.Call)
+        and isinstance(sprite_node.func, ast.Name)
+        and sprite_node.func.id == "SpriteRef"
+    ):
+        return False
+    sprite_fields = _keyword_values(sprite_node)
+    sprite_id = _integer_expression(sprite_fields.get("id", ast.Constant(None)))
+    is_global = sprite_fields.get("is_global")
+    return (
+        sprite_id == 0
+        and isinstance(is_global, ast.Constant)
+        and is_global.value is True
+    )
+
+
+def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
+    arguments = _keyword_values(node.call)
+    feature_node = arguments.get("feature")
+    feature = ast.unparse(feature_node) if feature_node is not None else None
+    if node.name is not None:
+        layout_name = node.name
+    else:
+        ref_id = arguments.get("ref_id")
+        suffix = ast.unparse(ref_id) if ref_id is not None else str(node.line)
+        safe_suffix = re.sub(r"\W", "_", suffix)
+        layout_name = f"sprite_layout_{safe_suffix}"
+        if layout_name[-1].isdigit() and not layout_name[0].isalpha():
+            layout_name = f"_{layout_name}"
+
+    warnings = []
+    ground_node = arguments.get("ground")
+    if ground_node is None:
+        return f"/// TODO: Sprite layout {layout_name} has no ground sprite"
+    ground = _render_layout_part(
+        "ground",
+        ground_node,
+        feature,
+        node,
+        all_nodes,
+        warnings,
+    )
+    if ground is None:
+        return "\n".join(f"/// TODO: {warning}" for warning in warnings)
+
+    parts = [ground]
+    if node.kind == "BasicSpriteLayout":
+        building_node = arguments.get("building")
+        if (
+            building_node is not None
+            and not (
+                isinstance(building_node, ast.Constant)
+                and building_node.value is None
+            )
+            and not _is_empty_basic_building(building_node)
+        ):
+            building = _render_layout_part(
+                "building",
+                building_node,
+                feature,
+                node,
+                all_nodes,
+                warnings,
+            )
+            if building is not None:
+                parts.append(building)
+    else:
+        buildings_node = arguments.get("buildings")
+        if isinstance(buildings_node, (ast.List, ast.Tuple)):
+            for building_node in buildings_node.elts:
+                fields = _layout_fields(building_node)
+                if fields is None:
+                    warnings.append(
+                        f"Cannot decode extended building sprite (line {node.line})"
+                    )
+                    continue
+                part_kind = (
+                    "childsprite" if "pixel_offset" in fields else "building"
+                )
+                building = _render_layout_part(
+                    part_kind,
+                    building_node,
+                    feature,
+                    node,
+                    all_nodes,
+                    warnings,
+                )
+                if building is not None:
+                    parts.append(building)
+        elif buildings_node is not None:
+            warnings.append(
+                f"Cannot decode extended building sprites (line {node.line})"
+            )
+
+    supported_arguments = {
+        "feature",
+        "ref_id",
+        "ground",
+        "building",
+        "buildings",
+    }
+    warnings.extend(
+        f"Unsupported {node.kind} option {name!r} (line {node.line})"
+        for name in arguments
+        if name not in supported_arguments
+    )
+    lines = [f"spritelayout {layout_name} {{"]
+    for part in parts:
+        lines.extend(part)
+    lines.append("}")
+    return _mark_generator_comments(
+        "\n".join(
+            [*(f"/// TODO: {warning}" for warning in warnings), *lines]
+        )
+    )
 
 
 def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
@@ -2732,6 +3192,8 @@ def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
         return generate_industry_action3(node, context_nodes)
     if node.kind == "Action1":
         return generate_action1(node, context_nodes)
+    if node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout"}:
+        return generate_sprite_layout(node, context_nodes)
     if node.kind == "ReplaceOldSprites":
         return generate_replace_old_sprites(node, context_nodes)
     if node.kind in {"ImageFile", "FileSprite"}:
