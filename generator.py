@@ -8,8 +8,17 @@ from .parser import Node, get_arguments, get_positional
 
 
 FEATURE_NAMES = {
+    "TRAIN": "FEAT_TRAINS",
+    "RV": "FEAT_ROADVEHS",
+    "SHIP": "FEAT_SHIPS",
+    "AIRCRAFT": "FEAT_AIRCRAFT",
+    "STATION": "FEAT_STATIONS",
+    "HOUSE": "FEAT_HOUSES",
     "INDUSTRY": "FEAT_INDUSTRIES",
     "INDUSTRY_TILE": "FEAT_INDUSTRYTILES",
+    "OBJECT": "FEAT_OBJECTS",
+    "RAILTYPE": "FEAT_RAILTYPES",
+    "ROAD_STOP": "FEAT_ROADSTOPS",
 }
 
 GLOBAL_SPRITE_NAMES = {
@@ -282,6 +291,15 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
                     elif isinstance(entry_value_node, ast.Call):
                         if isinstance(entry_value_node.func, ast.Name):
                             entry[entry_key] = entry_value_node.func.id
+                            entry[f"{entry_key}_args"] = tuple(
+                                ast.unparse(argument)
+                                for argument in entry_value_node.args
+                            )
+                    elif isinstance(entry_value_node, ast.Lambda):
+                        entry[entry_key] = "lambda"
+                        entry[f"{entry_key}_args"] = (
+                            ast.unparse(entry_value_node),
+                        )
 
             if "var" in entry:
                 table[key_node.value] = entry
@@ -340,6 +358,118 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
 
 
 ACTION2_VARIABLE_TABLES = _load_action2_variable_tables()
+
+
+def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
+    variable_file = Path(__file__).parent / "external_doc" / "va2vars.py"
+    if not variable_file.is_file():
+        return {}
+
+    try:
+        tree = ast.parse(
+            variable_file.read_text(encoding="utf-8"),
+            filename=str(variable_file),
+        )
+    except (OSError, SyntaxError):
+        return {}
+
+    assignments: dict[str, ast.Dict] = {}
+    for statement in tree.body:
+        if not isinstance(statement, ast.Assign) or not isinstance(
+            statement.value, ast.Dict
+        ):
+            continue
+        for target in statement.targets:
+            if isinstance(target, ast.Name):
+                assignments[target.id] = statement.value
+
+    def parse_table(
+        table_name: str, seen: set[str] | None = None
+    ) -> dict[str, dict[str, object]]:
+        if seen is None:
+            seen = set()
+        if table_name in seen:
+            return {}
+        table_node = assignments.get(table_name)
+        if table_node is None:
+            return {}
+
+        seen = seen | {table_name}
+        table: dict[str, dict[str, object]] = {}
+        for key_node, value_node in zip(table_node.keys, table_node.values):
+            if key_node is None and isinstance(value_node, ast.Name):
+                table.update(parse_table(value_node.id, seen))
+                continue
+            if (
+                not isinstance(key_node, ast.Constant)
+                or not isinstance(key_node.value, str)
+                or not isinstance(value_node, ast.Dict)
+            ):
+                continue
+
+            entry: dict[str, object] = {}
+            for entry_key_node, entry_value_node in zip(
+                value_node.keys, value_node.values
+            ):
+                if not isinstance(entry_key_node, ast.Constant):
+                    continue
+                entry_key = entry_key_node.value
+                if entry_key in {"var", "start", "size"}:
+                    integer = _ast_integer(entry_value_node)
+                    if integer is not None:
+                        entry[entry_key] = integer
+                elif entry_key == "replaced_by":
+                    if isinstance(entry_value_node, ast.Constant):
+                        entry[entry_key] = entry_value_node.value
+                elif entry_key in {"param_function", "value_function"}:
+                    if isinstance(entry_value_node, ast.Name):
+                        entry[entry_key] = entry_value_node.id
+                    elif isinstance(entry_value_node, ast.Call) and isinstance(
+                        entry_value_node.func, ast.Name
+                    ):
+                        entry[entry_key] = entry_value_node.func.id
+                        entry[f"{entry_key}_args"] = tuple(
+                            ast.unparse(argument)
+                            for argument in entry_value_node.args
+                        )
+                    elif isinstance(entry_value_node, ast.Lambda):
+                        entry[entry_key] = "lambda"
+                        entry[f"{entry_key}_args"] = (
+                            ast.unparse(entry_value_node),
+                        )
+            if "var" in entry:
+                table[key_node.value] = entry
+        return table
+
+    table_by_feature = {
+        "FEAT_GLOBALVARS": None,
+        "FEAT_TRAINS": "NML_VA2_TRAIN",
+        "FEAT_ROADVEHS": "NML_VA2_RV",
+        "FEAT_SHIPS": "NML_VA2_SHIP",
+        "FEAT_AIRCRAFT": "NML_VA2_AIRCRAFT",
+        "FEAT_STATIONS": "NML_VA2_STATIONS",
+        "FEAT_HOUSES": "NML_VA2_HOUSES",
+        "FEAT_INDUSTRYTILES": "NML_VA2_INDUSTRY_TILES",
+        "FEAT_INDUSTRIES": "NML_VA2_INDUSTRIES",
+        "FEAT_OBJECTS": "NML_VA2_OBJECTS",
+        "FEAT_RAILTYPES": "NML_VA2_RAILTYPES",
+        "FEAT_ROADSTOPS": "NML_VA2_ROAD_STOPS",
+    }
+    common_variables = parse_table("NML_VA2_GLOBALVARS")
+    return {
+        feature: {
+            **common_variables,
+            **(
+                parse_table(table_name)
+                if table_name is not None
+                else {}
+            ),
+        }
+        for feature, table_name in table_by_feature.items()
+    }
+
+
+VA2_VARIABLE_TABLES = _load_va2_variable_tables()
 
 
 def _load_industry_callback_names() -> dict[int, str | None]:
@@ -1411,7 +1541,7 @@ def _find_call_end(expression: str, open_index: int) -> int | None:
 def _format_named_action2_calls(expression: str, feature: str) -> str:
     table = ACTION2_VARIABLE_TABLES.get(feature, {})
     entries = dict(table)
-    for entry_name, entry in table.items():
+    for entry in table.values():
         replaced_by = entry.get("replaced_by")
         if isinstance(replaced_by, str):
             entries.setdefault(replaced_by, entry)
@@ -1494,6 +1624,250 @@ def _format_named_action2_calls(expression: str, feature: str) -> str:
     return expression
 
 
+def _entry_range(entry: dict[str, object]) -> tuple[int, int]:
+    start = int(entry.get("start", 0))
+    return start, start + int(entry.get("size", 32))
+
+
+def _entry_transform(entry: dict[str, object]) -> tuple[object, object, object, object]:
+    return (
+        entry.get("value_function"),
+        entry.get("value_function_args"),
+        entry.get("param_function"),
+        entry.get("param_function_args"),
+    )
+
+
+def _range_candidates(
+    table: dict[str, dict[str, object]],
+    variable_id: int,
+    start: int,
+    end: int,
+) -> list[tuple[str, dict[str, object]]]:
+    candidates = []
+    for name, entry in table.items():
+        if entry.get("var") != variable_id:
+            continue
+        entry_start, entry_end = _entry_range(entry)
+        if entry_start <= start and end <= entry_end:
+            candidates.append((name, entry))
+    return candidates
+
+
+def _preferred_range_candidate(
+    candidates: list[tuple[str, dict[str, object]]],
+    start: int,
+) -> tuple[str, dict[str, object]] | None:
+    if not candidates:
+        return None
+    return min(
+        candidates,
+        key=lambda candidate: (
+            _entry_range(candidate[1])[1] - _entry_range(candidate[1])[0],
+            candidate[1].get("start", 0) != start,
+            candidate[0],
+        ),
+    )
+
+
+def _variable_basis_comment(
+    feature: str,
+    variable_id: int,
+    start: int,
+    end: int,
+) -> str:
+    names = []
+    for name, entry in VA2_VARIABLE_TABLES.get(feature, {}).items():
+        if entry.get("var") != variable_id:
+            continue
+        entry_start, entry_end = _entry_range(entry)
+        if entry_start < end and start < entry_end:
+            names.append(
+                (
+                    entry_start <= start and end <= entry_end,
+                    entry_start == start,
+                    entry_end - entry_start,
+                    name,
+                )
+            )
+    if names:
+        names.sort(
+            key=lambda candidate: (
+                not candidate[0],
+                not candidate[1],
+                candidate[2],
+                candidate[3],
+            )
+        )
+        source_name = names[0][3]
+        action2_candidates = _range_candidates(
+            ACTION2_VARIABLE_TABLES.get(feature, {}),
+            variable_id,
+            start,
+            end,
+        )
+        action2_candidate = _preferred_range_candidate(
+            action2_candidates, start
+        )
+        if action2_candidate is not None:
+            target_name = str(
+                action2_candidate[1].get("replaced_by") or action2_candidate[0]
+            )
+            if target_name != source_name:
+                return (
+                    f" /* based on VA2 variable {source_name}; "
+                    f"NML variable {target_name} */"
+                )
+        return f" /* based on VA2 variable {source_name} */"
+
+    action2_candidates = _range_candidates(
+        ACTION2_VARIABLE_TABLES.get(feature, {}),
+        variable_id,
+        start,
+        end,
+    )
+    action2_candidate = _preferred_range_candidate(
+        action2_candidates, start
+    )
+    if action2_candidate is not None:
+        target_name = str(
+            action2_candidate[1].get("replaced_by") or action2_candidate[0]
+        )
+        return f" /* based on NML variable {target_name} */"
+    return ""
+
+
+def _raw_var_expression(
+    variable: str,
+    shift_text: str,
+    mask_text: str | None,
+    param_text: str | None,
+    has_options: bool,
+    comment: str = "",
+) -> str:
+    if has_options:
+        parts = [variable, shift_text, mask_text or "0xFFFFFFFF"]
+        if param_text is not None:
+            parts.append(param_text)
+        return f"var[{', '.join(parts)}]{comment}"
+    return f"var[{variable}]{comment}"
+
+
+def _va2_variable_expression(name: str, feature: str) -> str:
+    source = VA2_VARIABLE_TABLES.get(feature, {}).get(name)
+    if source is None:
+        return name
+    start, end = _entry_range(source)
+    candidates = _range_candidates(
+        ACTION2_VARIABLE_TABLES.get(feature, {}),
+        int(source["var"]),
+        start,
+        end,
+    )
+    candidate = _preferred_range_candidate(candidates, start)
+    if candidate is None:
+        var_text = f"0x{int(source['var']):X}"
+        mask = (1 << int(source["size"])) - 1
+        raw = _raw_var_expression(
+            var_text,
+            str(start),
+            f"0x{mask:X}",
+            None,
+            True,
+            f" /* based on VA2 variable {name} */",
+        )
+        return raw
+
+    target_name, target = candidate
+    target_start, target_end = _entry_range(target)
+    exact_range = (target_start, target_end) == (start, end)
+    if target.get("param_function") or target.get("replaced_by"):
+        return _raw_var_expression(
+            f"0x{int(source['var']):X}",
+            str(start),
+            f"0x{((1 << int(source['size'])) - 1):X}",
+            None,
+            True,
+            f" /* based on VA2 variable {name} */",
+        )
+
+    source_transform = _entry_transform(source)
+    target_transform = _entry_transform(target)
+    if exact_range and source_transform == target_transform:
+        return target_name
+    if (
+        source_transform == (None, None, None, None)
+        and target_transform == (None, None, None, None)
+    ):
+        return f"getbits({target_name}, {start - target_start}, {end - start})"
+
+    return _raw_var_expression(
+        f"0x{int(source['var']):X}",
+        str(start),
+        f"0x{((1 << int(source['size'])) - 1):X}",
+        None,
+        True,
+        f" /* based on VA2 variable {name} */",
+    )
+
+
+def _format_va2_variable_names(expression: str, feature: str) -> str:
+    variables = VA2_VARIABLE_TABLES.get(feature, {})
+    if not variables:
+        return expression
+
+    replacements = []
+    index = 0
+    while index < len(expression):
+        if expression.startswith("/*", index):
+            comment_end = expression.find("*/", index + 2)
+            index = len(expression) if comment_end < 0 else comment_end + 2
+            continue
+        if expression.startswith("//", index):
+            newline = expression.find("\n", index + 2)
+            index = len(expression) if newline < 0 else newline + 1
+            continue
+        if expression[index] in {"'", '"'}:
+            quote = expression[index]
+            index += 1
+            escaped = False
+            while index < len(expression):
+                character = expression[index]
+                index += 1
+                if escaped:
+                    escaped = False
+                elif character == "\\":
+                    escaped = True
+                elif character == quote:
+                    break
+            continue
+        if not (expression[index].isalpha() or expression[index] == "_"):
+            index += 1
+            continue
+
+        name_start = index
+        index += 1
+        while index < len(expression) and (
+            expression[index].isalnum() or expression[index] == "_"
+        ):
+            index += 1
+        name = expression[name_start:index]
+        if name not in variables:
+            continue
+        open_index = index
+        while open_index < len(expression) and expression[open_index].isspace():
+            open_index += 1
+        if open_index < len(expression) and expression[open_index] == "(":
+            continue
+        replacements.append(
+            (name_start, index, _va2_variable_expression(name, feature))
+        )
+
+    for start, end, replacement in reversed(replacements):
+        expression = expression[:start] + replacement + expression[end:]
+    return expression
+
+
 def _format_var_inner(arguments: str, feature: str = "") -> str:
     first, *rest = [part.strip() for part in arguments.split(",", 1)]
     variable = first.strip()
@@ -1521,82 +1895,6 @@ def _format_var_inner(arguments: str, feature: str = "") -> str:
         shift_value = int(shift, 0)
     except ValueError:
         pass
-
-    table = ACTION2_VARIABLE_TABLES.get(feature, {})
-    matching_entry_name = None
-    matching_entry = None
-    for entry_name, entry in table.items():
-        if entry.get("var") != variable_id:
-            continue
-        entry_start = entry.get("start", 0)
-        if entry_start == shift_value:
-            mask = mask_match.group(1) if mask_match else None
-            if mask is not None:
-                try:
-                    mask_value = int(
-                        mask,
-                        16 if mask.lower().startswith("0x") else 10,
-                    )
-                    expected_size = mask_value.bit_length()
-                    if entry.get("size") not in (expected_size, 32):
-                        continue
-                except ValueError:
-                    pass
-            matching_entry_name = entry_name
-            matching_entry = entry
-            break
-
-    if matching_entry is not None and matching_entry.get("param_function") in {
-        "cargo_accepted_nearby",
-        "industry_count",
-        "industry_layout_count",
-        "industry_town_count",
-    }:
-        matching_entry = None
-
-    if matching_entry is not None:
-        name = str(matching_entry.get("replaced_by") or matching_entry_name)
-        param_function = matching_entry.get("param_function")
-
-        param_value = None
-        if param_match:
-            param_text = param_match.group(1).strip()
-            param_value = _parse_integer_literal(param_text)
-
-        if param_function in {"signed_tile_offset", "unsigned_tile_offset"}:
-            if param_value is not None:
-                x, y = _parse_packed_tile_offset(
-                    param_value,
-                    signed=param_function == "signed_tile_offset",
-                )
-                return f"{name}({x}, {y})"
-            return f"{name}(x, y)"
-
-        if param_function:
-            if param_value is not None:
-                decoded = _decode_action2_parameter(
-                    str(param_function), param_value
-                )
-                if decoded is not None:
-                    return f"{name}({', '.join(decoded)})"
-                return f"{name}(0x{param_value:X})"
-            if param_function == "industry_cargotype":
-                return f"{name}(CARGO_LABEL)"
-            return f"{name}(param)"
-
-        result = name
-        value_function = matching_entry.get("value_function")
-        if value_function:
-            if value_function in {"value_add_constant"}:
-                return f"({result} + CONST)"
-            if value_function in {"value_equals"}:
-                return f"({result} == CONST)"
-            if value_function in {"value_mul_div"}:
-                return f"({result} * MUL / DIV)"
-            if value_function == "value_sign_extend":
-                size = int(matching_entry.get("size", 8))
-                return f"getbits({result}, 0, {size})"
-        return result
 
     shift_text = "0"
     if shift_match:
@@ -1628,15 +1926,126 @@ def _format_var_inner(arguments: str, feature: str = "") -> str:
         else:
             param_text = raw_param
 
-    if shift_match or mask_match or param_text is not None:
-        parts = [variable]
-        parts.append(shift_text)
-        parts.append(mask_text or "0xFFFFFFFF")
-        if param_text is not None:
-            parts.append(param_text)
-        return f"var[{', '.join(parts)}]"
+    mask_value = (
+        _parse_integer_literal(mask_match.group(1))
+        if mask_match
+        else 0xFFFFFFFF
+    )
+    param_value = (
+        _parse_integer_literal(param_match.group(1))
+        if param_match
+        else None
+    )
+    if not shift_match and not mask_match and not param_match:
+        bare_candidates = [
+            (name, entry)
+            for name, entry in ACTION2_VARIABLE_TABLES.get(feature, {}).items()
+            if entry.get("var") == variable_id
+            and entry.get("start", 0) == 0
+            and not entry.get("param_function")
+            and not entry.get("replaced_by")
+        ]
+        if bare_candidates:
+            largest_size = max(
+                int(entry.get("size", 0)) for _, entry in bare_candidates
+            )
+            largest_candidates = [
+                (name, entry)
+                for name, entry in bare_candidates
+                if entry.get("size") == largest_size
+            ]
+            if len(largest_candidates) == 1:
+                return largest_candidates[0][0]
 
-    return f"var[{variable}]"
+    if not mask_match and param_value is not None:
+        parameter_entries = [
+            entry
+            for entry in ACTION2_VARIABLE_TABLES.get(feature, {}).values()
+            if entry.get("var") == variable_id
+            and entry.get("start", 0) == shift_value
+            and entry.get("param_function")
+        ]
+        if parameter_entries:
+            mask_value = (1 << int(parameter_entries[0].get("size", 32))) - 1
+    mask_valid = mask_value is not None and 0 <= mask_value <= 0xFFFFFFFF
+    if mask_valid and mask_value == 0 and param_value is None:
+        return "0"
+
+    if mask_valid and shift_value >= 0:
+        width = mask_value.bit_length()
+        query_end = shift_value + width
+        candidates = _range_candidates(
+            ACTION2_VARIABLE_TABLES.get(feature, {}),
+            variable_id,
+            shift_value,
+            query_end,
+        )
+        candidate = _preferred_range_candidate(
+            candidates, shift_value
+        )
+        if candidate is not None:
+            name, entry = candidate
+            entry_start, entry_end = _entry_range(entry)
+            exact_range = (entry_start, entry_end) == (
+                shift_value,
+                query_end,
+            )
+            full_mask = mask_value == (1 << width) - 1
+            if param_value is not None:
+                if (
+                    exact_range
+                    and full_mask
+                    and entry.get("param_function")
+                    and not entry.get("replaced_by")
+                ):
+                    param_function = str(entry["param_function"])
+                    if param_function in {
+                        "signed_tile_offset",
+                        "unsigned_tile_offset",
+                    }:
+                        x, y = _parse_packed_tile_offset(
+                            param_value,
+                            signed=param_function == "signed_tile_offset",
+                        )
+                        return f"{name}({x}, {y})"
+                    decoded = _decode_action2_parameter(
+                        param_function, param_value
+                    )
+                    if decoded is not None:
+                        return f"{name}({', '.join(decoded)})"
+            elif not entry.get("param_function") and not entry.get(
+                "replaced_by"
+            ):
+                if exact_range and full_mask:
+                    return name
+                if not entry.get("value_function"):
+                    relative_start = shift_value - entry_start
+                    extracted = (
+                        f"getbits({name}, {relative_start}, {width})"
+                    )
+                    if mask_value != (1 << width) - 1:
+                        extracted = f"({extracted} & 0x{mask_value:X})"
+                    return extracted
+
+    end_for_comment = (
+        shift_value + mask_value.bit_length()
+        if mask_valid and shift_value >= 0
+        else shift_value + 1
+    )
+    comment = _variable_basis_comment(
+        feature,
+        variable_id,
+        shift_value,
+        max(end_for_comment, shift_value + 1),
+    )
+    return _raw_var_expression(
+        variable,
+        shift_text,
+        mask_text,
+        param_text,
+        bool(shift_match or mask_match or param_text is not None),
+        comment,
+    )
 
 
 def _format_var_expression(match: re.Match[str], feature: str = "") -> str:
@@ -1873,6 +2282,7 @@ def _format_switch_expression(
             modern_expression,
             expression,
         )
+    expression = _format_va2_variable_names(expression, feature)
     expression = _format_pseudo_operator(expression)
     var_placeholders: dict[str, str] = {}
 
@@ -3128,6 +3538,46 @@ def _action3_target(
     return f"// TODO: Unsupported Action3 target {ast.unparse(value)}"
 
 
+def _generate_industry_tile_action3(
+    node: Node,
+    args: dict[str, object],
+    nodes_by_name: dict[str, Node],
+    switches_by_ref_id: dict[int, list[str]],
+) -> str:
+    ids = args.get("ids", [])
+    if not isinstance(ids, (list, tuple)) or not ids:
+        return "/// TODO: Industry tile Action3 has no decodable IDs"
+
+    default_node = next(
+        (keyword.value for keyword in node.call.keywords if keyword.arg == "default"),
+        None,
+    )
+    target = (
+        _action3_target(default_node, nodes_by_name, switches_by_ref_id)
+        if default_node is not None
+        else "// TODO: Industry tile Action3 has no default target"
+    )
+    lines = []
+    for tile_id in ids:
+        if not isinstance(tile_id, int) or isinstance(tile_id, bool):
+            lines.append(f"// TODO: Cannot decode industry tile ID {tile_id!r}")
+            continue
+        lines.extend(
+            [
+                f"item(FEAT_INDUSTRYTILES, industry_tile_{tile_id}, {tile_id}) {{",
+                "    graphics {",
+            ]
+        )
+        if args.get("maps") not in ({}, None):
+            lines.append("        // TODO: Industry tile Action3 maps are unsupported")
+        if target.startswith("// TODO:"):
+            lines.append(f"        {target}")
+        else:
+            lines.append(f"        default: {target}")
+        lines.extend(["    }", "}"])
+    return _mark_generator_comments("\n".join(lines))
+
+
 def _industry_action3_dispatcher(
     action3: Node,
     nodes_by_name: dict[str, Node],
@@ -3193,12 +3643,21 @@ def generate_industry_action3(node: Node, all_nodes: list[Node]) -> str:
         (keyword.value for keyword in node.call.keywords if keyword.arg == "feature"),
         None,
     )
-    if feature_node is None or _feature(
-        get_arguments(node).get("feature", "UNKNOWN")
-    ) != "FEAT_INDUSTRIES":
+    if feature_node is None:
         return generate_stub(node)
 
     args = get_arguments(node)
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    if feature == "FEAT_INDUSTRYTILES":
+        return _generate_industry_tile_action3(
+            node,
+            args,
+            nodes_by_name,
+            switches_by_ref_id,
+        )
+    if feature != "FEAT_INDUSTRIES":
+        return generate_stub(node)
+
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
         return "/// TODO: Industry Action3 has no decodable IDs"

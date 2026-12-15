@@ -4,6 +4,9 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from grf2nml.generator import (
+    ACTION2_VARIABLE_TABLES,
+    INDUSTRY_VARIABLE_ALIASES,
+    VA2_VARIABLE_TABLES,
     _format_switch_expression,
     generate_define,
     generate_industry_production_callback,
@@ -698,6 +701,27 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertNotIn("CB(", output)
         self.assertNotIn("TODO: Action3", output)
 
+    def test_maps_industry_tile_action3_default_graphics(self) -> None:
+        switch = make_node(
+            "ref_255_8 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[175], "
+            "maps={}, default=ref_255_8)",
+            2,
+        )
+
+        output = generate_node(action3, [switch, action3])
+
+        self.assertIn(
+            "item(FEAT_INDUSTRYTILES, industry_tile_175, 175) {",
+            output,
+        )
+        self.assertIn("default: ref_255_8;", output)
+        self.assertNotIn("TODO", output)
+
     def test_maps_switch_expression_register_division_and_loads(self) -> None:
         source = (
             "Switch(feature=INDUSTRY, ref_id=16, related_scope=False, "
@@ -779,6 +803,205 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             self.assertIn(modern_name, output)
             self.assertNotIn("var(0x", output)
 
+    def test_maps_va2_variables_using_exact_bitfields(self) -> None:
+        examples = (
+            ("var(0x10)", "FEAT_INDUSTRYTILES", "extra_callback_info1"),
+            (
+                "var(0x10, and=0xFF)",
+                "FEAT_INDUSTRYTILES",
+                "getbits(extra_callback_info1, 0, 8)",
+            ),
+            (
+                "var(0x10, shift=8, and=0xFF)",
+                "FEAT_INDUSTRYTILES",
+                "getbits(extra_callback_info1, 8, 8)",
+            ),
+            (
+                "var(0x0C, and=0xFF)",
+                "FEAT_INDUSTRYTILES",
+                "getbits(current_callback, 0, 8)",
+            ),
+            (
+                "var(0x10, and=0xF)",
+                "FEAT_INDUSTRYTILES",
+                "getbits(extra_callback_info1, 0, 4)",
+            ),
+            (
+                "var(0x5F, shift=8, and=0xFF)",
+                "FEAT_TRAINS",
+                "getbits(random_bits, 0, 8)",
+            ),
+            (
+                "var(0x40, shift=24, and=0xF)",
+                "FEAT_STATIONS",
+                "getbits(tile_type, 0, 4)",
+            ),
+            (
+                "var(0x45, shift=24, and=0xFF)",
+                "FEAT_INDUSTRIES",
+                "var[0x45, 24, 0xFF] /* based on VA2 variable founder_colour1 */",
+            ),
+            (
+                "var(0x10, and=0xA)",
+                "FEAT_INDUSTRYTILES",
+                "(getbits(extra_callback_info1, 0, 4) & 0xA)",
+            ),
+            (
+                "var(0x9C, shift=0, and=0x1)",
+                "FEAT_INDUSTRIES",
+                "var[0x9C, 0, 0x1] /* based on VA2 variable transported_last_month_pct_1; NML variable transported_last_month_pct */",
+            ),
+        )
+
+        for expression, feature, expected in examples:
+            with self.subTest(expression=expression):
+                formatted, todo = _format_switch_expression(
+                    expression, feature
+                )
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
+
+    def test_rewrites_bare_va2_variables_and_preserves_surrounding_operations(self) -> None:
+        examples = (
+            (
+                "extra_callback_info1_byte",
+                "FEAT_INDUSTRYTILES",
+                "getbits(extra_callback_info1, 0, 8)",
+            ),
+            (
+                "extra_callback_info1_byte_2",
+                "FEAT_INDUSTRYTILES",
+                "getbits(extra_callback_info1, 8, 8)",
+            ),
+            (
+                "extra_callback_info1_byte & 0xF",
+                "FEAT_INDUSTRYTILES",
+                "getbits(extra_callback_info1, 0, 8) & 0xF",
+            ),
+            (
+                '"extra_callback_info1_byte"',
+                "FEAT_INDUSTRYTILES",
+                '"extra_callback_info1_byte"',
+            ),
+        )
+
+        for expression, feature, expected in examples:
+            with self.subTest(expression=expression):
+                formatted, todo = _format_switch_expression(expression, feature)
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
+
+    def test_generates_nml_for_bare_va2_variable_names(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY_TILE, ref_id=5, related_scope=False, "
+            "code='extra_callback_info1_byte & 0xF', ranges={}, default=Ref(1))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "getbits(extra_callback_info1, 0, 8) & 0xF",
+            output,
+        )
+        self.assertNotIn("extra_callback_info1_byte", output)
+
+    def test_va2_scalar_variables_map_through_action2_ranges(self) -> None:
+        for feature, variables in VA2_VARIABLE_TABLES.items():
+            for name, entry in variables.items():
+                with self.subTest(feature=feature, name=name):
+                    if entry.get("param_function"):
+                        continue
+
+                    formatted, todo = _format_switch_expression(
+                        name, feature
+                    )
+
+                    self.assertIsNone(todo)
+                    if feature == "FEAT_INDUSTRIES" and name in INDUSTRY_VARIABLE_ALIASES:
+                        self.assertEqual(formatted, INDUSTRY_VARIABLE_ALIASES[name])
+                        continue
+
+                    source_start = int(entry["start"])
+                    source_end = source_start + int(entry["size"])
+                    source_transform = (
+                        entry.get("value_function"),
+                        entry.get("value_function_args"),
+                        entry.get("param_function"),
+                        entry.get("param_function_args"),
+                    )
+                    candidates = []
+                    for target_name, target in ACTION2_VARIABLE_TABLES.get(
+                        feature, {}
+                    ).items():
+                        if target.get("var") != entry.get("var"):
+                            continue
+                        target_start = int(target.get("start", 0))
+                        target_end = target_start + int(target.get("size", 32))
+                        if not (
+                            target_start <= source_start
+                            and source_end <= target_end
+                        ):
+                            continue
+                        if target.get("param_function") or target.get("replaced_by"):
+                            continue
+                        target_transform = (
+                            target.get("value_function"),
+                            target.get("value_function_args"),
+                            target.get("param_function"),
+                            target.get("param_function_args"),
+                        )
+                        exact = (target_start, target_end) == (
+                            source_start,
+                            source_end,
+                        )
+                        if exact and target_transform == source_transform:
+                            candidates.append((target_name, target, target_start, target_end))
+                        elif source_transform == (None, None, None, None) and target_transform == (
+                            None,
+                            None,
+                            None,
+                            None,
+                        ):
+                            candidates.append((target_name, target, target_start, target_end))
+
+                    if not candidates:
+                        self.assertTrue(
+                            formatted.startswith("var["),
+                            f"{name} has no safe Action2 equivalent: {formatted!r}",
+                        )
+                        self.assertIn(f"based on VA2 variable {name}", formatted)
+                        continue
+
+                    target_name, _, target_start, target_end = min(
+                        candidates,
+                        key=lambda candidate: (
+                            candidate[3] - candidate[2],
+                            candidate[2] != source_start,
+                            candidate[0],
+                        ),
+                    )
+                    expected = (
+                        target_name
+                        if (target_start, target_end) == (source_start, source_end)
+                        else (
+                            f"getbits({target_name}, "
+                            f"{source_start - target_start}, "
+                            f"{source_end - source_start})"
+                        )
+                    )
+                    self.assertEqual(formatted, expected)
+
+    def test_normalizes_va2_feature_names_before_variable_mapping(self) -> None:
+        node = make_node(
+            "Switch(feature=TRAIN, ref_id=4, related_scope=False, "
+            "code='var(0x5F, shift=8, and=0xFF)', ranges={}, default=Ref(1))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("switch(FEAT_TRAINS,", output)
+        self.assertIn("random_bits", output)
+
     def test_decodes_action2_variable_parameters(self) -> None:
         examples = (
             (
@@ -844,12 +1067,72 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             (
                 "var(0x64, param=(1))",
                 "FEAT_HOUSES",
-                "var[0x64, 0, 0xFFFFFFFF, 1]",
+                "cargo_accepted_nearby_ever(CARGO_0x01)",
             ),
             (
                 "var(0x67, param=(1), shift=16, and=0xFF)",
                 "FEAT_INDUSTRIES",
-                "var[0x67, 16, 0xFF, 1]",
+                "var[0x67, 16, 0xFF, 1] /* based on NML variable industry_count */",
+            ),
+        )
+
+        for expression, feature, expected in examples:
+            with self.subTest(expression=expression, feature=feature):
+                formatted, todo = _format_switch_expression(expression, feature)
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
+
+    def test_action2_parameter_function_categories(self) -> None:
+        examples = (
+            (
+                "nearby_tile_animation_frame(240)",
+                "FEAT_INDUSTRYTILES",
+                "nearby_tile_animation_frame(0, -1)",
+            ),
+            (
+                "nearby_tile_animation_frame(240)",
+                "FEAT_INDUSTRIES",
+                "nearby_tile_animation_frame(0, 15)",
+            ),
+            (
+                "other_veh_x_offset(0xF0)",
+                "FEAT_TRAINS",
+                "other_veh_x_offset(-16)",
+            ),
+            (
+                "nearest_house_matching_criterion(0x81)",
+                "FEAT_HOUSES",
+                "nearest_house_matching_criterion(1, SEARCH_HOUSE_BY_GRFID)",
+            ),
+            (
+                "platform_count(0x40)",
+                "FEAT_STATIONS",
+                "platform_count(PLATFORM_SAME_STATION)",
+            ),
+            (
+                "tile_is_railtype(0x4C524C45)",
+                "FEAT_TRAINS",
+                "tile_is_railtype(ELRL)",
+            ),
+            (
+                "has_badge(0x4C42414C)",
+                "FEAT_INDUSTRYTILES",
+                "has_badge(LABL)",
+            ),
+            (
+                "production_rate(1)",
+                "FEAT_INDUSTRIES",
+                "production_rate(CARGO_0x01)",
+            ),
+            (
+                "cargo_accepted_nearby_ever(1)",
+                "FEAT_HOUSES",
+                "cargo_accepted_nearby_ever(CARGO_0x01)",
+            ),
+            (
+                "industry_layout_count(1, 2)",
+                "FEAT_INDUSTRIES",
+                "industry_layout_count(1, 2)",
             ),
         )
 
