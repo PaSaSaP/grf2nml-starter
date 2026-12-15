@@ -677,6 +677,12 @@ def _integer_expression(node: ast.AST) -> int | None:
     return None
 
 
+def _signed_byte(value: int) -> int:
+    if 0x80 <= value <= 0xFF:
+        return value - 0x100
+    return value
+
+
 def _format_bitmask(
     value: object,
     named_flags: tuple[tuple[int, str], ...] = (),
@@ -828,6 +834,8 @@ def _parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | No
     yofs = keyword_values.get("yofs")
     if not isinstance(xofs, int) or not isinstance(yofs, int):
         return None
+    xofs = _signed_byte(xofs)
+    yofs = _signed_byte(yofs)
     if kind == "OldTile":
         tile_id = keyword_values.get("id")
         if not isinstance(tile_id, int):
@@ -1868,7 +1876,12 @@ def _format_va2_variable_names(expression: str, feature: str) -> str:
     return expression
 
 
-def _format_var_inner(arguments: str, feature: str = "") -> str:
+def _format_var_inner(
+    arguments: str,
+    feature: str = "",
+    switch_ranges: list[tuple[int, int]] | None = None,
+    default_range_exists: bool = False,
+) -> str:
     first, *rest = [part.strip() for part in arguments.split(",", 1)]
     variable = first.strip()
     options = rest[0] if rest else ""
@@ -1974,6 +1987,47 @@ def _format_var_inner(arguments: str, feature: str = "") -> str:
     if mask_valid and shift_value >= 0:
         width = mask_value.bit_length()
         query_end = shift_value + width
+        if (
+            switch_ranges
+            and default_range_exists
+            and mask_value == (1 << width) - 1
+            and all(0 <= low <= high for low, high in switch_ranges)
+        ):
+            narrow_candidates = [
+                (name, entry)
+                for name, entry in ACTION2_VARIABLE_TABLES.get(
+                    feature, {}
+                ).items()
+                if entry.get("var") == variable_id
+                and entry.get("start", 0) == shift_value
+                and shift_value < query_end
+                and _entry_range(entry)[1] <= query_end
+                and int(entry.get("size", 32)) < width
+                and not entry.get("param_function")
+                and not entry.get("replaced_by")
+                and not entry.get("value_function")
+            ]
+            valid_candidates = [
+                candidate
+                for candidate in narrow_candidates
+                if all(
+                    high < (1 << int(candidate[1].get("size", 32)))
+                    for _, high in switch_ranges
+                )
+            ]
+            if valid_candidates:
+                smallest_size = min(
+                    int(entry.get("size", 32))
+                    for _, entry in valid_candidates
+                )
+                smallest_candidates = [
+                    candidate
+                    for candidate in valid_candidates
+                    if int(candidate[1].get("size", 32)) == smallest_size
+                ]
+                smallest_candidates.sort(key=lambda candidate: candidate[0])
+                return smallest_candidates[0][0]
+
         candidates = _range_candidates(
             ACTION2_VARIABLE_TABLES.get(feature, {}),
             variable_id,
@@ -2258,7 +2312,10 @@ def _split_switch_statements(code: str) -> list[str]:
 
 
 def _format_switch_expression(
-    code: object, feature: str = ""
+    code: object,
+    feature: str = "",
+    switch_ranges: list[tuple[int, int]] | None = None,
+    default_range_exists: bool = False,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
@@ -2267,7 +2324,12 @@ def _format_switch_expression(
     statements = _split_switch_statements(expression)
     if len(statements) > 1:
         formatted_statements = [
-            _format_switch_expression(statement, feature)[0]
+            _format_switch_expression(
+                statement,
+                feature,
+                switch_ranges,
+                default_range_exists,
+            )[0]
             for statement in statements
         ]
         return f"[{', '.join(formatted_statements)}]", None
@@ -2313,7 +2375,12 @@ def _format_switch_expression(
             end += 1
         inner = expression[open_index + 1:end - 1]
         placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
-        var_placeholders[placeholder] = _format_var_inner(inner, feature)
+        var_placeholders[placeholder] = _format_var_inner(
+            inner,
+            feature,
+            switch_ranges,
+            default_range_exists,
+        )
         var_parts.append(placeholder)
         cursor = end
     expression = "".join(var_parts)
@@ -2429,6 +2496,18 @@ def _switch_range_key(value: ast.AST) -> str:
         end = _switch_range_key(value.elts[1])
         return f"{start} .. {end}"
     return ast.unparse(value)
+
+
+def _switch_range_bounds(value: ast.AST) -> tuple[int, int] | None:
+    integer = _ast_integer(value)
+    if integer is not None:
+        return integer, integer
+    if isinstance(value, ast.Tuple) and len(value.elts) == 2:
+        start = _ast_integer(value.elts[0])
+        end = _ast_integer(value.elts[1])
+        if start is not None and end is not None:
+            return start, end
+    return None
 
 
 def _range_key_contains(key_node: ast.AST, result: int) -> bool:
@@ -2581,6 +2660,25 @@ def generate_switch(node: Node) -> str:
     default_node = args_node.get("default")
     optimized_range_entries = None
     optimized_default = None
+    switch_ranges = None
+    if (
+        isinstance(code, str)
+        and re.fullmatch(r"\s*var\s*\(.*\)\s*", code, re.DOTALL)
+        and default_node is not None
+        and isinstance(ranges_node, ast.Dict)
+        and ranges_node.keys
+    ):
+        parsed_ranges = [
+            _switch_range_bounds(key_node)
+            for key_node in ranges_node.keys
+            if key_node is not None
+        ]
+        if len(parsed_ranges) == len(ranges_node.keys) and all(
+            bounds is not None for bounds in parsed_ranges
+        ):
+            switch_ranges = [
+                bounds for bounds in parsed_ranges if bounds is not None
+            ]
 
     ast_range_entries = []
     if isinstance(ranges_node, ast.Dict):
@@ -2608,7 +2706,12 @@ def generate_switch(node: Node) -> str:
             for key, target in range_entries
         ]
     else:
-        expression, expression_todo = _format_switch_expression(code, feature)
+        expression, expression_todo = _format_switch_expression(
+            code,
+            feature,
+            switch_ranges,
+            default_node is not None,
+        )
 
     lines = [
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
@@ -3231,6 +3334,17 @@ def _render_layout_part(
                 f"(line {layout.line})"
             )
             return None
+        if source_name == "offset":
+            signed_values = []
+            for index, (value_node, value) in enumerate(
+                zip(values_node.elts, values)
+            ):
+                if index < 2:
+                    integer = _integer_expression(value_node)
+                    if integer is not None:
+                        value = str(_signed_byte(integer))
+                signed_values.append(value)
+            values = signed_values
         lines.extend(
             f"        {target_name}: {value};"
             for target_name, value in zip(target_names, values)

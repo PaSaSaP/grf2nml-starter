@@ -66,14 +66,14 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                 "no_transparent=False)}, buildings=["
                 "{'sprite': SpriteRef(id=6, pal=0, is_global=False, "
                 "use_recolour=False, always_transparent=False, "
-                "no_transparent=True), 'offset': (241, 0, 0), "
+                "no_transparent=True), 'offset': (241, 0, 241), "
                 "'extent': (32, 16, 1)}, "
                 "{'sprite': SpriteRef(id=0, pal=0, is_global=False, "
                 "use_recolour=False, always_transparent=False, "
-                "no_transparent=True), 'pixel_offset': (0, 0)}, "
+                "no_transparent=True), 'pixel_offset': (241, 254)}, "
                 "{'sprite': SpriteRef(id=3, pal=0, is_global=False, "
                 "use_recolour=True, always_transparent=False, "
-                "no_transparent=False), 'offset': (254, 0, 0), "
+                "no_transparent=False), 'offset': (254, 0, 241), "
                 "'extent': (6, 16, 20)}])",
             ]
         )
@@ -107,9 +107,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                     "    }",
                     "    building {",
                     "        sprite: industry_tile_0_sprites(6);",
-                    "        xoffset: 241;",
+                    "        xoffset: -15;",
                     "        yoffset: 0;",
-                    "        zoffset: 0;",
+                    "        zoffset: 241;",
                     "        xextent: 32;",
                     "        yextent: 16;",
                     "        zextent: 1;",
@@ -117,15 +117,15 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                     "    }",
                     "    childsprite {",
                     "        sprite: industry_tile_0_sprites(0);",
-                    "        xoffset: 0;",
-                    "        yoffset: 0;",
+                    "        xoffset: 241;",
+                    "        yoffset: 254;",
                     "        always_draw: 1;",
                     "    }",
                     "    building {",
                     "        sprite: industry_tile_0_sprites(3);",
-                    "        xoffset: 254;",
+                    "        xoffset: -2;",
                     "        yoffset: 0;",
-                    "        zoffset: 0;",
+                    "        zoffset: 241;",
                     "        xextent: 6;",
                     "        yextent: 16;",
                     "        zextent: 20;",
@@ -498,16 +498,18 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     def test_maps_industry_layouts(self) -> None:
         node = make_define(
             "Define(feature=INDUSTRY, id=29, props={'layouts': "
-            "[[IndustryLayout.OldTile(xofs=0, yofs=1, id=24), "
+            "[[IndustryLayout.OldTile(xofs=241, yofs=254, id=24), "
             "IndustryLayout.NewTile(xofs=0, yofs=0, id=175), "
-            "IndustryLayout.NewTile(xofs=1, yofs=0, id=175)]]})"
+            "IndustryLayout.NewTile(xofs=1, yofs=0, id=175), "
+            "IndustryLayout.Clear(xofs=127, yofs=128)]]})"
         )
 
         output = generate_define(node)
 
         self.assertIn("tilelayout industry_layout_29_0 {", output)
-        self.assertIn("0, 1: 24;", output)
+        self.assertIn("-15, -2: 24;", output)
         self.assertIn("0, 0: industry_tile_175;", output)
+        self.assertIn("127, -128: clear;", output)
         self.assertIn("layouts: [industry_layout_29_0];", output)
 
     def test_maps_zero_industry_production_callback(self) -> None:
@@ -802,6 +804,100 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
             self.assertIn(modern_name, output)
             self.assertNotIn("var(0x", output)
+
+    def test_selects_narrow_named_variable_when_switch_ranges_fit(self) -> None:
+        examples = (
+            ("{1: CB(1)}", "build_type"),
+            ("{3: CB(1)}", "build_type"),
+            ("{(0, 3): CB(1)}", "build_type"),
+        )
+        for ranges, expected in examples:
+            with self.subTest(ranges=ranges):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=15, "
+                    "related_scope=False, "
+                    "code='var(0xb3, shift=0, and=0xff)', "
+                    f"ranges={ranges}, default=CB(0))"
+                )
+
+                output = generate_switch(node)
+
+                self.assertIn(f", {expected}) {{", output)
+                self.assertNotIn("var[0xB3", output)
+
+    def test_maps_industry_build_type_switch_from_action2_byte_var(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=15, related_scope=False, "
+            "code='var(0xb3, shift=0, and=0xff)', "
+            "ranges={1: ref_14_2}, default=ref_15_1)"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, switch_feat_industries_1, build_type) {",
+            output,
+        )
+        self.assertIn("1: ref_14_2;", output)
+        self.assertIn("ref_15_1;", output)
+
+    def test_keeps_raw_variable_when_switch_range_exceeds_named_width(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=15, related_scope=False, "
+            "code='var(0xb3, shift=0, and=0xff)', "
+            "ranges={4: CB(1)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("var[0xB3, 0, 0xFF]", output)
+        self.assertIn("based on VA2 variable build_type", output)
+
+    def test_does_not_use_switch_ranges_for_transformed_variable_expressions(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=15, related_scope=False, "
+            "code='var(0xb3, shift=0, and=0xff) + 1', "
+            "ranges={1: CB(1)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("var[0xB3, 0, 0xFF]", output)
+        self.assertNotIn(", build_type)", output)
+
+    def test_narrow_named_variables_respect_switch_domain(self) -> None:
+        checked = set()
+        for feature, variables in ACTION2_VARIABLE_TABLES.items():
+            for entry in variables.values():
+                size = int(entry.get("size", 32))
+                start = int(entry.get("start", 0))
+                key = (feature, entry.get("var"), start, size)
+                if (
+                    size >= 8
+                    or key in checked
+                    or entry.get("param_function")
+                    or entry.get("replaced_by")
+                    or entry.get("value_function")
+                ):
+                    continue
+                checked.add(key)
+                maximum = (1 << size) - 1
+                node = make_node(
+                    f"Switch(feature={feature}, ref_id=1, "
+                    "related_scope=False, "
+                    f"code='var(0x{int(entry['var']):X}, "
+                    f"shift={start}, and=0xff)', "
+                    f"ranges={{{maximum}: CB(1)}}, default=CB(0))"
+                )
+
+                output = generate_switch(node)
+
+                self.assertNotIn(
+                    f"var[0x{int(entry['var']):X}",
+                    output,
+                    f"{feature} var 0x{int(entry['var']):X} "
+                    f"shift {start} ({size} bits)",
+                )
 
     def test_maps_va2_variables_using_exact_bitfields(self) -> None:
         examples = (
