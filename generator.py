@@ -2208,14 +2208,24 @@ def _persistent_storage_read(
     shift: int,
     mask: int,
 ) -> str | None:
-    if not 0 <= register <= 0xFF or not 0 <= shift <= 31:
+    return _register_storage_read("LOAD_PERM", register, shift, mask, 0xFF)
+
+
+def _register_storage_read(
+    loader: str,
+    register: int,
+    shift: int,
+    mask: int,
+    max_register: int,
+) -> str | None:
+    if not 0 <= register <= max_register or not 0 <= shift <= 31:
         return None
     if not 0 <= mask <= 0xFFFFFFFF:
         return None
     if mask == 0:
         return "0"
 
-    load = f"LOAD_PERM(0x{register:X})"
+    load = f"{loader}(0x{register:X})"
     if shift == 0 and mask == 0xFFFFFFFF:
         return load
 
@@ -2225,6 +2235,24 @@ def _persistent_storage_read(
     if extracted_mask != (1 << bit_count) - 1:
         return f"({extracted} & 0x{mask:X})"
     return extracted
+
+
+def _grf_parameter_read(
+    parameter: int,
+    shift: int,
+    mask: int,
+) -> str | None:
+    if not 0 <= parameter <= 0xFF or not 0 <= shift <= 31:
+        return None
+    if not 0 <= mask <= 0xFFFFFFFF:
+        return None
+    if mask == 0:
+        return "0"
+
+    value = f"param[{parameter}]"
+    if shift == 0 and mask == 0xFFFFFFFF:
+        return value
+    return f"(({value} >> {shift}) & 0x{mask:X})"
 
 
 def _va2_variable_expression(name: str, feature: str) -> str:
@@ -2416,14 +2444,14 @@ def _format_var_inner(
         if param_match
         else None
     )
-    persistent_storage_error = None
+    storage_error = None
     if variable_id == 0x7C:
         if not allow_persistent_storage:
-            persistent_storage_error = (
+            storage_error = (
                 "Persistent Storage access may use a GRFID from TEMP[0x100]"
             )
         elif param_value is None:
-            persistent_storage_error = (
+            storage_error = (
                 "Persistent Storage access requires a constant register number"
             )
         else:
@@ -2434,8 +2462,44 @@ def _format_var_inner(
             )
             if persistent_storage_read is not None:
                 return persistent_storage_read
-            persistent_storage_error = (
+            storage_error = (
                 "Persistent Storage access requires register 0..255, "
+                "shift 0..31, and a 32-bit mask"
+            )
+    elif variable_id == 0x7D:
+        if param_value is None:
+            storage_error = (
+                "Temporary Storage access requires a constant register number"
+            )
+        else:
+            temporary_storage_read = _register_storage_read(
+                "LOAD_TEMP",
+                param_value,
+                shift_value,
+                mask_value if mask_value is not None else -1,
+                0x7F,
+            )
+            if temporary_storage_read is not None:
+                return temporary_storage_read
+            storage_error = (
+                "Temporary Storage access requires register 0..127, "
+                "shift 0..31, and a 32-bit mask"
+            )
+    elif variable_id == 0x7F:
+        if param_value is None:
+            storage_error = (
+                "GRF parameter access requires a constant parameter number"
+            )
+        else:
+            parameter_read = _grf_parameter_read(
+                param_value,
+                shift_value,
+                mask_value if mask_value is not None else -1,
+            )
+            if parameter_read is not None:
+                return parameter_read
+            storage_error = (
+                "GRF parameter access requires parameter 0..255, "
                 "shift 0..31, and a 32-bit mask"
             )
 
@@ -2582,8 +2646,8 @@ def _format_var_inner(
         shift_value,
         max(end_for_comment, shift_value + 1),
     )
-    if persistent_storage_error:
-        comment = f" /* TODO: {persistent_storage_error} */" + comment
+    if storage_error:
+        comment = f" /* TODO: {storage_error} */" + comment
     return _raw_var_expression(
         variable,
         shift_text,
@@ -2633,6 +2697,254 @@ def _split_expression_arguments(text: str) -> list[str]:
             start = index + 1
     arguments.append(text[start:].strip())
     return arguments
+
+
+def _matching_delimiter(text: str, open_index: int) -> int | None:
+    opening = text[open_index]
+    closing = {"(": ")", "[": "]"}.get(opening)
+    if closing is None:
+        return None
+
+    depth = 1
+    quote = None
+    escaped = False
+    for index in range(open_index + 1, len(text)):
+        character = text[index]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == quote:
+                quote = None
+            continue
+        if character in {"'", '"'}:
+            quote = character
+        elif character == opening:
+            depth += 1
+        elif character == closing:
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _split_top_level_operator(
+    expression: str,
+    operator: str,
+) -> list[str] | None:
+    parts = []
+    start = 0
+    depth = 0
+    quote = None
+    escaped = False
+    for index, character in enumerate(expression):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == quote:
+                quote = None
+            continue
+        if character in {"'", '"'}:
+            quote = character
+        elif character in "([":
+            depth += 1
+        elif character in ")]":
+            depth -= 1
+        elif depth == 0 and expression.startswith(operator, index):
+            if operator in {"+", "*"} and index == start:
+                continue
+            if operator == "+" and expression[index - 1:index] in {
+                "=", "!", "<", ">"
+            }:
+                continue
+            if operator == "+" and expression[index + 1:index + 2] == "=":
+                continue
+            if operator == "*" and expression[index + 1:index + 2] == "*":
+                continue
+            parts.append(expression[start:index].strip())
+            start = index + len(operator)
+    if not parts:
+        return None
+    parts.append(expression[start:].strip())
+    return parts
+
+
+def _literal_integer(expression: str) -> int | None:
+    return _parse_integer_literal(expression.strip())
+
+
+def _known_expression_bitmask(expression: str) -> int | None:
+    expression = expression.strip()
+    while (
+        expression.startswith("(")
+        and _matching_delimiter(expression, 0) == len(expression) - 1
+    ):
+        expression = expression[1:-1].strip()
+
+    literal = _literal_integer(expression)
+    if literal is not None:
+        return literal & 0xFFFFFFFF if literal >= 0 else None
+
+    and_parts = _split_top_level_operator(expression, "&")
+    if and_parts is not None and len(and_parts) == 2:
+        for possible_mask in (and_parts[1], and_parts[0]):
+            mask = _literal_integer(possible_mask)
+            if mask is not None and 0 <= mask <= 0xFFFFFFFF:
+                return mask
+        return None
+
+    shift_parts = _split_top_level_operator(expression, "<<")
+    if shift_parts is not None and len(shift_parts) == 2:
+        shift = _literal_integer(shift_parts[1])
+        value_mask = _known_expression_bitmask(shift_parts[0])
+        if shift is not None and 0 <= shift < 32 and value_mask is not None:
+            return (value_mask << shift) & 0xFFFFFFFF
+
+    if expression.startswith("getbits("):
+        open_index = expression.find("(")
+        if _matching_delimiter(expression, open_index) == len(expression) - 1:
+            arguments = _split_expression_arguments(expression[open_index + 1:-1])
+            if len(arguments) == 3:
+                first = _literal_integer(arguments[1])
+                amount = _literal_integer(arguments[2])
+                if (
+                    first is not None
+                    and amount is not None
+                    and 0 <= first < 32
+                    and 0 <= amount <= 32 - first
+                ):
+                    return (1 << amount) - 1
+    return None
+
+
+def _simplify_nml_expression(expression: str) -> str:
+    expression = expression.strip()
+    if not expression:
+        return expression
+
+    if (
+        expression.startswith("(")
+        and _matching_delimiter(expression, 0) == len(expression) - 1
+    ):
+        return f"({_simplify_nml_expression(expression[1:-1])})"
+
+    rebuilt = []
+    index = 0
+    while index < len(expression):
+        character = expression[index]
+        if character in {"'", '"'}:
+            quote = character
+            end = index + 1
+            escaped = False
+            while end < len(expression):
+                current = expression[end]
+                end += 1
+                if escaped:
+                    escaped = False
+                elif current == "\\":
+                    escaped = True
+                elif current == quote:
+                    break
+            rebuilt.append(expression[index:end])
+            index = end
+            continue
+        if character not in "([":
+            rebuilt.append(character)
+            index += 1
+            continue
+
+        close_index = _matching_delimiter(expression, index)
+        if close_index is None:
+            rebuilt.append(expression[index:])
+            break
+        inner = expression[index + 1:close_index]
+        if character == "(":
+            name_start = index
+            while name_start > 0 and (
+                expression[name_start - 1].isalnum()
+                or expression[name_start - 1] == "_"
+            ):
+                name_start -= 1
+            function_name = expression[name_start:index]
+            if function_name:
+                arguments = [
+                    _simplify_nml_expression(argument)
+                    for argument in _split_expression_arguments(inner)
+                ]
+                if (
+                    function_name == "getbits"
+                    and len(arguments) == 3
+                    and _literal_integer(arguments[1]) == 0
+                    and _literal_integer(arguments[2]) == 32
+                ):
+                    value = arguments[0]
+                    is_atomic = bool(
+                        re.fullmatch(
+                            r"(?:[A-Za-z_][A-Za-z0-9_]*|0[xX][0-9A-Fa-f]+|[0-9]+)",
+                            value,
+                        )
+                    )
+                    if not is_atomic and "(" in value:
+                        call_open = value.find("(")
+                        is_atomic = (
+                            call_open > 0
+                            and _matching_delimiter(value, call_open)
+                            == len(value) - 1
+                        )
+                    for _ in function_name:
+                        if rebuilt:
+                            rebuilt.pop()
+                    rebuilt.append(
+                        value if is_atomic else f"({value})"
+                    )
+                else:
+                    rebuilt.append(f"({', '.join(arguments)})")
+                index = close_index + 1
+                continue
+        rebuilt.append(
+            character
+            + _simplify_nml_expression(inner)
+            + expression[close_index]
+        )
+        index = close_index + 1
+
+    simplified = "".join(rebuilt).strip()
+    plus_parts = _split_top_level_operator(simplified, "+")
+    if plus_parts is not None:
+        simplified_parts = [
+            _simplify_nml_expression(part) for part in plus_parts
+        ]
+        masks = [
+            _known_expression_bitmask(part) for part in simplified_parts
+        ]
+        if all(mask is not None for mask in masks):
+            occupied = 0
+            disjoint = True
+            for mask in masks:
+                if occupied & mask:
+                    disjoint = False
+                    break
+                occupied |= mask
+            if disjoint:
+                return " | ".join(simplified_parts)
+        return " + ".join(simplified_parts)
+
+    multiplication_parts = _split_top_level_operator(simplified, "*")
+    if multiplication_parts is not None and len(multiplication_parts) == 2:
+        left, right = multiplication_parts
+        left_value = _literal_integer(left)
+        right_value = _literal_integer(right)
+        factor = right_value if left_value is None else left_value
+        operand = left if left_value is None else right
+        if factor is not None and factor > 1 and factor & (factor - 1) == 0:
+            shift = factor.bit_length() - 1
+            if shift < 32:
+                return f"({operand} << {shift})"
+        return f"{left} * {right}"
+    return simplified
 
 
 def _format_pseudo_operator(expression: str) -> str:
@@ -2925,7 +3237,7 @@ def _format_switch_expression(
         variable_id = (
             _parse_integer_literal(arguments[0]) if arguments else None
         )
-        if len(arguments) == 4 and variable_id == 0x7C:
+        if len(arguments) == 4 and variable_id in {0x7C, 0x7D, 0x7F}:
             var_arguments = (
                 f"{arguments[0]}, shift={arguments[1]}, "
                 f"and={arguments[2]}, param=({arguments[3]})"
@@ -2936,6 +3248,7 @@ def _format_switch_expression(
                 feature,
                 switch_ranges,
                 default_range_exists,
+                allow_persistent_storage,
             )
             subscript_parts.append(placeholder)
         else:
@@ -2988,6 +3301,7 @@ def _format_switch_expression(
             for placeholder, formatted in var_placeholders.items():
                 value_expression = value_expression.replace(placeholder, formatted)
             value_expression = re.sub(r"\s+", " ", value_expression).strip()
+            value_expression = _simplify_nml_expression(value_expression)
             function = f"STORE_{storage}"
             stores.append(f"{function}({value_expression}, {address})")
 
@@ -3008,6 +3322,7 @@ def _format_switch_expression(
     for placeholder, formatted in var_placeholders.items():
         expression = expression.replace(placeholder, formatted)
     expression = re.sub(r"\s+", " ", expression).strip()
+    expression = _simplify_nml_expression(expression)
     return expression, None
 
 

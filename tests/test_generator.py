@@ -1048,6 +1048,111 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                 output = generate_switch(node)
                 self.assertIn(expected, output)
 
+    def test_reads_temp_storage_register_and_bitfields(self) -> None:
+        examples = (
+            ("var[0x7D, 0, 0xFFFFFFFF, 3]", "LOAD_TEMP(0x3)"),
+            (
+                "var[0x7D, 8, 0xFF, 5]",
+                "getbits(LOAD_TEMP(0x5), 8, 8)",
+            ),
+            (
+                "var(0x7D, param=(127), shift=24, and=0x80)",
+                "(getbits(LOAD_TEMP(0x7F), 24, 8) & 0x80)",
+            ),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=16, "
+                    "related_scope=False, "
+                    f"code={expression!r}, ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn(expected, output)
+
+    def test_keeps_unsupported_temp_storage_reads_raw(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=16, related_scope=False, "
+            "code='var[0x7D, 0, 0xFFFFFFFF, 128]', "
+            "ranges={}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("var[0x7D", output)
+        self.assertIn("TODO: Temporary Storage access", output)
+
+    def test_reads_grf_parameters_through_var_7f(self) -> None:
+        examples = (
+            ("var[0x7F, 3, 0x1, 0]", "((param[0] >> 3) & 0x1)"),
+            ("var(0x7F, param=(2))", "param[2]"),
+            (
+                "var[0x7F, 8, 0x55, 3]",
+                "((param[3] >> 8) & 0x55)",
+            ),
+            (
+                "var[0x7F, 31, 0x1, 255]",
+                "((param[255] >> 31) & 0x1)",
+            ),
+            ("var[0x7F, 0, 0, 1]", "0"),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=16, "
+                    "related_scope=False, "
+                    f"code={expression!r}, ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn(expected, output)
+
+    def test_keeps_dynamic_var_7f_parameter_access_raw(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=16, related_scope=False, "
+            "code='var[0x7F, 3, 0x1, TEMP[0]]', "
+            "ranges={}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("var[0x7F", output)
+        self.assertIn("TODO: GRF parameter access", output)
+
+    def test_simplifies_full_width_getbits_and_safe_bit_arithmetic(self) -> None:
+        examples = (
+            (
+                "PSTO(getbits(LOAD_PERM(0), 0, 32), 0)",
+                "STORE_PERM(LOAD_PERM(0), 0x0)",
+            ),
+            (
+                "PSTO(((LOAD_PERM(0) & 0xFF) << 8) + "
+                "(LOAD_PERM(0) & 0xFFFF00FF), 0)",
+                "STORE_PERM(((LOAD_PERM(0) & 0xFF) << 8) | "
+                "(LOAD_PERM(0) & 0xFFFF00FF), 0x0)",
+            ),
+            (
+                "PSTO(((LOAD_PERM(0) & 0xFF) << 8) + "
+                "(LOAD_PERM(0) & 0xFF00), 0)",
+                "STORE_PERM(((LOAD_PERM(0) & 0xFF) << 8) + "
+                "(LOAD_PERM(0) & 0xFF00), 0x0)",
+            ),
+            (
+                "PSTO((getbits(LOAD_PERM(0), 8, 8) - 1) * 256 + "
+                "(getbits(LOAD_PERM(0), 0, 32) & 0xFFFF00FF), 0)",
+                "STORE_PERM(((getbits(LOAD_PERM(0), 8, 8) - 1) << 8) + "
+                "(LOAD_PERM(0) & 0xFFFF00FF), 0x0)",
+            ),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=16, "
+                    "related_scope=False, "
+                    f"code={expression!r}, ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn(expected, output)
+
     def test_keeps_unsupported_persistent_storage_reads_raw(self) -> None:
         examples = (
             "var(0x7C, shift=8, and=0xFF)",
