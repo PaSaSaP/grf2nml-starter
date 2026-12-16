@@ -2203,6 +2203,30 @@ def _raw_var_expression(
     return f"var[{variable}]{comment}"
 
 
+def _persistent_storage_read(
+    register: int,
+    shift: int,
+    mask: int,
+) -> str | None:
+    if not 0 <= register <= 0xFF or not 0 <= shift <= 31:
+        return None
+    if not 0 <= mask <= 0xFFFFFFFF:
+        return None
+    if mask == 0:
+        return "0"
+
+    load = f"LOAD_PERM(0x{register:X})"
+    if shift == 0 and mask == 0xFFFFFFFF:
+        return load
+
+    bit_count = min(mask.bit_length(), 32 - shift)
+    extracted = f"getbits({load}, {shift}, {bit_count})"
+    extracted_mask = mask & ((1 << bit_count) - 1)
+    if extracted_mask != (1 << bit_count) - 1:
+        return f"({extracted} & 0x{mask:X})"
+    return extracted
+
+
 def _va2_variable_expression(name: str, feature: str) -> str:
     source = VA2_VARIABLE_TABLES.get(feature, {}).get(name)
     if source is None:
@@ -2323,6 +2347,7 @@ def _format_var_inner(
     feature: str = "",
     switch_ranges: list[tuple[int, int]] | None = None,
     default_range_exists: bool = False,
+    allow_persistent_storage: bool = True,
 ) -> str:
     first, *rest = [part.strip() for part in arguments.split(",", 1)]
     variable = first.strip()
@@ -2391,6 +2416,29 @@ def _format_var_inner(
         if param_match
         else None
     )
+    persistent_storage_error = None
+    if variable_id == 0x7C:
+        if not allow_persistent_storage:
+            persistent_storage_error = (
+                "Persistent Storage access may use a GRFID from TEMP[0x100]"
+            )
+        elif param_value is None:
+            persistent_storage_error = (
+                "Persistent Storage access requires a constant register number"
+            )
+        else:
+            persistent_storage_read = _persistent_storage_read(
+                param_value,
+                shift_value,
+                mask_value if mask_value is not None else -1,
+            )
+            if persistent_storage_read is not None:
+                return persistent_storage_read
+            persistent_storage_error = (
+                "Persistent Storage access requires register 0..255, "
+                "shift 0..31, and a 32-bit mask"
+            )
+
     if not shift_match and not mask_match and not param_match:
         bare_candidates = [
             (name, entry)
@@ -2534,6 +2582,8 @@ def _format_var_inner(
         shift_value,
         max(end_for_comment, shift_value + 1),
     )
+    if persistent_storage_error:
+        comment = f" /* TODO: {persistent_storage_error} */" + comment
     return _raw_var_expression(
         variable,
         shift_text,
@@ -2544,8 +2594,16 @@ def _format_var_inner(
     )
 
 
-def _format_var_expression(match: re.Match[str], feature: str = "") -> str:
-    return _format_var_inner(match.group(1), feature)
+def _format_var_expression(
+    match: re.Match[str],
+    feature: str = "",
+    allow_persistent_storage: bool = True,
+) -> str:
+    return _format_var_inner(
+        match.group(1),
+        feature,
+        allow_persistent_storage=allow_persistent_storage,
+    )
 
 
 def _split_expression_arguments(text: str) -> list[str]:
@@ -2758,11 +2816,16 @@ def _format_switch_expression(
     feature: str = "",
     switch_ranges: list[tuple[int, int]] | None = None,
     default_range_exists: bool = False,
+    allow_persistent_storage: bool = True,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
 
     expression = code.strip()
+    allow_persistent_storage = (
+        allow_persistent_storage
+        and feature not in {"FEAT_TOWNS", "TOWN", "TOWNS"}
+    )
     statements = _split_switch_statements(expression)
     if len(statements) > 1:
         formatted_statements = [
@@ -2771,6 +2834,7 @@ def _format_switch_expression(
                 feature,
                 switch_ranges,
                 default_range_exists,
+                allow_persistent_storage,
             )[0]
             for statement in statements
         ]
@@ -2793,7 +2857,11 @@ def _format_switch_expression(
 
     def protect_var(match: re.Match[str]) -> str:
         placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
-        var_placeholders[placeholder] = _format_var_expression(match, feature)
+        var_placeholders[placeholder] = _format_var_expression(
+            match,
+            feature,
+            allow_persistent_storage,
+        )
         return placeholder
 
     var_parts = []
@@ -2823,10 +2891,57 @@ def _format_switch_expression(
             feature,
             switch_ranges,
             default_range_exists,
+            allow_persistent_storage,
         )
         var_parts.append(placeholder)
         cursor = end
     expression = "".join(var_parts)
+
+    subscript_parts = []
+    cursor = 0
+    while True:
+        match = re.search(r"\bvar\s*\[", expression[cursor:])
+        if match is None:
+            subscript_parts.append(expression[cursor:])
+            break
+        start = cursor + match.start()
+        open_index = expression.find("[", start)
+        subscript_parts.append(expression[cursor:start])
+        depth = 1
+        end = open_index + 1
+        while end < len(expression) and depth:
+            if expression[end] == "[":
+                depth += 1
+            elif expression[end] == "]":
+                depth -= 1
+            end += 1
+        if depth:
+            subscript_parts.append(expression[start:])
+            break
+
+        arguments = _split_expression_arguments(
+            expression[open_index + 1:end - 1]
+        )
+        variable_id = (
+            _parse_integer_literal(arguments[0]) if arguments else None
+        )
+        if len(arguments) == 4 and variable_id == 0x7C:
+            var_arguments = (
+                f"{arguments[0]}, shift={arguments[1]}, "
+                f"and={arguments[2]}, param=({arguments[3]})"
+            )
+            placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
+            var_placeholders[placeholder] = _format_var_inner(
+                var_arguments,
+                feature,
+                switch_ranges,
+                default_range_exists,
+            )
+            subscript_parts.append(placeholder)
+        else:
+            subscript_parts.append(expression[start:end])
+        cursor = end
+    expression = "".join(subscript_parts)
     expression = _format_named_action2_calls(expression, feature)
 
     assignment_split = []

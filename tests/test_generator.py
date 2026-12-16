@@ -785,7 +785,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn(
-            "[STORE_TEMP(56324, 0x100), var[0x7C, 3, 0x1F, 0]]",
+            "[STORE_TEMP(56324, 0x100), getbits(LOAD_PERM(0x0), 3, 5)]",
             output,
         )
         self.assertIn("0x18 .. 0x1F: return 256;", output)
@@ -1007,9 +1007,116 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertIn("switch(FEAT_INDUSTRIES, PARENT, ref_12_1", output)
         self.assertIn("LOAD_TEMP(0x0)", output)
-        self.assertIn("var[0x7C, 24, 0xFF, 1]", output)
+        self.assertIn("getbits(LOAD_PERM(0x1), 24, 8)", output)
         self.assertIn("LOAD_TEMP(0x4)", output)
         self.assertIn("STORE_TEMP(", output)
+
+    def test_reads_persistent_storage_register_and_bitfields(self) -> None:
+        examples = (
+            (
+                "var(0x7C, param=(0))",
+                "LOAD_PERM(0x0)",
+            ),
+            (
+                "var(0x7C, param=(3), shift=8, and=0xFF)",
+                "getbits(LOAD_PERM(0x3), 8, 8)",
+            ),
+            (
+                "var(0x7C, param=(5), shift=8, and=0x55)",
+                "(getbits(LOAD_PERM(0x5), 8, 7) & 0x55)",
+            ),
+            (
+                "var(0x7C, param=(7), shift=24, and=0x80)",
+                "(getbits(LOAD_PERM(0x7), 24, 8) & 0x80)",
+            ),
+            (
+                "var(0x7C, param=(255), shift=0, and=0xFFFFFFFF)",
+                "LOAD_PERM(0xFF)",
+            ),
+            (
+                "var(0x7C, param=(6), shift=0, and=0)",
+                "0",
+            ),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=16, "
+                    "related_scope=False, "
+                    f"code='{expression}', ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn(expected, output)
+
+    def test_keeps_unsupported_persistent_storage_reads_raw(self) -> None:
+        examples = (
+            "var(0x7C, shift=8, and=0xFF)",
+            "var(0x7C, param=(TEMP[0]), shift=8, and=0xFF)",
+            "var(0x7C, param=(256), shift=8, and=0xFF)",
+            "var(0x7C, param=(-1), shift=8, and=0xFF)",
+            "var(0x7C, param=(0), shift=32, and=0xFF)",
+            "var(0x7C, param=(0), shift=8, and=0x100000000)",
+        )
+        for expression in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=16, "
+                    "related_scope=False, "
+                    f"code='{expression}', ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn("var[0x7C", output)
+                self.assertIn("TODO: Persistent Storage access", output)
+
+    def test_keeps_grfid_overridden_persistent_storage_reads_raw(self) -> None:
+        examples = (
+            "var(0x7C, param=(3), shift=8, and=0xFF)",
+            "TEMP[0x100] = 0x41424344\n"
+            "var(0x7C, param=(3), shift=8, and=0xFF)",
+            "STORE_TEMP(0x41424344, 0x100); "
+            "var(0x7C, param=(3), shift=8, and=0xFF)",
+        )
+        for expression in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=TOWN, ref_id=16, "
+                    "related_scope=False, "
+                    f"code={expression!r}, ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn("var[0x7C", output)
+                self.assertIn("may use a GRFID from TEMP[0x100]", output)
+
+    def test_stores_persistent_storage_values_without_dropping_other_bits(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=16, related_scope=False, "
+            "code='PSTO((var(0x7C, param=(3)) & 0xFFFF00FF) | "
+            "((var(0x7C, param=(3), shift=8, and=0xFF) + 1) << 8), 3)', "
+            "ranges={}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "STORE_PERM((LOAD_PERM(0x3) & 0xFFFF00FF) | "
+            "((getbits(LOAD_PERM(0x3), 8, 8) + 1) << 8), 0x3)",
+            output,
+        )
+
+    def test_stores_full_persistent_storage_registers_with_psto(self) -> None:
+        examples = (
+            ("PSTO(0x12345678, 0)", "STORE_PERM(0x12345678, 0x0)"),
+            ("PSTO(42, 255)", "STORE_PERM(42, 0xFF)"),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                node = make_node(
+                    "Switch(feature=INDUSTRY, ref_id=16, "
+                    "related_scope=False, "
+                    f"code='{expression}', ranges={{}}, default=CB(0))"
+                )
+                output = generate_switch(node)
+                self.assertIn(expected, output)
 
     def test_modernizes_industry_variable_aliases(self) -> None:
         examples = {
@@ -1495,7 +1602,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         examples = {
             "var(0x02)": "current_month",
             "var(0x02, shift=8, and=0x1F)": "current_day_of_month",
-            "var(0x7C, param=(1), shift=24, and=0xFF)": "var[0x7C, 24, 0xFF, 1]",
+            "var(0x7C, param=(1), shift=24, and=0xFF)":
+                "getbits(LOAD_PERM(0x1), 24, 8)",
         }
 
         for expression, expected in examples.items():
@@ -1513,7 +1621,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     def test_maps_cmpu_and_decompiler_pseudo_operators(self) -> None:
         examples = {
             "cmpu(incoming_cargo_waiting(\"FISH\"), var[0x7C, 0, 0xFFFF, 4])":
-                "(incoming_cargo_waiting(\"FISH\") < var[0x7C, 0, 0xFFFF, 4])",
+                "(incoming_cargo_waiting(\"FISH\") < getbits(LOAD_PERM(0x4), 0, 16))",
             "minu(4, 5)": "min(4, 5)",
             "maxs(4, 5)": "max(4, 5)",
             "divu(10, 3)": "(10 / 3)",
