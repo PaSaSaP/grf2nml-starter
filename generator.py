@@ -2903,8 +2903,16 @@ def _switch_return_value(value: object) -> str:
                 result = ast.literal_eval(value.args[0])
             except (ValueError, TypeError):
                 result = ast.unparse(value.args[0])
-            if isinstance(result, int):
-                return f"return {result};"
+            if (
+                isinstance(result, int)
+                and not isinstance(result, bool)
+                and 0 <= result <= 0xFF
+            ):
+                reference = f"ref_{result}_XX"
+                return (
+                    f"{reference}; // TODO: Manually find the matching "
+                    f"switch with ref_id={result} and replace {reference}."
+                )
             return f"// TODO: Cannot decode Ref target {result!r}"
 
     if isinstance(value, ast.Name):

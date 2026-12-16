@@ -703,8 +703,16 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "STORE_TEMP(0, 0x01)])",
             output,
         )
-        self.assertIn("0: return 1;", output)
-        self.assertIn("return 1;", output)
+        self.assertIn(
+            "0: ref_1_XX; // TODO: Manually find the matching switch "
+            "with ref_id=1 and replace ref_1_XX.",
+            output,
+        )
+        self.assertIn(
+            "ref_1_XX; // TODO: Manually find the matching switch "
+            "with ref_id=1 and replace ref_1_XX.",
+            output,
+        )
 
     def test_uses_contextual_constants_for_switch_ranges_and_comparisons(self) -> None:
         game_modes = (
