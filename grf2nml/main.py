@@ -2,17 +2,21 @@ import argparse
 from pathlib import Path
 
 from .parser import parse_file, ParseError
-from .generator import generate_node
+from .generator import _collect_switch_callback_contexts, generate_node
 
 
 def convert(input_path: str, output_path: str) -> None:
     chunks = []
     counts = {}
     nodes = list(parse_file(input_path))
+    switch_callback_contexts = _collect_switch_callback_contexts(nodes)
+    declared_items: set[tuple[str, str]] = set()
 
     for node in nodes:
         counts[node.kind] = counts.get(node.kind, 0) + 1
-        chunk = generate_node(node, nodes)
+        chunk = generate_node(
+            node, nodes, switch_callback_contexts, declared_items
+        )
         if chunk:
             chunks.append(chunk)
 

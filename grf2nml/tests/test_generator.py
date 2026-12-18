@@ -624,9 +624,10 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_industry_production_callback(node)
 
         self.assertIn(
-            "produce(industry_production_callback_1402, [], []);",
+            "produce(industry_production_callback_1402, [], [])",
             output,
         )
+        self.assertNotIn("[]);", output)
 
     def test_maps_version_two_industry_production_callback(self) -> None:
         call = ast.parse(
@@ -1084,15 +1085,16 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     def test_reads_grf_parameters_through_var_7f(self) -> None:
         examples = (
-            ("var[0x7F, 3, 0x1, 0]", "((param[0] >> 3) & 0x1)"),
-            ("var(0x7F, param=(2))", "param[2]"),
+            ("var[0x7F, 0, 0xFF, 10]", "getbits(param[0x0A], 0, 8)"),
+            ("var[0x7F, 3, 0x1, 0]", "getbits(param[0x00], 3, 1)"),
+            ("var(0x7F, param=(2))", "param[0x02]"),
             (
                 "var[0x7F, 8, 0x55, 3]",
-                "((param[3] >> 8) & 0x55)",
+                "(getbits(param[0x03], 8, 7) & 0x55)",
             ),
             (
                 "var[0x7F, 31, 0x1, 255]",
-                "((param[255] >> 31) & 0x1)",
+                "getbits(param[0xFF], 31, 1)",
             ),
             ("var[0x7F, 0, 0, 1]", "0"),
         )
@@ -1792,6 +1794,301 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             self.assertIn("? 0 :", output)
             self.assertIn("? 1 :", output)
             self.assertIn("0: ", output)
+
+    def test_uses_extended_contextual_constants_for_known_variables(self) -> None:
+        cases = (
+            ("INDUSTRY", "terrain_type", 4, "TILETYPE_SNOW"),
+            ("INDUSTRY", "nearby_tile_terrain_type(1, 0)", 2, "TILETYPE_RAIN_FOREST"),
+            ("INDUSTRY", "nearby_tile_class(0, 1)", 8, "TILE_CLASS_INDUSTRY"),
+            ("INDUSTRY", "nearby_tile_water_class(1, 1)", 3, "WATER_CLASS_RIVER"),
+            ("INDUSTRY", "nearby_tile_slope(0, 0)", 0, "SLOPE_FLAT"),
+            ("OBJECT", "tile_slope", 12, "SLOPE_NE"),
+            ("TRAIN", "company_type", 1, "PLAYERTYPE_AI"),
+            ("INDUSTRY", "founder_type", 0, "PLAYERTYPE_HUMAN"),
+            ("INDUSTRY", "colour", 4, "COLOUR_RED"),
+            ("TRAIN", "company_colour1", 15, "COLOUR_WHITE"),
+            ("TRAIN", "company_colour2", 8, "COLOUR_BLUE"),
+            ("INDUSTRY", "founder_colour1", 6, "COLOUR_GREEN"),
+            ("INDUSTRY", "founder_colour2", 3, "COLOUR_YELLOW"),
+            ("ROAD_STOP", "stop_type", 1, "RST_TYPE_TRUCK"),
+            ("ROAD_STOP", "nearby_tile_stop_type(0, 1)", 0, "RST_TYPE_BUS"),
+            ("RAILTYPE", "level_crossing_status", 0, "LEVEL_CROSSING_OPEN"),
+            ("RAILTYPE", "level_crossing_status", 1, "LEVEL_CROSSING_CLOSED"),
+            ("AIRPORT_TILE", "town_radius_group", 4, "TOWNZONE_CENTRE"),
+            ("INDUSTRY", "getbits(nearby_tile_terrain_type(1, 0), 0, 3)", 1, "TILETYPE_DESERT"),
+            ("INDUSTRY", "var[0xB3, 0, 0xFF]", 1, "BUILDTYPE_GAMEPLAY"),
+            ("INDUSTRY", "var(0x62, param=(1), shift=10, and=0x7)", 4, "TILETYPE_SNOW"),
+            ("INDUSTRY", "TEMP[0x100] = 5\\nbuild_type", 2, "BUILDTYPE_GENERATION"),
+        )
+        for feature, code, value, expected in cases:
+            with self.subTest(feature=feature, code=code, value=value):
+                node = make_node(
+                    f"Switch(feature={feature}, ref_id=10, related_scope=False, "
+                    f"code='{code}', ranges={{{value}: ref_ok}}, default=ref_no)"
+                )
+                output = generate_switch(node)
+                self.assertIn(f"{expected}: ref_ok;", output)
+
+    def test_uses_extended_contextual_constants_in_comparisons(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=11, related_scope=False, "
+            "code='nearby_tile_terrain_type(1, 0) == 4', "
+            "ranges={1: ref_snow}, default=ref_other)"
+        )
+        output = generate_switch(node)
+        self.assertIn("nearby_tile_terrain_type(1, 0) == TILETYPE_SNOW", output)
+
+    def test_keeps_station_tile_type_switch_ranges_numeric(self) -> None:
+        node = make_node(
+            "Switch(feature=STATION, ref_id=12, related_scope=False, "
+            "code='tile_type', ranges={1: ref_layout_1, 2: ref_layout_2}, "
+            "default=ref_default)"
+        )
+        output = generate_switch(node)
+        self.assertIn("1: ref_layout_1;", output)
+        self.assertIn("2: ref_layout_2;", output)
+        self.assertNotIn("TILETYPE_", output)
+
+    def test_maps_extra_callback_info_from_action3_callbacks(self) -> None:
+        source = "\n".join(
+            [
+                "ref_loc_child = Switch(feature=INDUSTRY, ref_id=20, "
+                "related_scope=False, code='extra_callback_info2', "
+                "ranges={0: CB(42), 1: ref_rand, 2: ref_fund, 3: ref_prosp}, "
+                "default=CB(0))",
+                "ref_loc = Switch(feature=INDUSTRY, ref_id=21, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: ref_loc_child}, default=CB(0))",
+                "ref_cb = Switch(feature=INDUSTRY, ref_id=22, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_loc}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[1], default=ref_cb)",
+                "ref_snd = Switch(feature=TRAIN, ref_id=30, "
+                "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+                "ranges={1: CB(5), 2: CB(42)}, default=CB(0))",
+                "ref_snd_cb = Switch(feature=TRAIN, ref_id=31, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x33: ref_snd}, default=CB(0))",
+                "Action3(feature=TRAIN, ids=[2], default=ref_snd_cb)",
+                "ref_shared = Switch(feature=INDUSTRY, ref_id=40, "
+                "related_scope=False, code='extra_callback_info2', "
+                "ranges={0: ref_a}, default=ref_b)",
+                "ref_shared_cb = Switch(feature=INDUSTRY, ref_id=41, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_shared, 0x2F: ref_shared}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[3], default=ref_shared_cb)",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "callbacks.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        loc_output = generate_node(nodes[0], nodes)
+        self.assertIn("IND_CREATION_GENERATION: return 42;", loc_output)
+        self.assertIn("IND_CREATION_RANDOM: ref_rand;", loc_output)
+        self.assertIn("IND_CREATION_FUND: ref_fund;", loc_output)
+        self.assertIn("IND_CREATION_PROSPECT: ref_prosp;", loc_output)
+
+        snd_output = generate_node(nodes[4], nodes)
+        self.assertIn("SOUND_EVENT_START: return 5;", snd_output)
+        self.assertIn("SOUND_EVENT_TUNNEL: return 42;", snd_output)
+
+        shared_output = generate_node(nodes[7], nodes)
+        self.assertIn("0: ref_a;", shared_output)
+        self.assertNotIn("IND_CREATION_", shared_output)
+
+    def test_maps_normal_ground_sprite_constant(self) -> None:
+        node = make_node(
+            "ref_175_1 = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=175, "
+            "ground={'sprite': SpriteRef(id=3981, pal=0, is_global=True, "
+            "use_recolour=False, always_transparent=False, no_transparent=False)}, "
+            "building=None)"
+        )
+        output = generate_node(node, [node])
+        self.assertIn("sprite: GROUNDSPRITE_NORMAL;", output)
+        self.assertNotIn("sprite: 3981;", output)
+
+    def test_rewrites_industry_var_64_to_count_or_distance(self) -> None:
+        count_masked = make_node(
+            "ref_111_5 = Switch(feature=INDUSTRY, ref_id=111, "
+            "related_scope=False, code='var[0x64, 0, 0xFFFF, 157]', "
+            "ranges={0xFFFF: ref_96_4}, default=ref_111_4)"
+        )
+        output = generate_switch(count_masked)
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, ref_111_5, industry_count(29)) {",
+            output,
+        )
+        self.assertIn("0: ref_96_4;", output)
+        self.assertIn("ref_111_4;", output)
+        self.assertIn("NOTE: Converted var[0x64] == 0xFFFF", output)
+
+        count_full = make_node(
+            "ref_111_6 = Switch(feature=INDUSTRY, ref_id=111, "
+            "related_scope=False, code='var(0x64, param=(157))', "
+            "ranges={0xFFFFFFFF: ref_96_4}, default=ref_111_4)"
+        )
+        output = generate_switch(count_full)
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, ref_111_6, industry_count(29)) {",
+            output,
+        )
+        self.assertIn("0: ref_96_4;", output)
+
+        count_default_ttd = make_node(
+            "ref_111_7 = Switch(feature=INDUSTRY, ref_id=111, "
+            "related_scope=False, code='var[0x64, 0, 0xFFFF, 24]', "
+            "ranges={0xFFFF: ref_none}, default=ref_exists)"
+        )
+        output = generate_switch(count_default_ttd)
+        self.assertIn("industry_count(24, 0)", output)
+        self.assertIn("0: ref_none;", output)
+
+        distance_masked = make_node(
+            "ref_112_1 = Switch(feature=INDUSTRY, ref_id=112, "
+            "related_scope=False, code='var[0x64, 0, 0xFFFF, 157]', "
+            "ranges={(0, 10): ref_near, 0xFFFF: ref_none}, default=ref_far)"
+        )
+        output = generate_switch(distance_masked)
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, ref_112_1, industry_distance(29)) {",
+            output,
+        )
+        self.assertIn("0 .. 0xA: ref_near;", output)
+        self.assertIn("0xFFFF: ref_none;", output)
+        self.assertNotIn("industry_count", output)
+
+        distance_full_default = make_node(
+            "ref_112_2 = Switch(feature=INDUSTRY, ref_id=112, "
+            "related_scope=False, code='var(0x64, param=(24))', "
+            "ranges={(0, 10): ref_near, 0xFFFFFFFF: ref_none}, default=ref_far)"
+        )
+        output = generate_switch(distance_full_default)
+        self.assertIn("industry_distance(24, 0)", output)
+        self.assertIn("0xFFFF: ref_none;", output)
+
+        multiline = make_node(
+            "ref_112_3 = Switch(feature=INDUSTRY, ref_id=112, "
+            "related_scope=False, code='TEMP[0x100] = 1\\nvar[0x64, 0, 0xFFFF, 157]', "
+            "ranges={0xFFFF: ref_none}, default=ref_exists)"
+        )
+        output = generate_switch(multiline)
+        self.assertIn("[STORE_TEMP(1, 0x100), industry_count(29)]", output)
+        self.assertIn("0: ref_none;", output)
+
+    def test_scales_raw_transported_last_month_pct_ranges_to_percent(self) -> None:
+        cases = (
+            ("transported_last_month_pct_1", "transported_last_month_pct(CARGO_OUTPUT_1)"),
+            ("transported_last_month_pct_2", "transported_last_month_pct(CARGO_OUTPUT_2)"),
+            ("var(0x9C)", "transported_last_month_pct(CARGO_OUTPUT_1)"),
+            ("var(0x9D)", "transported_last_month_pct(CARGO_OUTPUT_2)"),
+            ("var(0x71, param=(1))", "transported_last_month_pct(CARGO_0x01)"),
+            (
+                "transported_last_month_pct(CARGO_OUTPUT_1)",
+                "transported_last_month_pct(CARGO_OUTPUT_1)",
+            ),
+        )
+        for code, expected_expr in cases:
+            with self.subTest(code=code):
+                node = make_node(
+                    "ref_113_3 = Switch(feature=INDUSTRY, ref_id=113, "
+                    f"related_scope=False, code='{code}', "
+                    "ranges={(0, 0x7F): ref_96_3, (0xA0, 0xFF): ref_97_3}, "
+                    "default=ref_113_2)"
+                )
+                output = generate_switch(node)
+                self.assertIn(expected_expr, output)
+                self.assertIn("0 .. 50: ref_96_3;", output)
+                self.assertIn("63 .. 100: ref_97_3;", output)
+                self.assertNotIn("0x7F", output)
+                self.assertNotIn("0xA0", output)
+                self.assertNotIn("Overlapping percentage ranges", output)
+
+        already_pct = make_node(
+            "ref_113_4 = Switch(feature=INDUSTRY, ref_id=113, "
+            "related_scope=False, code='transported_last_month_pct(CARGO_OUTPUT_1)', "
+            "ranges={(0, 50): ref_low, (63, 100): ref_high}, default=ref_mid)"
+        )
+        output = generate_switch(already_pct)
+        self.assertIn("0 .. 0x32: ref_low;", output)
+        self.assertIn("0x3F .. 0x64: ref_high;", output)
+
+        overlapping = make_node(
+            "ref_113_5 = Switch(feature=INDUSTRY, ref_id=113, "
+            "related_scope=False, code='transported_last_month_pct_1', "
+            "ranges={(0, 0x7F): ref_low, (0x80, 0xFF): ref_high}, default=ref_mid)"
+        )
+        output = generate_switch(overlapping)
+        self.assertIn("0 .. 50: ref_low;", output)
+        self.assertIn("50 .. 100: ref_high;", output)
+        self.assertIn("Overlapping percentage ranges", output)
+
+    def test_omits_item_id_on_subsequent_blocks_for_same_item(self) -> None:
+        from grf2nml.main import convert
+
+        source = "\n".join(
+            [
+                "Define(feature=INDUSTRY, id=29, props={'substitute_type': 5})",
+                "ref_255_1 = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='1', ranges={}, default=CB(0))",
+                "Action3(feature=INDUSTRY, wagon_override=False, ids=[29], "
+                "maps={}, default=ref_255_1)",
+                "Define(feature=INDUSTRY_TILE, id=29, props={'substitute_type': 1})",
+                "Define(feature=INDUSTRY_TILE, id=29, props={'anim_speed': 2})",
+                "ref_255_2 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+                "related_scope=False, code='1', ranges={}, default=CB(0))",
+                "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[29, 29], "
+                "maps={}, default=ref_255_2)",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "items.py"
+            output_path = Path(directory) / "items.nml"
+            input_path.write_text(source, encoding="utf-8")
+            convert(str(input_path), str(output_path))
+            output = output_path.read_text(encoding="utf-8")
+
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRIES, industry_29, 29) {"), 1
+        )
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRIES, industry_29) {"), 1
+        )
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRYTILES, industry_tile_29, 29) {"), 1
+        )
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRYTILES, industry_tile_29) {"), 3
+        )
+
+        # Also verify standalone generate_node(node, all_nodes) without declared_items
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "standalone.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+        ind_def_out = generate_node(nodes[0], nodes)
+        ind_a3_out = generate_node(nodes[2], nodes)
+        self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_def_out)
+        self.assertIn("item(FEAT_INDUSTRIES, industry_29) {", ind_a3_out)
+        self.assertNotIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_a3_out)
+
+    def test_formats_extra_callback_info1_getbits_without_false_constants(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+            "code='var(0x10, shift=0, and=0x3)', "
+            "ranges={0: CB(42), 1: ref_7_1}, default=ref_7_2)"
+        )
+        output = generate_switch(node)
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, switch_feat_industries_1, "
+            "getbits(extra_callback_info1, 0, 2)) {",
+            output,
+        )
+        self.assertIn("0: return 42;", output)
+        self.assertIn("1: ref_7_1;", output)
+        self.assertNotIn("SOUND_EVENT_", output)
+        self.assertNotIn("IND_CREATION_", output)
 
 
 if __name__ == "__main__":

@@ -261,7 +261,7 @@ def _ast_integer(value: ast.AST) -> int | None:
 
 
 def _load_global_constants() -> tuple[dict[str, int], set[str]]:
-    constants_file = Path(__file__).parent / "external_doc" / "global_constants.py"
+    constants_file = Path(__file__).resolve().parent.parent / "external_doc" / "global_constants.py"
     if not constants_file.is_file():
         return {}, set()
 
@@ -334,47 +334,104 @@ CONSTANT_CONTEXT_PREFIXES = {
     "airport_type": ("AIRPORTTYPE_",),
     "build_type": ("BUILDTYPE_",),
     "climate": ("CLIMATE_",),
+    "colour": ("COLOUR_",),
     "difficulty": ("DIFFICULTY_",),
     "direction": ("DIRECTION_",),
     "engine_type": ("ENGINE_CLASS_",),
     "game_mode": ("GAMEMODE_",),
     "ground_sprite": ("GROUNDSPRITE_",),
+    "ind_creation": ("IND_CREATION_",),
     "industry_type": ("INDUSTRYTYPE_",),
+    "level_crossing_status": ("LEVEL_CROSSING_",),
     "map_type": ("MAP_TYPE_",),
     "palette": ("PALETTE_",),
     "player_type": ("PLAYERTYPE_",),
+    "slope": ("SLOPE_",),
     "sound_effect": ("SOUND_",),
+    "sound_event": ("SOUND_EVENT_",),
+    "stop_type": ("RST_TYPE_",),
+    "terrain_type": ("TILETYPE_",),
     "text_string": ("TTD_STR_",),
+    "tile_class": ("TILE_CLASS_",),
     "tile_type": ("TILETYPE_",),
     "town_growth": ("TOWNGROWTH_",),
     "town_zone": ("TOWNZONE_",),
     "traffic_side": ("TRAFFIC_",),
+    "water_class": ("WATER_CLASS_",),
 }
 
 CONSTANT_CONTEXT_PREFERENCES = {
     ("climate", 2): "CLIMATE_TROPIC",
+    ("ground_sprite", 3981): "GROUNDSPRITE_NORMAL",
+    ("level_crossing_status", 0): "LEVEL_CROSSING_OPEN",
 }
 
 VARIABLE_CONSTANT_CONTEXTS = {
     "airport_type": "airport_type",
     "build_type": "build_type",
     "climate": "climate",
+    "colour": "colour",
+    "company_colour1": "colour",
+    "company_colour2": "colour",
+    "company_type": "player_type",
     "current_climate": "climate",
     "difficulty": "difficulty",
     "difficulty_level": "difficulty",
     "direction": "direction",
     "engine_type": "engine_type",
+    "founder_colour1": "colour",
+    "founder_colour2": "colour",
+    "founder_type": "player_type",
     "game_mode": "game_mode",
     "ground_sprite": "ground_sprite",
     "industry_type": "industry_type",
+    "level_crossing_status": "level_crossing_status",
     "map_type": "map_type",
+    "nearby_tile_class": "tile_class",
+    "nearby_tile_slope": "slope",
+    "nearby_tile_stop_type": "stop_type",
+    "nearby_tile_terrain_type": "terrain_type",
+    "nearby_tile_water_class": "water_class",
     "player_type": "player_type",
     "sound_effect": "sound_effect",
-    "tile_type": "tile_type",
+    "stop_type": "stop_type",
+    "terrain_type": "terrain_type",
+    "tile_slope": "slope",
     "town_growth": "town_growth",
+    "town_radius_group": "town_zone",
     "town_zone": "town_zone",
     "traffic_side": "traffic_side",
 }
+
+CALLBACK_VARIABLE_CONSTANT_CONTEXTS: dict[tuple[str, int], dict[str, str]] = {
+    ("FEAT_INDUSTRIES", 0x22): {
+        "extra_callback_info2": "ind_creation",
+    },
+    ("FEAT_INDUSTRIES", 0x28): {
+        "extra_callback_info2": "ind_creation",
+    },
+    **{
+        (vehicle_feature, 0x33): {
+            "extra_callback_info1": "sound_event",
+            "extra_callback_info1_byte": "sound_event",
+        }
+        for vehicle_feature in (
+            "FEAT_TRAINS",
+            "FEAT_ROADVEHS",
+            "FEAT_SHIPS",
+            "FEAT_AIRCRAFT",
+        )
+    },
+}
+
+
+def _variable_constant_context(
+    name: str,
+    callback_variable_contexts: dict[str, str] | None = None,
+) -> str | None:
+    if callback_variable_contexts and name in callback_variable_contexts:
+        return callback_variable_contexts[name]
+    return VARIABLE_CONSTANT_CONTEXTS.get(name)
 
 
 def _global_constant_name(value: int, context: str | None) -> str | None:
@@ -414,6 +471,7 @@ def _constant_context_for_expression(
     code: object,
     feature: str = "",
     value_ranges: list[tuple[int, int]] | None = None,
+    callback_variable_contexts: dict[str, str] | None = None,
 ) -> str | None:
     if not isinstance(code, str):
         return None
@@ -423,8 +481,87 @@ def _constant_context_for_expression(
     except SyntaxError:
         return None
 
-    if isinstance(expression, ast.Name):
-        return VARIABLE_CONSTANT_CONTEXTS.get(expression.id)
+    def context_from_var_spec(
+        variable_id: int,
+        start: int,
+        mask: int,
+    ) -> str | None:
+        if mask <= 0 or mask & (mask + 1):
+            return None
+        end = start + mask.bit_length() - 1
+        for table in (
+            VA2_VARIABLE_TABLES.get(feature, {}),
+            ACTION2_VARIABLE_TABLES.get(feature, {}),
+        ):
+            for name, entry in table.items():
+                if entry.get("var") != variable_id:
+                    continue
+                entry_start = entry.get("start", 0)
+                entry_size = entry.get("size", 8)
+                if (
+                    isinstance(entry_start, int)
+                    and isinstance(entry_size, int)
+                    and entry_start == start
+                    and entry_start + entry_size - 1 == end
+                ):
+                    return _variable_constant_context(
+                        name, callback_variable_contexts
+                    )
+
+        if value_ranges:
+            candidates = []
+            for table in (
+                VA2_VARIABLE_TABLES.get(feature, {}),
+                ACTION2_VARIABLE_TABLES.get(feature, {}),
+            ):
+                for name, entry in table.items():
+                    context = _variable_constant_context(
+                        name, callback_variable_contexts
+                    )
+                    entry_start = entry.get("start", 0)
+                    entry_size = entry.get("size", 8)
+                    if (
+                        context is None
+                        or entry.get("var") != variable_id
+                        or entry_start != start
+                        or not isinstance(entry_size, int)
+                        or any(
+                            lower < 0 or upper >= 1 << entry_size
+                            for lower, upper in value_ranges
+                        )
+                    ):
+                        continue
+                    candidates.append((entry_size, context))
+            if candidates:
+                narrowest_size = min(size for size, _ in candidates)
+                contexts = {
+                    context
+                    for size, context in candidates
+                    if size == narrowest_size
+                }
+                if len(contexts) == 1:
+                    return next(iter(contexts))
+        return None
+
+    def context_from_target(target: ast.AST) -> str | None:
+        if isinstance(target, ast.Name):
+            return _variable_constant_context(
+                target.id, callback_variable_contexts
+            )
+        if (
+            isinstance(target, ast.Call)
+            and isinstance(target.func, ast.Name)
+            and target.func.id not in {"var", "getbits"}
+        ):
+            return _variable_constant_context(
+                target.func.id, callback_variable_contexts
+            )
+        return None
+
+    direct_context = context_from_target(expression)
+    if direct_context is not None:
+        return direct_context
+
     if (
         isinstance(expression, ast.Call)
         and isinstance(expression.func, ast.Name)
@@ -435,9 +572,7 @@ def _constant_context_for_expression(
         size = _ast_integer(expression.args[2])
         if start != 0 or size is None or size <= 0:
             return None
-        if not isinstance(expression.args[0], ast.Name):
-            return None
-        context = VARIABLE_CONSTANT_CONTEXTS.get(expression.args[0].id)
+        context = context_from_target(expression.args[0])
         prefixes = CONSTANT_CONTEXT_PREFIXES.get(context or "")
         values = [
             GLOBAL_CONSTANT_NUMBERS[name]
@@ -447,6 +582,28 @@ def _constant_context_for_expression(
         if values and max(values) < 1 << size:
             return context
         return None
+
+    if (
+        isinstance(expression, ast.Subscript)
+        and isinstance(expression.value, ast.Name)
+        and expression.value.id == "var"
+    ):
+        elts = (
+            expression.slice.elts
+            if isinstance(expression.slice, ast.Tuple)
+            else [expression.slice]
+        )
+        if not elts:
+            return None
+        variable_id = _ast_integer(elts[0])
+        if variable_id is None:
+            return None
+        start = _ast_integer(elts[1]) if len(elts) >= 2 else 0
+        mask = _ast_integer(elts[2]) if len(elts) >= 3 else 0xFFFFFFFF
+        if start is None or mask is None:
+            return None
+        return context_from_var_spec(variable_id, start, mask)
+
     if not (
         isinstance(expression, ast.Call)
         and isinstance(expression.func, ast.Name)
@@ -465,68 +622,16 @@ def _constant_context_for_expression(
     }
     start = keywords.get("shift", 0)
     mask = keywords.get("and", keywords.get("msk", 0xFF))
-    if (
-        start is None
-        or mask is None
-        or mask <= 0
-        or mask & (mask + 1)
-    ):
+    if start is None or mask is None:
         return None
-    end = start + mask.bit_length() - 1
-
-    for table in (
-        VA2_VARIABLE_TABLES.get(feature, {}),
-        ACTION2_VARIABLE_TABLES.get(feature, {}),
-    ):
-        for name, entry in table.items():
-            if entry.get("var") != variable_id:
-                continue
-            entry_start = entry.get("start", 0)
-            entry_size = entry.get("size", 8)
-            if (
-                isinstance(entry_start, int)
-                and isinstance(entry_size, int)
-                and entry_start == start
-                and entry_start + entry_size - 1 == end
-            ):
-                return VARIABLE_CONSTANT_CONTEXTS.get(name)
-
-    if value_ranges:
-        candidates = []
-        for table in (
-            VA2_VARIABLE_TABLES.get(feature, {}),
-            ACTION2_VARIABLE_TABLES.get(feature, {}),
-        ):
-            for name, entry in table.items():
-                context = VARIABLE_CONSTANT_CONTEXTS.get(name)
-                entry_start = entry.get("start", 0)
-                entry_size = entry.get("size", 8)
-                if (
-                    context is None
-                    or entry.get("var") != variable_id
-                    or entry_start != start
-                    or not isinstance(entry_size, int)
-                    or any(
-                        lower < 0
-                        or upper >= 1 << entry_size
-                        for lower, upper in value_ranges
-                    )
-                ):
-                    continue
-                candidates.append((entry_size, context))
-        if candidates:
-            narrowest_size = min(size for size, _ in candidates)
-            contexts = {
-                context
-                for size, context in candidates
-                if size == narrowest_size
-            }
-            if len(contexts) == 1:
-                return next(iter(contexts))
-    return None
+    return context_from_var_spec(variable_id, start, mask)
 
 
-def _format_expression_constants(code: str, feature: str) -> str:
+def _format_expression_constants(
+    code: str,
+    feature: str,
+    callback_variable_contexts: dict[str, str] | None = None,
+) -> str:
     try:
         parseable_code = re.sub(r"\band(?=\s*=)", "msk", code)
         tree = ast.parse(parseable_code, mode="eval")
@@ -545,6 +650,7 @@ def _format_expression_constants(code: str, feature: str) -> str:
                 ast.unparse(left),
                 feature,
                 [(right_integer, right_integer)],
+                callback_variable_contexts,
             )
             integer = right_integer
             candidate = right
@@ -555,6 +661,7 @@ def _format_expression_constants(code: str, feature: str) -> str:
                 [(left_integer, left_integer)]
                 if left_integer is not None
                 else None,
+                callback_variable_contexts,
             )
             integer = left_integer
             candidate = left
@@ -576,7 +683,7 @@ def _format_expression_constants(code: str, feature: str) -> str:
 
 
 def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
-    variable_file = Path(__file__).parent / "external_doc" / "action2var_variables.py"
+    variable_file = Path(__file__).resolve().parent.parent / "external_doc" / "action2var_variables.py"
     if not variable_file.is_file():
         return {}
 
@@ -704,7 +811,7 @@ ACTION2_VARIABLE_TABLES = _load_action2_variable_tables()
 
 
 def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
-    variable_file = Path(__file__).parent / "external_doc" / "va2vars.py"
+    variable_file = Path(__file__).resolve().parent.parent / "external_doc" / "va2vars.py"
     if not variable_file.is_file():
         return {}
 
@@ -816,7 +923,7 @@ VA2_VARIABLE_TABLES = _load_va2_variable_tables()
 
 
 def _load_action3_callback_names() -> dict[str, dict[int, str | None]]:
-    callback_file = Path(__file__).parent / "external_doc" / "action3_callbacks.py"
+    callback_file = Path(__file__).resolve().parent.parent / "external_doc" / "action3_callbacks.py"
     if not callback_file.is_file():
         return {}
 
@@ -1400,8 +1507,49 @@ def _industry_cargo_types(
     return entries, warning
 
 
+def _format_item_header(
+    feature: str,
+    item_name: str,
+    item_id: object,
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
+    item_key = (feature, str(item_id))
+    if declared_items is not None:
+        if item_key in declared_items:
+            return f"item({feature}, {item_name}) {{"
+        declared_items.add(item_key)
+    return f"item({feature}, {item_name}, {item_id}) {{"
+
+
+def _prior_declared_items(
+    node: Node,
+    all_nodes: list[Node],
+) -> set[tuple[str, str]]:
+    declared: set[tuple[str, str]] = set()
+    for candidate in all_nodes:
+        if candidate is node:
+            break
+        if candidate.kind == "Define":
+            args = get_arguments(candidate)
+            feature = _feature(args.get("feature", "UNKNOWN"))
+            item_id = args.get("id")
+            if item_id is not None:
+                declared.add((feature, str(item_id)))
+        elif candidate.kind == "Action3":
+            args = get_arguments(candidate)
+            feature = _feature(args.get("feature", "UNKNOWN"))
+            ids = args.get("ids", [])
+            if isinstance(ids, (list, tuple)):
+                for item_id in ids:
+                    if isinstance(item_id, int) and not isinstance(item_id, bool):
+                        declared.add((feature, str(item_id)))
+    return declared
+
+
 def _generate_industry_define(
-    industry_id: object, props: list[tuple[str, object]]
+    industry_id: object,
+    props: list[tuple[str, object]],
+    declared_items: set[tuple[str, str]] | None = None,
 ) -> str:
     props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
     prop_values = dict(props)
@@ -1416,7 +1564,12 @@ def _generate_industry_define(
             prefix = layout_blocks + "\n\n"
 
     lines = [
-        f"item(FEAT_INDUSTRIES, industry_{industry_id}, {industry_id}) {{",
+        _format_item_header(
+            "FEAT_INDUSTRIES",
+            f"industry_{industry_id}",
+            industry_id,
+            declared_items,
+        ),
         "    property {",
     ]
 
@@ -1701,7 +1854,10 @@ def _generate_industry_define(
     return prefix + item if prefix else item
 
 
-def generate_define(node: Node) -> str:
+def generate_define(
+    node: Node,
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
@@ -1714,7 +1870,9 @@ def generate_define(node: Node) -> str:
         )
 
     if feature == "FEAT_INDUSTRIES":
-        return _mark_generator_comments(_generate_industry_define(item_id, props))
+        return _mark_generator_comments(
+            _generate_industry_define(item_id, props, declared_items)
+        )
 
     # The source name is not an NML identifier. Generate a predictable one.
     if feature == "FEAT_INDUSTRYTILES":
@@ -1723,7 +1881,7 @@ def generate_define(node: Node) -> str:
         item_name = f"item_{str(item_id).replace('-', '_')}"
 
     lines = [
-        f"item({feature}, {item_name}, {item_id}) {{",
+        _format_item_header(feature, item_name, item_id, declared_items),
         "    property {",
     ]
 
@@ -2249,10 +2407,16 @@ def _grf_parameter_read(
     if mask == 0:
         return "0"
 
-    value = f"param[{parameter}]"
+    value = f"param[0x{parameter:02X}]"
     if shift == 0 and mask == 0xFFFFFFFF:
         return value
-    return f"(({value} >> {shift}) & 0x{mask:X})"
+
+    bit_count = min(mask.bit_length(), 32 - shift)
+    extracted = f"getbits({value}, {shift}, {bit_count})"
+    extracted_mask = mask & ((1 << bit_count) - 1)
+    if extracted_mask != (1 << bit_count) - 1:
+        return f"({extracted} & 0x{mask:X})"
+    return extracted
 
 
 def _va2_variable_expression(name: str, feature: str) -> str:
@@ -3129,6 +3293,7 @@ def _format_switch_expression(
     switch_ranges: list[tuple[int, int]] | None = None,
     default_range_exists: bool = False,
     allow_persistent_storage: bool = True,
+    callback_variable_contexts: dict[str, str] | None = None,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
@@ -3144,15 +3309,18 @@ def _format_switch_expression(
             _format_switch_expression(
                 statement,
                 feature,
-                switch_ranges,
-                default_range_exists,
+                switch_ranges if index == len(statements) - 1 else None,
+                default_range_exists if index == len(statements) - 1 else False,
                 allow_persistent_storage,
+                callback_variable_contexts,
             )[0]
-            for statement in statements
+            for index, statement in enumerate(statements)
         ]
         return f"[{', '.join(formatted_statements)}]", None
 
-    expression = _format_expression_constants(expression, feature)
+    expression = _format_expression_constants(
+        expression, feature, callback_variable_contexts
+    )
     expression = re.sub(r"\bu/\s*", " / ", expression)
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
     expression = re.sub(r"\bs>>\s*", " >> ", expression)
@@ -3518,7 +3686,194 @@ def _optimize_comparison_switch(
     return None
 
 
-def generate_switch(node: Node) -> str:
+def _parse_var_spec(
+    code: object,
+    default_mask: int = 0xFFFFFFFF,
+) -> tuple[int, int, int, int | None] | None:
+    if not isinstance(code, str):
+        return None
+    try:
+        parseable_code = re.sub(r"\band(?=\s*=)", "msk", code.strip())
+        expression = ast.parse(parseable_code, mode="eval").body
+    except SyntaxError:
+        return None
+
+    if (
+        isinstance(expression, ast.Subscript)
+        and isinstance(expression.value, ast.Name)
+        and expression.value.id == "var"
+    ):
+        elts = (
+            expression.slice.elts
+            if isinstance(expression.slice, ast.Tuple)
+            else [expression.slice]
+        )
+        if not elts:
+            return None
+        variable_id = _ast_integer(elts[0])
+        start = _ast_integer(elts[1]) if len(elts) >= 2 else 0
+        mask = _ast_integer(elts[2]) if len(elts) >= 3 else default_mask
+        param = _ast_integer(elts[3]) if len(elts) >= 4 else None
+        if variable_id is None or start is None or mask is None:
+            return None
+        if len(elts) >= 4 and param is None:
+            return None
+        return variable_id, start, mask, param
+
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "var"
+        and expression.args
+    ):
+        variable_id = _ast_integer(expression.args[0])
+        if variable_id is None:
+            return None
+        start = 0
+        mask = default_mask
+        param = None
+        for keyword in expression.keywords:
+            if keyword.arg == "shift":
+                parsed = _ast_integer(keyword.value)
+                if parsed is None:
+                    return None
+                start = parsed
+            elif keyword.arg in {"and", "msk"}:
+                parsed = _ast_integer(keyword.value)
+                if parsed is None:
+                    return None
+                mask = parsed
+            elif keyword.arg == "param":
+                parsed = _ast_integer(keyword.value)
+                if parsed is None:
+                    return None
+                param = parsed
+        return variable_id, start, mask, param
+
+    return None
+
+
+def _rewrite_industry_var_64_switch(
+    feature: str,
+    effective_code: object,
+    ranges_node: ast.AST | None,
+) -> tuple[str, list[tuple[int, int]], str | None] | None:
+    if feature != "FEAT_INDUSTRIES" or not isinstance(ranges_node, ast.Dict):
+        return None
+    spec = _parse_var_spec(effective_code, default_mask=0xFFFFFFFF)
+    if spec is None:
+        return None
+    variable_id, start, mask, param = spec
+    if (
+        variable_id != 0x64
+        or start != 0
+        or mask not in {0xFFFF, 0xFFFFFFFF}
+        or param is None
+        or not 0 <= param <= 0xFF
+    ):
+        return None
+    if not ranges_node.keys:
+        return None
+
+    parsed_ranges: list[tuple[int, int]] = []
+    for key_node in ranges_node.keys:
+        if key_node is None:
+            return None
+        bounds = _switch_range_bounds(key_node)
+        if bounds is None:
+            return None
+        parsed_ranges.append(bounds)
+
+    if param & 0x80:
+        arg_text = str(param & 0x7F)
+    else:
+        arg_text = f"{param}, 0"
+
+    if (
+        len(parsed_ranges) == 1
+        and parsed_ranges[0] == (mask, mask)
+    ):
+        note = (
+            f"// NOTE: Converted var[0x64] == 0x{mask:X} (no instance found) "
+            f"to industry_count({arg_text}) == 0; var 0x64 ignores the "
+            f"current industry instance if already built."
+        )
+        return f"industry_count({arg_text})", [(0, 0)], note
+
+    remapped_ranges = [
+        (
+            0xFFFF if low == 0xFFFFFFFF else low,
+            0xFFFF if high == 0xFFFFFFFF else high,
+        )
+        for low, high in parsed_ranges
+    ]
+    return f"industry_distance({arg_text})", remapped_ranges, None
+
+
+def _is_raw_transported_pct_expression(
+    feature: str,
+    effective_code: object,
+    ranges_node: ast.AST | None,
+) -> bool:
+    if feature != "FEAT_INDUSTRIES" or not isinstance(effective_code, str):
+        return False
+    stripped = effective_code.strip()
+    if stripped in {
+        "transported_last_month_pct_1",
+        "transported_last_month_pct_2",
+    }:
+        return True
+    spec = _parse_var_spec(stripped, default_mask=0xFF)
+    if spec is not None:
+        variable_id, start, mask, _ = spec
+        if (
+            variable_id in {0x9C, 0x9D, 0x71}
+            and start == 0
+            and mask in {0xFF, 0xFFFF, 0xFFFFFFFF}
+        ):
+            return True
+    if (
+        re.fullmatch(r"transported_last_month_pct\s*\(\s*CARGO_OUTPUT_[12]\s*\)", stripped)
+        and isinstance(ranges_node, ast.Dict)
+    ):
+        for key_node in ranges_node.keys:
+            if key_node is None:
+                continue
+            bounds = _switch_range_bounds(key_node)
+            if bounds is not None and bounds[1] > 100:
+                return True
+    return False
+
+
+def _scale_raw_pct_value(value: int) -> int:
+    clamped = max(0, min(255, value))
+    return (clamped * 101) // 256
+
+
+def _format_scaled_pct_key(bounds: tuple[int, int]) -> tuple[str, tuple[int, int]]:
+    low = _scale_raw_pct_value(bounds[0])
+    high = _scale_raw_pct_value(bounds[1])
+    if low == high:
+        return str(low), (low, high)
+    return f"{low} .. {high}", (low, high)
+
+
+def _format_range_bounds(bounds: tuple[int, int]) -> str:
+    def format_one(number: int) -> str:
+        if 0 <= number <= 9:
+            return str(number)
+        return f"0x{number:X}"
+
+    low, high = bounds
+    if low == high:
+        return format_one(low)
+    return f"{format_one(low)} .. {format_one(high)}"
+
+
+def generate_switch(
+    node: Node,
+    callback_variable_contexts: dict[str, str] | None = None,
+) -> str:
     args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
     args = get_arguments(node)
 
@@ -3529,47 +3884,112 @@ def generate_switch(node: Node) -> str:
 
     ranges_node = args_node.get("ranges")
     range_entries = []
+    switch_notes: list[str] = []
 
     default_node = args_node.get("default")
     optimized_range_entries = None
     optimized_default = None
     switch_ranges = None
-    if (
-        isinstance(code, str)
-        and re.fullmatch(r"\s*var\s*\(.*\)\s*", code, re.DOTALL)
-        and default_node is not None
-        and isinstance(ranges_node, ast.Dict)
-        and ranges_node.keys
-    ):
-        parsed_ranges = [
-            _switch_range_bounds(key_node)
-            for key_node in ranges_node.keys
-            if key_node is not None
-        ]
-        if len(parsed_ranges) == len(ranges_node.keys) and all(
-            bounds is not None for bounds in parsed_ranges
-        ):
-            switch_ranges = [
-                bounds for bounds in parsed_ranges if bounds is not None
-            ]
-    code_constant_context = _constant_context_for_expression(
-        code, feature, switch_ranges
+    effective_code = code
+    code_statements: list[str] = []
+    if isinstance(code, str):
+        code_statements = _split_switch_statements(code.strip())
+        if len(code_statements) > 1:
+            effective_code = code_statements[-1]
+
+    var64_rewrite = _rewrite_industry_var_64_switch(
+        feature, effective_code, ranges_node
     )
-    if isinstance(ranges_node, ast.Dict):
-        for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
-            if key_node is None:
-                continue
+    if var64_rewrite is not None:
+        replacement_expr, remapped_bounds, var64_note = var64_rewrite
+        if len(code_statements) > 1:
+            code = "\n".join(code_statements[:-1] + [replacement_expr])
+        else:
+            code = replacement_expr
+        effective_code = replacement_expr
+        if var64_note:
+            switch_notes.append(var64_note)
+        for bounds, value_node in zip(remapped_bounds, ranges_node.values):
             range_entries.append(
                 (
-                    _switch_range_key(key_node, code_constant_context),
+                    _format_range_bounds(bounds),
                     _switch_return_value(value_node),
                 )
             )
-    elif isinstance(ranges_node, ast.Constant) and isinstance(
-        ranges_node.value, dict
-    ):
-        for key, value in ranges_node.value.items():
-            range_entries.append((str(key), str(value)))
+    else:
+        if (
+            isinstance(effective_code, str)
+            and re.fullmatch(
+                r"\s*var\s*\(.*\)\s*|\s*var\s*\[.*\]\s*",
+                effective_code,
+                re.DOTALL,
+            )
+            and default_node is not None
+            and isinstance(ranges_node, ast.Dict)
+            and ranges_node.keys
+        ):
+            parsed_ranges = [
+                _switch_range_bounds(key_node)
+                for key_node in ranges_node.keys
+                if key_node is not None
+            ]
+            if len(parsed_ranges) == len(ranges_node.keys) and all(
+                bounds is not None for bounds in parsed_ranges
+            ):
+                switch_ranges = [
+                    bounds for bounds in parsed_ranges if bounds is not None
+                ]
+        code_constant_context = _constant_context_for_expression(
+            effective_code, feature, switch_ranges, callback_variable_contexts
+        )
+        scale_pct = _is_raw_transported_pct_expression(
+            feature, effective_code, ranges_node
+        )
+        if scale_pct:
+            pct_spec = _parse_var_spec(effective_code, default_mask=0xFF)
+            if pct_spec is not None and pct_spec[0] in {0x9C, 0x9D}:
+                replacement_expr = (
+                    "transported_last_month_pct(CARGO_OUTPUT_1)"
+                    if pct_spec[0] == 0x9C
+                    else "transported_last_month_pct(CARGO_OUTPUT_2)"
+                )
+                if len(code_statements) > 1:
+                    code = "\n".join(code_statements[:-1] + [replacement_expr])
+                else:
+                    code = replacement_expr
+                effective_code = replacement_expr
+        scaled_bounds_seen: list[tuple[int, int]] = []
+        if isinstance(ranges_node, ast.Dict):
+            for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+                if key_node is None:
+                    continue
+                bounds = _switch_range_bounds(key_node) if scale_pct else None
+                if scale_pct and bounds is not None:
+                    key_text, scaled_bounds = _format_scaled_pct_key(bounds)
+                    if any(
+                        not (scaled_bounds[1] < prev[0] or scaled_bounds[0] > prev[1])
+                        for prev in scaled_bounds_seen
+                    ):
+                        overlap_note = (
+                            "// TODO: Overlapping percentage ranges after "
+                            "0..255 -> 0..100% conversion (adjust boundary manually)."
+                        )
+                        if overlap_note not in switch_notes:
+                            switch_notes.append(overlap_note)
+                    scaled_bounds_seen.append(scaled_bounds)
+                else:
+                    key_text = _switch_range_key(key_node, code_constant_context)
+                range_entries.append(
+                    (
+                        key_text,
+                        _switch_return_value(value_node),
+                    )
+                )
+        elif isinstance(ranges_node, ast.Constant) and isinstance(
+            ranges_node.value, dict
+        ):
+            for key, value in ranges_node.value.items():
+                range_entries.append((str(key), str(value)))
 
     ast_range_entries = []
     if isinstance(ranges_node, ast.Dict):
@@ -3590,7 +4010,11 @@ def generate_switch(node: Node) -> str:
     )
     if optimized is not None:
         expression, optimized_range_entries, optimized_default = optimized
-        expression, expression_todo = _format_switch_expression(expression, feature)
+        expression, expression_todo = _format_switch_expression(
+            expression,
+            feature,
+            callback_variable_contexts=callback_variable_contexts,
+        )
         range_entries = optimized_range_entries or []
         range_entries = [
             (key, target)
@@ -3602,11 +4026,14 @@ def generate_switch(node: Node) -> str:
             feature,
             switch_ranges,
             default_node is not None,
+            callback_variable_contexts=callback_variable_contexts,
         )
 
     lines = [
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
     ]
+    for note in switch_notes:
+        lines.append(f"    {note}")
     if expression_todo:
         lines.append(f"    {expression_todo}")
 
@@ -4664,6 +5091,7 @@ def _generate_feature_action3(
     callback_names: dict[int, str | None],
     nodes_by_name: dict[str, Node],
     switches_by_ref_id: dict[int, list[str]],
+    declared_items: set[tuple[str, str]] | None = None,
 ) -> str:
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -4691,7 +5119,7 @@ def _generate_feature_action3(
         )
         lines.extend(
             [
-                f"item({feature}, {item_name}, {item_id}) {{",
+                _format_item_header(feature, item_name, item_id, declared_items),
                 "    graphics {",
             ]
         )
@@ -4744,7 +5172,11 @@ def _generate_feature_action3(
     return _mark_generator_comments("\n".join(lines))
 
 
-def generate_action3(node: Node, all_nodes: list[Node]) -> str:
+def generate_action3(
+    node: Node,
+    all_nodes: list[Node],
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
     nodes_by_name = {
         candidate.name: candidate
         for candidate in all_nodes
@@ -4779,6 +5211,7 @@ def generate_action3(node: Node, all_nodes: list[Node]) -> str:
             ACTION3_CALLBACK_NAMES.get(feature, {}),
             nodes_by_name,
             switches_by_ref_id,
+            declared_items,
         )
     if feature not in ACTION3_FEATURE_NAMES.values():
         return generate_stub(node)
@@ -4802,6 +5235,7 @@ def generate_action3(node: Node, all_nodes: list[Node]) -> str:
             callback_names,
             nodes_by_name,
             switches_by_ref_id,
+            declared_items,
         )
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -4818,7 +5252,12 @@ def generate_action3(node: Node, all_nodes: list[Node]) -> str:
         lines.extend(
             [
                 "// This item maps callback bindings from the original Action3.",
-                f"item(FEAT_INDUSTRIES, industry_{industry_id}, {industry_id}) {{",
+                _format_item_header(
+                    "FEAT_INDUSTRIES",
+                    f"industry_{industry_id}",
+                    industry_id,
+                    declared_items,
+                ),
                 "    graphics {",
             ]
         )
@@ -4890,7 +5329,7 @@ def generate_industry_production_callback(node: Node) -> str:
             and all(value == 0 for value in outputs)
             and do_again == 0
         ):
-            lines.append(f"produce({callback_name}, [], []);")
+            lines.append(f"produce({callback_name}, [], [])")
         else:
             lines.append(
                 f"// TODO: Version 0 fixed-cargo production callback "
@@ -4983,18 +5422,121 @@ def generate_industry_production_callback(node: Node) -> str:
     return _mark_generator_comments("\n".join(lines))
 
 
-def generate_node(node: Node, all_nodes: list[Node] | None = None) -> str:
+def _collect_switch_callback_contexts(
+    all_nodes: list[Node],
+) -> dict[str, dict[str, str]]:
+    nodes_by_name = {
+        candidate.name: candidate
+        for candidate in all_nodes
+        if candidate.name is not None
+    }
+    contexts_by_switch: dict[str, list[dict[str, str] | None]] = {}
+
+    def walk_switches(root_name: str, context: dict[str, str] | None) -> None:
+        stack = [root_name]
+        visited: set[str] = set()
+        while stack:
+            current_name = stack.pop()
+            if current_name in visited:
+                continue
+            visited.add(current_name)
+            candidate = nodes_by_name.get(current_name)
+            if candidate is None or candidate.kind != "Switch":
+                continue
+            contexts_by_switch.setdefault(current_name, []).append(context)
+            for keyword in candidate.call.keywords:
+                if keyword.arg == "default" and isinstance(
+                    keyword.value, ast.Name
+                ):
+                    stack.append(keyword.value.id)
+                elif keyword.arg == "ranges" and isinstance(
+                    keyword.value, ast.Dict
+                ):
+                    for value_node in keyword.value.values:
+                        if isinstance(value_node, ast.Name):
+                            stack.append(value_node.id)
+
+    for node in all_nodes:
+        if node.kind != "Action3":
+            continue
+        args = get_arguments(node)
+        feature = _feature(args.get("feature", "UNKNOWN"))
+        dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+        if dispatcher is None:
+            continue
+        _, callback_ranges, dispatcher_default = dispatcher
+        if isinstance(dispatcher_default, ast.Name):
+            walk_switches(dispatcher_default.id, None)
+        for key_node, target_node in callback_ranges:
+            if not isinstance(target_node, ast.Name):
+                continue
+            bounds = _switch_range_bounds(key_node)
+            if bounds is None:
+                walk_switches(target_node.id, None)
+                continue
+            low, high = bounds
+            if high - low > 16:
+                walk_switches(target_node.id, None)
+                continue
+            contexts = [
+                CALLBACK_VARIABLE_CONSTANT_CONTEXTS.get((feature, cb_id))
+                for cb_id in range(low, high + 1)
+            ]
+            if (
+                contexts
+                and contexts[0] is not None
+                and all(ctx == contexts[0] for ctx in contexts)
+            ):
+                walk_switches(target_node.id, contexts[0])
+            else:
+                walk_switches(target_node.id, None)
+
+    resolved: dict[str, dict[str, str]] = {}
+    for switch_name, context_list in contexts_by_switch.items():
+        first = context_list[0]
+        if first is not None and all(ctx == first for ctx in context_list):
+            resolved[switch_name] = first
+    return resolved
+
+
+def generate_node(
+    node: Node,
+    all_nodes: list[Node] | None = None,
+    switch_callback_contexts: dict[str, dict[str, str]] | None = None,
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
     context_nodes = all_nodes or [node]
     if node.kind == "Comment":
         return generate_comment(node)
     if node.kind == "Define":
-        return generate_define(node)
+        item_set = (
+            declared_items
+            if declared_items is not None
+            else (_prior_declared_items(node, all_nodes) if all_nodes is not None else None)
+        )
+        return generate_define(node, item_set)
     if node.kind == "IndustryProductionCallback":
         return generate_industry_production_callback(node)
     if node.kind == "Switch":
-        return generate_switch(node)
+        if switch_callback_contexts is None and any(
+            candidate.kind == "Action3" for candidate in context_nodes
+        ):
+            switch_callback_contexts = _collect_switch_callback_contexts(
+                context_nodes
+            )
+        callback_contexts = (
+            switch_callback_contexts.get(node.name)
+            if switch_callback_contexts and node.name
+            else None
+        )
+        return generate_switch(node, callback_contexts)
     if node.kind == "Action3":
-        return generate_action3(node, context_nodes)
+        item_set = (
+            declared_items
+            if declared_items is not None
+            else (_prior_declared_items(node, all_nodes) if all_nodes is not None else None)
+        )
+        return generate_action3(node, context_nodes, item_set)
     if node.kind == "Action1":
         return generate_action1(node, context_nodes)
     if node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout"}:
