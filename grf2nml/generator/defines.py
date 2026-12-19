@@ -986,6 +986,52 @@ def generate_define(
     return _mark_generator_comments("\n".join(lines))
 
 
+def _format_callback_amount(value: object) -> str:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return value
+    return "0"
+
+
+def _format_callback_register_amount(register: object) -> str | None:
+    if isinstance(register, bool):
+        return None
+    if isinstance(register, int):
+        return f"LOAD_TEMP(0x{register:X})"
+    if isinstance(register, str):
+        return register
+    return None
+
+
+def _format_callback_register_pair(
+    prefix: str, index: int, register: object
+) -> str | None:
+    amount = _format_callback_register_amount(register)
+    if amount is None:
+        return None
+    return f"{prefix}_{index}: {amount};"
+
+
+def _format_produce_call(
+    callback_name: str,
+    consume_pairs: list[str],
+    produce_pairs: list[str],
+    run_again: str,
+) -> str:
+    lines = [f"produce({callback_name},"]
+    lines.append(
+        "    [" + " ".join(consume_pairs) + "],"
+        if consume_pairs
+        else "    [],"
+    )
+    lines.append("    [" + " ".join(produce_pairs) + "],")
+    lines.append(f"    {run_again})")
+    return _mark_generator_comments("\n".join(lines))
+
+
 def generate_industry_production_callback(
     node: Node,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
@@ -998,70 +1044,60 @@ def generate_industry_production_callback(
     do_again = args.get("do_again", 0)
     table = _coerce_cargo_table(cargo_labels)
 
-    lines = [
-        f"// IndustryProductionCallback version {version}",
-    ]
-
     if version == 0:
-        if (
-            isinstance(inputs, (tuple, list))
-            and isinstance(outputs, (tuple, list))
-            and all(value == 0 for value in inputs)
-            and all(value == 0 for value in outputs)
-            and do_again == 0
-        ):
-            lines.append(f"produce({callback_name}, [], [])")
-        else:
-            lines.append(
-                f"// TODO: Version 0 fixed-cargo production callback "
-                f"requires cargo labels; inputs={inputs!r}, "
-                f"outputs={outputs!r}, do_again={do_again!r}"
-            )
-        return _mark_generator_comments("\n".join(lines))
+        consume_pairs = []
+        if isinstance(inputs, (tuple, list)):
+            for index, amount in enumerate(inputs[:3], start=1):
+                consume_pairs.append(
+                    f"CARGO_INPUT_{index}: {_format_callback_amount(amount)};"
+                )
+
+        produce_pairs = []
+        if isinstance(outputs, (tuple, list)):
+            for index, amount in enumerate(outputs[:2], start=1):
+                produce_pairs.append(
+                    f"CARGO_OUTPUT_{index}: {_format_callback_amount(amount)};"
+                )
+
+        return _format_produce_call(
+            callback_name,
+            consume_pairs,
+            produce_pairs,
+            _format_callback_amount(do_again),
+        )
 
     if version == 1:
         consume_pairs = []
         if isinstance(inputs, (tuple, list)):
             for index, register in enumerate(inputs[:3], start=1):
-                if isinstance(register, int) and not isinstance(register, bool):
-                    consume_pairs.append(
-                        f"CARGO_INPUT_{index}: LOAD_TEMP(0x{register:X});"
-                    )
+                pair = _format_callback_register_pair(
+                    "CARGO_INPUT", index, register
+                )
+                if pair is not None:
+                    consume_pairs.append(pair)
 
         produce_pairs = []
         if isinstance(outputs, (tuple, list)):
             for index, register in enumerate(outputs[:2], start=1):
-                if isinstance(register, int) and not isinstance(register, bool):
-                    produce_pairs.append(
-                        f"CARGO_OUTPUT_{index}: LOAD_TEMP(0x{register:X});"
-                    )
+                pair = _format_callback_register_pair(
+                    "CARGO_OUTPUT", index, register
+                )
+                if pair is not None:
+                    produce_pairs.append(pair)
 
-        lines.append(
-            "// Version 1: input register numbers define consumed cargo amounts;"
-        )
-        lines.append(
-            "// output register numbers define produced cargo amounts."
-        )
-        lines.append(
-            "// TODO: Replace CARGO_INPUT_* and CARGO_OUTPUT_* placeholders "
-            "with cargo labels from the industry's cargo_types property."
-        )
-        lines.append(f"produce({callback_name},")
-        lines.append(
-            "    [" + " ".join(consume_pairs) + "],"
-            if consume_pairs
-            else "    [],"
-        )
-        lines.append(
-            "    [" + " ".join(produce_pairs) + "]"
-            if produce_pairs
-            else "    []"
-        )
         if isinstance(do_again, int) and not isinstance(do_again, bool):
-            lines.append(f"    , LOAD_TEMP(0x{do_again:X}))")
+            run_again = f"LOAD_TEMP(0x{do_again:X})"
         else:
-            lines.append(")")
-        return _mark_generator_comments("\n".join(lines))
+            run_again = _format_callback_amount(do_again)
+
+        return _format_produce_call(
+            callback_name,
+            consume_pairs,
+            produce_pairs,
+            run_again,
+        )
+
+    lines: list[str] = []
 
     if version == 2:
         consume_pairs = []
