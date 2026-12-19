@@ -18,6 +18,18 @@ logger = get_logger("sprites")
 
 
 @dataclass(frozen=True)
+class _Action1Entry:
+    """Wstępnie obliczone informacje o węźle Action1 dla szybkiego wyszukiwania."""
+    node: Node
+    feature: str | None
+    line: int
+    first_set: int
+    set_count: int
+    sprite_count: int
+    spriteset_name: str | None
+
+
+@dataclass(frozen=True)
 class FileSpriteInfo:
     zoom: str | None
     bit_depth: str
@@ -273,8 +285,13 @@ def _spriteset_name(filename: str) -> str:
     return f"{name}_sprites"
 
 
-def _action1_spriteset_name(node: Node, all_nodes: list[Node]) -> str | None:
-    image_paths = _image_file_paths(all_nodes)
+def _action1_spriteset_name(
+    node: Node,
+    all_nodes: list[Node],
+    image_paths: dict[str, str] | None = None,
+) -> str | None:
+    if image_paths is None:
+        image_paths = _image_file_paths(all_nodes)
     for helper in _sprite_helpers(node, all_nodes):
         if helper.kind != "FileSprite":
             continue
@@ -282,6 +299,54 @@ def _action1_spriteset_name(node: Node, all_nodes: list[Node]) -> str | None:
         if sprite is not None:
             return _spriteset_name(sprite.filename)
     return None
+
+
+def _build_action1_index(
+    all_nodes: list[Node],
+    image_paths: dict[str, str],
+) -> list[_Action1Entry]:
+    """Buduje wstępnie obliczony indeks węzłów Action1.
+
+    Unika wielokrotnego skanowania all_nodes, wywoływania _keyword_values
+    i get_arguments dla każdego odwołania do SpriteRef.
+    """
+    entries: list[_Action1Entry] = []
+    for node in all_nodes:
+        if node.kind != "Action1":
+            continue
+        arguments = _keyword_values(node.call)
+        candidate_feature = arguments.get("feature")
+        feature = (
+            ast.unparse(candidate_feature) if candidate_feature is not None else None
+        )
+        counts = _action1_counts(node)
+        if counts is None:
+            continue
+        set_count, sprite_count = counts
+        first_set_node = arguments.get("first_set")
+        if (
+            first_set_node is None
+            or isinstance(first_set_node, ast.Constant)
+            and first_set_node.value is None
+        ):
+            first_set = 0
+        else:
+            first_set = _integer_expression(first_set_node)
+            if first_set is None:
+                continue
+        spriteset_name = _action1_spriteset_name(node, all_nodes, image_paths)
+        entries.append(
+            _Action1Entry(
+                node=node,
+                feature=feature,
+                line=node.line,
+                first_set=first_set,
+                set_count=set_count,
+                sprite_count=sprite_count,
+                spriteset_name=spriteset_name,
+            )
+        )
+    return entries
 
 
 def _keyword_values(call: ast.Call) -> dict[str, ast.AST]:
@@ -307,35 +372,47 @@ def _action1_sprite_reference(
     feature: str | None,
     layout: Node,
     all_nodes: list[Node],
+    action1_index: list[_Action1Entry] | None = None,
 ) -> tuple[str | None, str | None]:
     matches = []
-    for candidate in all_nodes:
-        if candidate.kind != "Action1" or candidate.line >= layout.line:
-            continue
-        arguments = _keyword_values(candidate.call)
-        candidate_feature = arguments.get("feature")
-        if feature is not None and (
-            candidate_feature is None
-            or ast.unparse(candidate_feature) != feature
-        ):
-            continue
-        counts = _action1_counts(candidate)
-        if counts is None:
-            continue
-        set_count, sprite_count = counts
-        first_set_node = arguments.get("first_set")
-        if (
-            first_set_node is None
-            or isinstance(first_set_node, ast.Constant)
-            and first_set_node.value is None
-        ):
-            first_set = 0
-        else:
-            first_set = _integer_expression(first_set_node)
-            if first_set is None:
+    if action1_index is not None:
+        for entry in action1_index:
+            if entry.line >= layout.line:
                 continue
-        if first_set <= sprite_id < first_set + set_count:
-            matches.append((candidate.line, candidate, first_set, sprite_count))
+            if feature is not None and entry.feature != feature:
+                continue
+            if entry.first_set <= sprite_id < entry.first_set + entry.set_count:
+                matches.append(
+                    (entry.line, entry.node, entry.first_set, entry.sprite_count)
+                )
+    else:
+        for candidate in all_nodes:
+            if candidate.kind != "Action1" or candidate.line >= layout.line:
+                continue
+            arguments = _keyword_values(candidate.call)
+            candidate_feature = arguments.get("feature")
+            if feature is not None and (
+                candidate_feature is None
+                or ast.unparse(candidate_feature) != feature
+            ):
+                continue
+            counts = _action1_counts(candidate)
+            if counts is None:
+                continue
+            set_count, sprite_count = counts
+            first_set_node = arguments.get("first_set")
+            if (
+                first_set_node is None
+                or isinstance(first_set_node, ast.Constant)
+                and first_set_node.value is None
+            ):
+                first_set = 0
+            else:
+                first_set = _integer_expression(first_set_node)
+                if first_set is None:
+                    continue
+            if first_set <= sprite_id < first_set + set_count:
+                matches.append((candidate.line, candidate, first_set, sprite_count))
 
     if not matches:
         feature_label = f" for {feature}" if feature is not None else ""
@@ -345,7 +422,17 @@ def _action1_sprite_reference(
         )
 
     _, action1, first_set, sprite_count = max(matches, key=lambda match: match[0])
-    spriteset_name = _action1_spriteset_name(action1, all_nodes)
+    if action1_index is not None:
+        spriteset_name = next(
+            (
+                entry.spriteset_name
+                for entry in action1_index
+                if entry.node is action1
+            ),
+            None,
+        )
+    else:
+        spriteset_name = _action1_spriteset_name(action1, all_nodes)
     if spriteset_name is None:
         return None, f"Action1 spriteset containing id {sprite_id} has no usable FileSprite."
 
@@ -373,6 +460,8 @@ def _sprite_ref_output(
     layout: Node,
     all_nodes: list[Node],
     part_kind: str,
+    image_paths: dict[str, str] | None = None,
+    action1_index: list[_Action1Entry] | None = None,
 ) -> tuple[str | None, list[str], list[str]]:
     if not (
         isinstance(sprite_node, ast.Call)
@@ -415,6 +504,7 @@ def _sprite_ref_output(
             feature,
             layout,
             all_nodes,
+            action1_index,
         )
         if error is not None:
             return None, [], [error]
@@ -512,6 +602,8 @@ def _render_layout_part(
     layout: Node,
     all_nodes: list[Node],
     warnings: list[str],
+    image_paths: dict[str, str] | None = None,
+    action1_index: list[_Action1Entry] | None = None,
 ) -> list[str] | None:
     fields = _layout_fields(part_node)
     if fields is None:
@@ -528,6 +620,8 @@ def _render_layout_part(
         layout,
         all_nodes,
         part_kind,
+        image_paths,
+        action1_index,
     )
     warnings.extend(sprite_warnings)
     if sprite is None:
@@ -714,6 +808,8 @@ def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
             layout_name = f"_{layout_name}"
 
     warnings = []
+    image_paths = _image_file_paths(all_nodes)
+    action1_index = _build_action1_index(all_nodes, image_paths)
     ground_node = arguments.get("ground")
     if ground_node is None:
         return f"/// TODO: Sprite layout {layout_name} has no ground sprite"
@@ -724,6 +820,8 @@ def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
         node,
         all_nodes,
         warnings,
+        image_paths,
+        action1_index,
     )
     if ground is None:
         return "\n".join(f"/// TODO: {warning}" for warning in warnings)
@@ -746,6 +844,8 @@ def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
                 node,
                 all_nodes,
                 warnings,
+                image_paths,
+                action1_index,
             )
             if building is not None:
                 parts.append(building)
@@ -775,6 +875,8 @@ def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
                     node,
                     all_nodes,
                     warnings,
+                    image_paths,
+                    action1_index,
                 )
                 if building is not None:
                     parts.append(building)
