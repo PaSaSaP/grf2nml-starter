@@ -8,6 +8,11 @@ from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _format_item_header
 from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
+from .references import (
+    build_action2_maps,
+    is_action2_node,
+    resolve_action2_name,
+)
 from ..logging import get_logger, Progress
 from ..parser import Node, get_arguments
 from .switches import _switch_range_bounds
@@ -15,41 +20,27 @@ from .switches import _switch_range_bounds
 logger = get_logger("action3")
 
 
-def _node_switch_ref_id(node: Node) -> int | None:
-    if node.kind != "Switch":
-        return None
-    for keyword in node.call.keywords:
-        if keyword.arg == "ref_id":
-            return _ast_integer(keyword.value)
-    return None
-
-
 def _action3_target(
     value: ast.AST,
     nodes_by_name: dict[str, Node],
-    switches_by_ref_id: dict[int, list[str]],
+    action2_by_ref_id: dict[int, list[str]],
 ) -> str:
+    target_name = resolve_action2_name(
+        value, nodes_by_name, action2_by_ref_id
+    )
+    if target_name is not None:
+        return f"{target_name};"
+
     if isinstance(value, ast.Name):
-        target_node = nodes_by_name.get(value.id)
-        if target_node is not None and target_node.kind == "Switch":
-            return f"{value.id};"
         return f"// TODO: Unresolved Action2 switch reference {value.id!r}"
 
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
         if value.func.id == "CB" and len(value.args) == 1:
             return f"return {ast.unparse(value.args[0])};"
         if value.func.id == "Ref" and len(value.args) == 1:
-            reference_id = _ast_integer(value.args[0])
-            matching_switches = (
-                switches_by_ref_id.get(reference_id, [])
-                if reference_id is not None
-                else []
-            )
-            if len(matching_switches) == 1:
-                return f"{matching_switches[0]};"
             return (
                 f"// TODO: Cannot resolve Action2 Ref({ast.unparse(value.args[0])}) "
-                "to a unique switch"
+                "to a unique Action2"
             )
         return f"// TODO: Unsupported Action3 target {ast.unparse(value)}"
 
@@ -168,7 +159,7 @@ def _generate_feature_action3(
     | None,
     callback_names: dict[int, str | None],
     nodes_by_name: dict[str, Node],
-    switches_by_ref_id: dict[int, list[str]],
+    action2_by_ref_id: dict[int, list[str]],
     declared_items: set[tuple[str, str]] | None = None,
 ) -> str:
     ids = args.get("ids", [])
@@ -180,7 +171,7 @@ def _generate_feature_action3(
         None,
     )
     default_target = (
-        _action3_target(default_node, nodes_by_name, switches_by_ref_id)
+        _action3_target(default_node, nodes_by_name, action2_by_ref_id)
         if default_node is not None
         else f"// TODO: {feature} Action3 has no default target"
     )
@@ -235,14 +226,14 @@ def _generate_feature_action3(
                 callback_target = _action3_target(
                     target_node,
                     nodes_by_name,
-                    switches_by_ref_id,
+                    action2_by_ref_id,
                 )
                 lines.append(f"        {callback_name}: {callback_target}")
             if dispatcher_default is not None:
                 item_default = _action3_target(
                     dispatcher_default,
                     nodes_by_name,
-                    switches_by_ref_id,
+                    action2_by_ref_id,
                 )
                 lines.append(f"        default: {item_default}")
 
@@ -254,17 +245,12 @@ def generate_action3(
     node: Node,
     all_nodes: list[Node],
     declared_items: set[tuple[str, str]] | None = None,
+    action2_nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
 ) -> str:
-    nodes_by_name = {
-        candidate.name: candidate
-        for candidate in all_nodes
-        if candidate.name is not None
-    }
-    switches_by_ref_id: dict[int, list[str]] = {}
-    for candidate in all_nodes:
-        reference_id = _node_switch_ref_id(candidate)
-        if reference_id is not None and candidate.name is not None:
-            switches_by_ref_id.setdefault(reference_id, []).append(candidate.name)
+    if action2_nodes_by_name is None or action2_by_ref_id is None:
+        action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
+    nodes_by_name = action2_nodes_by_name
 
     feature_node = next(
         (keyword.value for keyword in node.call.keywords if keyword.arg == "feature"),
@@ -288,7 +274,7 @@ def generate_action3(
             dispatcher,
             ACTION3_CALLBACK_NAMES.get(feature, {}),
             nodes_by_name,
-            switches_by_ref_id,
+            action2_by_ref_id,
             declared_items,
         )
     if feature not in ACTION3_FEATURE_NAMES.values():
@@ -312,13 +298,21 @@ def generate_action3(
             dispatcher,
             callback_names,
             nodes_by_name,
-            switches_by_ref_id,
+            action2_by_ref_id,
             declared_items,
         )
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
         return "/// TODO: Industry Action3 has no decodable IDs"
     lines = []
+    default_node = next(
+        (
+            keyword.value
+            for keyword in node.call.keywords
+            if keyword.arg == "default"
+        ),
+        None,
+    )
     if dispatcher is not None:
         dispatcher_name, callback_ranges, dispatcher_default = dispatcher
 
@@ -367,7 +361,7 @@ def generate_action3(
                 target = _action3_target(
                     target_node,
                     nodes_by_name,
-                    switches_by_ref_id,
+                    action2_by_ref_id,
                 )
                 lines.append(f"        {callback_name}: {target}")
 
@@ -375,55 +369,88 @@ def generate_action3(
                 default_target = _action3_target(
                     dispatcher_default,
                     nodes_by_name,
-                    switches_by_ref_id,
+                    action2_by_ref_id,
                 )
                 lines.append(f"        default: {default_target}")
         else:
-            lines.append(
-                "        // TODO: Cannot resolve the Action3 callback dispatcher"
-            )
+            if default_node is not None:
+                default_target = _action3_target(
+                    default_node,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                )
+                if default_target.startswith("// TODO:"):
+                    lines.append(f"        {default_target}")
+                else:
+                    lines.append(f"        default: {default_target}")
+            else:
+                lines.append(
+                    "        // TODO: Cannot resolve the Action3 callback dispatcher"
+                )
         lines.extend(["    }", "}"])
 
     return _mark_generator_comments("\n".join(lines))
 
 
+def _walk_action2_contexts(
+    root_name: str,
+    nodes_by_name: dict[str, Node],
+    action2_by_ref_id: dict[int, list[str]],
+    contexts_by_action2: dict[str, list[dict[str, str] | None]],
+    context: dict[str, str] | None,
+) -> None:
+    stack = [root_name]
+    visited: set[str] = set()
+    while stack:
+        current_name = stack.pop()
+        if current_name in visited:
+            continue
+        visited.add(current_name)
+        candidate = nodes_by_name.get(current_name)
+        if candidate is None or not is_action2_node(candidate):
+            continue
+        contexts_by_action2.setdefault(current_name, []).append(context)
+        for keyword in candidate.call.keywords:
+            if keyword.arg == "default":
+                target = resolve_action2_name(
+                    keyword.value, nodes_by_name, action2_by_ref_id
+                )
+                if target is not None:
+                    stack.append(target)
+            elif keyword.arg == "ranges" and isinstance(keyword.value, ast.Dict):
+                for value_node in keyword.value.values:
+                    target = resolve_action2_name(
+                        value_node, nodes_by_name, action2_by_ref_id
+                    )
+                    if target is not None:
+                        stack.append(target)
+            elif keyword.arg == "groups" and isinstance(keyword.value, ast.List):
+                for element in keyword.value.elts:
+                    target = resolve_action2_name(
+                        element, nodes_by_name, action2_by_ref_id
+                    )
+                    if target is not None:
+                        stack.append(target)
+
+
 def _collect_switch_callback_contexts(
     all_nodes: list[Node],
 ) -> dict[str, dict[str, str]]:
-    nodes_by_name = {
-        candidate.name: candidate
-        for candidate in all_nodes
-        if candidate.name is not None
-    }
-    contexts_by_switch: dict[str, list[dict[str, str] | None]] = {}
+    nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
+    contexts_by_action2: dict[str, list[dict[str, str] | None]] = {}
 
     action3_nodes = [n for n in all_nodes if n.kind == "Action3"]
     logger.debug("Found %d Action3 nodes for callback context collection", len(action3_nodes))
     progress = Progress(logger, "callback contexts", total=len(action3_nodes))
 
     def walk_switches(root_name: str, context: dict[str, str] | None) -> None:
-        stack = [root_name]
-        visited: set[str] = set()
-        while stack:
-            current_name = stack.pop()
-            if current_name in visited:
-                continue
-            visited.add(current_name)
-            candidate = nodes_by_name.get(current_name)
-            if candidate is None or candidate.kind != "Switch":
-                continue
-            contexts_by_switch.setdefault(current_name, []).append(context)
-            for keyword in candidate.call.keywords:
-                if keyword.arg == "default" and isinstance(
-                    keyword.value, ast.Name
-                ):
-                    stack.append(keyword.value.id)
-                elif keyword.arg == "ranges" and isinstance(
-                    keyword.value, ast.Dict
-                ):
-                    for value_node in keyword.value.values:
-                        if isinstance(value_node, ast.Name):
-                            stack.append(value_node.id)
+        _walk_action2_contexts(
+            root_name,
+            nodes_by_name,
+            action2_by_ref_id,
+            contexts_by_action2,
+            context,
+        )
 
     action3_index = 0
     for node in all_nodes:
@@ -436,18 +463,24 @@ def _collect_switch_callback_contexts(
         if dispatcher is None:
             continue
         _, callback_ranges, dispatcher_default = dispatcher
-        if isinstance(dispatcher_default, ast.Name):
-            walk_switches(dispatcher_default.id, None)
+        default_target = resolve_action2_name(
+            dispatcher_default, nodes_by_name, action2_by_ref_id
+        )
+        if default_target is not None:
+            walk_switches(default_target, None)
         for key_node, target_node in callback_ranges:
-            if not isinstance(target_node, ast.Name):
+            target_name = resolve_action2_name(
+                target_node, nodes_by_name, action2_by_ref_id
+            )
+            if target_name is None:
                 continue
             bounds = _switch_range_bounds(key_node)
             if bounds is None:
-                walk_switches(target_node.id, None)
+                walk_switches(target_name, None)
                 continue
             low, high = bounds
             if high - low > 16:
-                walk_switches(target_node.id, None)
+                walk_switches(target_name, None)
                 continue
             contexts = [
                 CALLBACK_VARIABLE_CONSTANT_CONTEXTS.get((feature, cb_id))
@@ -458,14 +491,14 @@ def _collect_switch_callback_contexts(
                 and contexts[0] is not None
                 and all(ctx == contexts[0] for ctx in contexts)
             ):
-                walk_switches(target_node.id, contexts[0])
+                walk_switches(target_name, contexts[0])
             else:
-                walk_switches(target_node.id, None)
+                walk_switches(target_name, None)
         progress.tick(action3_index, f"processed Action3 {node.name}")
 
     resolved: dict[str, dict[str, str]] = {}
-    for switch_name, context_list in contexts_by_switch.items():
+    for action2_name, context_list in contexts_by_action2.items():
         first = context_list[0]
         if first is not None and all(ctx == first for ctx in context_list):
-            resolved[switch_name] = first
+            resolved[action2_name] = first
     return resolved

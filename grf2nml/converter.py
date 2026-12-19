@@ -8,6 +8,7 @@ from .cargotable import CargoTable, load_cargotable
 from .logging import get_logger, Progress, setup_logging
 from .parser import parse_file, ParseError
 from .generator import _collect_switch_callback_contexts, generate_node
+from .generator.references import build_action2_maps
 
 logger = get_logger("converter")
 
@@ -91,6 +92,7 @@ def convert(
         "Rozwiązano %d kontekstów switch dla callbacków",
         len(switch_callback_contexts),
     )
+    action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
 
     # Etap 3: generowanie NML dla każdego węzła
     sprite_kinds = {
@@ -117,6 +119,8 @@ def convert(
             switch_callback_contexts,
             declared_items,
             cargo_labels=cargo_table_obj,
+            action2_nodes_by_name=action2_nodes_by_name,
+            action2_by_ref_id=action2_by_ref_id,
         )
         if chunk:
             chunks.append(chunk)

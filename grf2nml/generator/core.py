@@ -5,6 +5,7 @@ from .comments import generate_comment, generate_stub
 from .defines import _prior_declared_items, generate_define, generate_industry_production_callback
 from ..parser import Node
 from .random_switches import generate_random_switch
+from .references import build_action2_maps
 from .sprites import (
     generate_action1,
     generate_replace_old_sprites,
@@ -19,8 +20,19 @@ def generate_node(
     switch_callback_contexts: dict[str, dict[str, str]] | None = None,
     declared_items: set[tuple[str, str]] | None = None,
     cargo_labels=None,
+    action2_nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
 ) -> str:
     kind = node.kind
+
+    if action2_nodes_by_name is None or action2_by_ref_id is None:
+        if all_nodes is not None:
+            action2_nodes_by_name, action2_by_ref_id = build_action2_maps(
+                all_nodes
+            )
+        else:
+            action2_nodes_by_name = None
+            action2_by_ref_id = None
 
     if kind == "Comment":
         return generate_comment(node)
@@ -34,7 +46,13 @@ def generate_node(
             if declared_items is not None
             else (_prior_declared_items(node, all_nodes) if all_nodes is not None else None)
         )
-        return generate_action3(node, all_nodes, item_set)
+        return generate_action3(
+            node,
+            all_nodes,
+            item_set,
+            action2_nodes_by_name,
+            action2_by_ref_id,
+        )
 
     if kind == "Switch":
         if switch_callback_contexts is None and any(
@@ -46,10 +64,20 @@ def generate_node(
         contexts = None
         if switch_callback_contexts and node.name:
             contexts = switch_callback_contexts.get(node.name)
-        return generate_switch(node, contexts, cargo_labels)
+        return generate_switch(
+            node,
+            contexts,
+            cargo_labels,
+            action2_nodes_by_name,
+            action2_by_ref_id,
+        )
 
     if kind == "RandomSwitch":
-        return generate_random_switch(node)
+        return generate_random_switch(
+            node,
+            action2_nodes_by_name,
+            action2_by_ref_id,
+        )
 
     if kind == "Action1":
         return generate_action1(node, all_nodes)

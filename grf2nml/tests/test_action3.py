@@ -151,6 +151,158 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("default: ref_255_7;", output)
         self.assertNotIn("default: ref_255_8;", output)
 
+    def test_expands_action3_dispatcher_with_cross_type_targets(self) -> None:
+        dispatcher = make_node(
+            "dispatcher = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x28: random_target, 0x29: switch_target}, "
+            "default=random_default)",
+            1,
+        )
+        random_target = make_node(
+            "random_target = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            2,
+        )
+        switch_target = make_node(
+            "switch_target = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            3,
+        )
+        random_default = make_node(
+            "random_default = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            4,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=dispatcher)",
+            5,
+        )
+
+        output = generate_node(
+            action3,
+            [dispatcher, random_target, switch_target, random_default, action3],
+        )
+
+        self.assertIn("location_check: random_target;", output)
+        self.assertIn("random_prod_change: switch_target;", output)
+        self.assertIn("default: random_default;", output)
+        self.assertNotIn("TODO", output)
+
+    def test_action3_default_random_switch_with_cross_type_groups(self) -> None:
+        switch_target = make_node(
+            "switch_target = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            1,
+        )
+        random_inner = make_node(
+            "random_inner = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            2,
+        )
+        random_target = make_node(
+            "random_target = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target, random_inner])",
+            3,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=random_target)",
+            4,
+        )
+
+        output = generate_node(
+            action3,
+            [random_target, switch_target, random_inner, action3],
+        )
+
+        self.assertIn("default: random_target;", output)
+        self.assertNotIn("TODO", output)
+
+        random_output = generate_node(
+            random_target,
+            [random_target, switch_target, random_inner, random_target],
+        )
+        self.assertIn("1: switch_target;", random_output)
+        self.assertIn("1: random_inner;", random_output)
+        self.assertNotIn("TODO", random_output)
+
+    def test_expands_action3_mixed_named_and_ref_targets(self) -> None:
+        dispatcher = make_node(
+            "dispatcher = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x28: Ref(241), 0x29: random_target}, "
+            "default=random_default)",
+            1,
+        )
+        random_target = make_node(
+            "random_target = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            2,
+        )
+        switch_target = make_node(
+            "switch_target = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            3,
+        )
+        random_default = make_node(
+            "random_default = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            4,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=dispatcher)",
+            5,
+        )
+
+        output = generate_node(
+            action3,
+            [dispatcher, random_target, switch_target, random_default, action3],
+        )
+
+        self.assertIn("location_check: switch_target;", output)
+        self.assertIn("random_prod_change: random_target;", output)
+        self.assertIn("default: random_default;", output)
+        self.assertNotIn("TODO", output)
+
+    def test_collects_callback_contexts_through_random_switch(self) -> None:
+        from grf2nml.generator.action3 import _collect_switch_callback_contexts
+
+        dispatcher = make_node(
+            "dispatcher = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x28: random_target}, default=CB(0))",
+            1,
+        )
+        random_target = make_node(
+            "random_target = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            2,
+        )
+        switch_target = make_node(
+            "switch_target = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='extra_callback_info2', "
+            "ranges={}, default=CB(7))",
+            3,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=dispatcher)",
+            4,
+        )
+
+        contexts = _collect_switch_callback_contexts(
+            [dispatcher, random_target, switch_target, action3]
+        )
+
+        self.assertIn("switch_target", contexts)
+        self.assertEqual(
+            contexts["switch_target"],
+            {"extra_callback_info2": "ind_creation"},
+        )
+
     def test_expands_action3_callback_dispatchers_for_other_features(self) -> None:
         examples = (
             ("TRAIN", 0x01, "random_trigger"),

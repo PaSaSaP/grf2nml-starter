@@ -15,6 +15,7 @@ from .expressions import (
     _split_switch_statements,
 )
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
+from .references import resolve_action2_name
 from ..logging import get_logger
 from ..parser import Node, _literal
 from .variables import _parse_var_spec
@@ -22,11 +23,20 @@ from .variables import _parse_var_spec
 logger = get_logger("switches")
 
 
-def _switch_return_value(value: object) -> str:
+def _switch_return_value(
+    value: object,
+    nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
+) -> str:
     if value is None:
         return "return;"
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
         if value.func.id == "Ref" and len(value.args) == 1:
+            target_name = resolve_action2_name(
+                value, nodes_by_name, action2_by_ref_id
+            )
+            if target_name is not None:
+                return f"{target_name};"
             try:
                 result = ast.literal_eval(value.args[0])
             except (ValueError, TypeError):
@@ -130,6 +140,8 @@ def _optimize_comparison_switch(
     code: str,
     range_entries: list[tuple[ast.AST, str]],
     default_node: ast.AST | None,
+    nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
 ) -> tuple[str, list[tuple[str, str]], str | None] | None:
     parsed = _parse_comparison_call(code)
     if parsed is None:
@@ -139,7 +151,11 @@ def _optimize_comparison_switch(
 
     _, left, right = parsed
     default_target = (
-        _switch_return_value(default_node) if default_node is not None else None
+        _switch_return_value(
+            default_node, nodes_by_name, action2_by_ref_id
+        )
+        if default_node is not None
+        else None
     )
     if default_target is not None and default_target.startswith("//"):
         return None
@@ -337,6 +353,8 @@ def generate_switch(
     node: Node,
     callback_variable_contexts: dict[str, str] | None = None,
     cargo_labels=None,
+    action2_nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
 ) -> str:
     args_node: dict[str, ast.AST] = {}
     args: dict[str, object] = {}
@@ -383,7 +401,11 @@ def generate_switch(
             range_entries.append(
                 (
                     _format_range_bounds(bounds),
-                    _switch_return_value(value_node),
+                    _switch_return_value(
+                        value_node,
+                        action2_nodes_by_name,
+                        action2_by_ref_id,
+                    )
                 )
             )
     else:
@@ -453,7 +475,11 @@ def generate_switch(
                     scaled_bounds_seen.append(scaled_bounds)
                 else:
                     key_text = _switch_range_key(key_node, code_constant_context)
-                return_value = _switch_return_value(value_node)
+                return_value = _switch_return_value(
+                    value_node,
+                    action2_nodes_by_name,
+                    action2_by_ref_id,
+                )
                 range_values[value_node] = return_value
                 range_entries.append(
                     (
@@ -484,6 +510,8 @@ def generate_switch(
         code,
         ast_range_entries,
         default_node,
+        action2_nodes_by_name,
+        action2_by_ref_id,
     )
     if optimized is not None:
         expression, optimized_range_entries, optimized_default = optimized
@@ -530,7 +558,11 @@ def generate_switch(
                 lines.append(f"    {optimized_default}")
     else:
         if default_node is not None:
-            return_value = _switch_return_value(default_node)
+            return_value = _switch_return_value(
+                default_node,
+                action2_nodes_by_name,
+                action2_by_ref_id,
+            )
             if return_value.startswith("//"):
                 lines.append(f"    {return_value}")
             else:

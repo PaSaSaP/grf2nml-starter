@@ -3,7 +3,18 @@ import unittest
 
 from grf2nml.parser import Node
 
-from grf2nml.generator import generate_random_switch
+from grf2nml.generator import generate_node, generate_random_switch
+
+
+def make_node(source: str, line: int = 1) -> Node:
+    statement = ast.parse(source).body[0]
+    if isinstance(statement, ast.Assign):
+        name = statement.targets[0].id
+        call = statement.value
+    else:
+        name = None
+        call = statement.value
+    return Node(call.func.id, name, call, line, source)
 
 
 def make_random_switch_node(source: str, line: int = 1) -> Node:
@@ -96,3 +107,50 @@ class GenerateRandomSwitchTests(unittest.TestCase):
         )
         output = generate_random_switch(node)
         self.assertIn("random_switch(FEAT_STATIONS, SELF, my_rs) {", output)
+
+    def test_random_switch_groups_can_reference_switch_and_random_switch(
+        self,
+    ) -> None:
+        switch_target = make_node(
+            "switch_target = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        random_inner = make_node(
+            "random_inner = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            3,
+        )
+        node = make_node(
+            "rs = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target, random_inner])",
+            1,
+        )
+
+        output = generate_node(node, [node, switch_target, random_inner])
+
+        self.assertIn("1: switch_target;", output)
+        self.assertIn("1: random_inner;", output)
+        self.assertNotIn("TODO", output)
+
+    def test_random_switch_groups_resolve_action2_refs(self) -> None:
+        switch_target = make_node(
+            "switch_target = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        random_inner = make_node(
+            "random_inner = RandomSwitch(feature=INDUSTRY, "
+            "groups=[switch_target])",
+            3,
+        )
+        node = make_node(
+            "rs = RandomSwitch(feature=INDUSTRY, groups=[Ref(241), random_inner])",
+            1,
+        )
+
+        output = generate_node(node, [node, switch_target, random_inner])
+
+        self.assertIn("1: switch_target;", output)
+        self.assertIn("1: random_inner;", output)
+        self.assertNotIn("TODO", output)

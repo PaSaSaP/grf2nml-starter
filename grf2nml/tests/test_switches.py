@@ -6,7 +6,8 @@ import unittest
 from grf2nml.parser import Node, parse_file
 
 from grf2nml.generator import (
-    generate_switch
+    generate_node,
+    generate_switch,
 )
 
 
@@ -53,6 +54,56 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "with ref_id=1 and replace ref_1_XX.",
             output,
         )
+
+    def test_switch_range_and_default_can_reference_random_switch(self) -> None:
+        target = make_node(
+            "target = RandomSwitch(feature=INDUSTRY, groups=[other])",
+            2,
+        )
+        other = make_node(
+            "other = Switch(feature=INDUSTRY, ref_id=243, related_scope=False, "
+            "code='1', ranges={}, default=CB(1))",
+            3,
+        )
+        default_target = make_node(
+            "default_target = Switch(feature=INDUSTRY, ref_id=244, "
+            "related_scope=False, code='1', ranges={}, default=CB(2))",
+            4,
+        )
+        node = make_node(
+            "sw = Switch(feature=INDUSTRY, ref_id=242, related_scope=False, "
+            "code='1', ranges={0: target}, default=default_target)",
+            1,
+        )
+
+        output = generate_node(node, [node, target, other, default_target])
+
+        self.assertIn("0: target;", output)
+        self.assertIn("default_target;", output)
+        self.assertNotIn("TODO", output)
+
+    def test_switch_range_and_default_resolve_action2_refs(self) -> None:
+        other = make_node(
+            "other = Switch(feature=INDUSTRY, ref_id=243, related_scope=False, "
+            "code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        default_target = make_node(
+            "default_target = Switch(feature=INDUSTRY, ref_id=244, "
+            "related_scope=False, code='1', ranges={}, default=CB(2))",
+            3,
+        )
+        node = make_node(
+            "sw = Switch(feature=INDUSTRY, ref_id=242, related_scope=False, "
+            "code='1', ranges={0: Ref(243)}, default=Ref(244))",
+            1,
+        )
+
+        output = generate_node(node, [node, other, default_target])
+
+        self.assertIn("0: other;", output)
+        self.assertIn("default_target;", output)
+        self.assertNotIn("TODO", output)
 
     def test_uses_contextual_constants_for_switch_ranges_and_comparisons(self) -> None:
         game_modes = (

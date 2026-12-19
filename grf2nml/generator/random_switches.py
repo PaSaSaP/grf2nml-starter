@@ -4,9 +4,14 @@ import ast
 
 from ..parser import Node, get_arguments
 from .comments import _feature
+from .references import resolve_action2_name
 
 
-def _random_switch_return_value(value: object) -> str:
+def _random_switch_return_value(
+    value: object,
+    nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
+) -> str:
     """Convert a random_switch group reference to NML return value."""
     if isinstance(value, ast.Name):
         return f"{value.id};"
@@ -17,6 +22,11 @@ def _random_switch_return_value(value: object) -> str:
             return f'return "{value.value}";'
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
         if value.func.id == "Ref" and len(value.args) == 1:
+            target_name = resolve_action2_name(
+                value, nodes_by_name, action2_by_ref_id
+            )
+            if target_name is not None:
+                return f"{target_name};"
             try:
                 result = ast.literal_eval(value.args[0])
             except (ValueError, TypeError):
@@ -41,7 +51,11 @@ def _random_switch_return_value(value: object) -> str:
     return f"// TODO: Cannot decode random switch group: {ast.unparse(value) if hasattr(value, 'lineno') else str(value)}"
 
 
-def generate_random_switch(node: Node) -> str:
+def generate_random_switch(
+    node: Node,
+    nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
+) -> str:
     args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
     args = get_arguments(node)
 
@@ -69,7 +83,9 @@ def generate_random_switch(node: Node) -> str:
     group_entries: list[tuple[str, str]] = []
     if isinstance(groups_node, ast.List):
         for elt in groups_node.elts:
-            return_value = _random_switch_return_value(elt)
+            return_value = _random_switch_return_value(
+                elt, nodes_by_name, action2_by_ref_id
+            )
             group_entries.append(("1", return_value))
 
     lines = [
