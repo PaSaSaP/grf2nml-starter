@@ -1,14 +1,18 @@
 """Generowanie konstrukcji Action3 (graphics / callback binding)."""
 
 import ast
+import logging
 
 from .ast_helpers import _ast_integer
 from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _format_item_header
 from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
+from ..logging import get_logger, Progress
 from ..parser import Node, get_arguments
 from .switches import _switch_range_bounds
+
+logger = get_logger("action3")
 
 
 def _node_switch_ref_id(node: Node) -> int | None:
@@ -393,6 +397,10 @@ def _collect_switch_callback_contexts(
     }
     contexts_by_switch: dict[str, list[dict[str, str] | None]] = {}
 
+    action3_nodes = [n for n in all_nodes if n.kind == "Action3"]
+    logger.debug("Found %d Action3 nodes for callback context collection", len(action3_nodes))
+    progress = Progress(logger, "callback contexts", total=len(action3_nodes))
+
     def walk_switches(root_name: str, context: dict[str, str] | None) -> None:
         stack = [root_name]
         visited: set[str] = set()
@@ -417,9 +425,11 @@ def _collect_switch_callback_contexts(
                         if isinstance(value_node, ast.Name):
                             stack.append(value_node.id)
 
+    action3_index = 0
     for node in all_nodes:
         if node.kind != "Action3":
             continue
+        action3_index += 1
         args = get_arguments(node)
         feature = _feature(args.get("feature", "UNKNOWN"))
         dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
@@ -451,6 +461,7 @@ def _collect_switch_callback_contexts(
                 walk_switches(target_node.id, contexts[0])
             else:
                 walk_switches(target_node.id, None)
+        progress.tick(action3_index, f"processed Action3 {node.name}")
 
     resolved: dict[str, dict[str, str]] = {}
     for switch_name, context_list in contexts_by_switch.items():

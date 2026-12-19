@@ -1,6 +1,11 @@
 import ast
+import logging
 from dataclasses import dataclass
 from typing import Any, Iterator
+
+from .logging import get_logger, Progress
+
+logger = get_logger("parser")
 
 
 @dataclass
@@ -51,14 +56,22 @@ def _call_name(node: ast.Call) -> str | None:
 
 
 def parse_file(path: str) -> Iterator[Node]:
+    logger.debug("Reading source file: %s", path)
     with open(path, "r", encoding="utf-8") as source_file:
         source = source_file.read()
+    logger.debug("Read %d characters from %s", len(source), path)
+
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError as exc:
         raise ParseError(f"Invalid syntax in {path}:{exc.lineno}: {exc.msg}") from exc
 
-    for statement in tree.body:
+    statements = list(tree.body)
+    total = len(statements)
+    logger.debug("Parsed AST with %d top-level statements", total)
+
+    progress = Progress(logger, "parsing", total=total)
+    for index, statement in enumerate(statements, start=1):
         name = None
         call = None
 
@@ -82,10 +95,12 @@ def parse_file(path: str) -> Iterator[Node]:
                 call = statement.value
 
         if call is None:
+            progress.tick(index, f"skipping statement at line {statement.lineno}")
             continue
 
         kind = _call_name(call)
         if kind not in SUPPORTED_KINDS:
+            progress.tick(index, f"skipping unsupported kind {kind!r}")
             continue
 
         yield Node(
@@ -95,6 +110,7 @@ def parse_file(path: str) -> Iterator[Node]:
             line=statement.lineno,
             source=_source_segment(source, statement),
         )
+        progress.tick(index, f"yielded {kind} (name={name})")
 
 
 def get_arguments(node: Node) -> dict[str, Any]:

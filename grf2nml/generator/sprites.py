@@ -2,6 +2,7 @@
 
 import ast
 import json
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +11,10 @@ from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _
 from .comments import _mark_generator_comments
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 from .expressions import _format_contextual_constant
+from ..logging import get_logger
 from ..parser import get_arguments
+
+logger = get_logger("sprites")
 
 
 @dataclass(frozen=True)
@@ -624,6 +628,11 @@ def generate_action1(node: Node, all_nodes: list[Node]) -> str:
     lines = []
     image_paths = _image_file_paths(all_nodes)
     sprites = []
+    logger.debug(
+        "Action1 %s: processing %d FileSprite helpers",
+        node.name or node.line,
+        len(file_sprite_nodes),
+    )
     for helper in file_sprite_nodes:
         sprite, warnings = _file_sprite_info(helper, image_paths)
         lines.extend(f"/// TODO: {warning}" for warning in warnings)
@@ -743,7 +752,13 @@ def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
     else:
         buildings_node = arguments.get("buildings")
         if isinstance(buildings_node, (ast.List, ast.Tuple)):
-            for building_node in buildings_node.elts:
+            building_list = list(buildings_node.elts)
+            logger.debug(
+                "SpriteLayout %s: processing %d buildings",
+                layout_name,
+                len(building_list),
+            )
+            for building_node in building_list:
                 fields = _layout_fields(building_node)
                 if fields is None:
                     warnings.append(
@@ -817,7 +832,13 @@ def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
     helpers = _sprite_helpers(node, all_nodes)
     image_paths = _image_file_paths(all_nodes)
     zoom_groups: dict[tuple[str | None, str], list[FileSpriteInfo]] = {}
-    for helper in helpers:
+    logger.debug(
+        "ReplaceOldSprites %s: processing %d helpers, %d valid sets",
+        node.line,
+        len(helpers),
+        len(valid_sets),
+    )
+    for helper_index, helper in enumerate(helpers, start=1):
         if helper.kind != "FileSprite":
             continue
         sprite, warnings = _file_sprite_info(helper, image_paths)

@@ -1,6 +1,7 @@
 """Generowanie bloków item/property dla konstrukcji Define (NML)."""
 
 import ast
+import logging
 
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer
 from .bitmask import _format_bitmask, _decode_random_sounds
@@ -22,7 +23,10 @@ from .constants import (
 )
 from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
+from ..logging import get_logger
 from ..parser import Node, get_arguments
+
+logger = get_logger("defines")
 
 
 def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
@@ -372,6 +376,13 @@ def _generate_industry_define(
         if layout_blocks:
             prefix = layout_blocks + "\n\n"
 
+    logger.debug(
+        "Industry define %s: %d props, layouts=%s",
+        industry_id,
+        len(props),
+        layouts_property is not None,
+    )
+
     lines = [
         _format_item_header(
             "FEAT_INDUSTRIES",
@@ -671,6 +682,10 @@ def generate_define(
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
     props = _define_properties(node, args.get("props", {}))
+
+    logger.debug(
+        "Define %s (%s): %d properties", item_id, feature, len(props) if props else 0
+    )
 
     if props is None:
         return _mark_generator_comments(

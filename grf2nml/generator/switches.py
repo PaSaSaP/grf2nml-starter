@@ -1,6 +1,7 @@
 """Generowanie bloków switch dla NML."""
 
 import ast
+import logging
 import re
 
 from .ast_helpers import _ast_integer
@@ -14,8 +15,11 @@ from .expressions import (
     _split_switch_statements,
 )
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
+from ..logging import get_logger
 from ..parser import Node, get_arguments
 from .variables import _parse_var_spec
+
+logger = get_logger("switches")
 
 
 def _switch_return_value(value: object) -> str:
@@ -413,6 +417,10 @@ def generate_switch(
                 effective_code = replacement_expr
         scaled_bounds_seen: list[tuple[int, int]] = []
         if isinstance(ranges_node, ast.Dict):
+            total_ranges = len(ranges_node.keys)
+            logger.debug(
+                "Switch %s: processing %d range entries", switch_name, total_ranges
+            )
             for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
                 if key_node is None:
                     continue
@@ -456,6 +464,11 @@ def generate_switch(
             for return_value, key_node in ast_range_entries
         ]
 
+    logger.debug(
+        "Switch %s: %d range entries, optimizing comparison switch",
+        switch_name,
+        len(ast_range_entries),
+    )
     optimized = _optimize_comparison_switch(
         code,
         ast_range_entries,
