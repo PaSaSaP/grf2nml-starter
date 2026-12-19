@@ -25,6 +25,124 @@ def make_node(source: str, line: int = 1) -> Node:
         call = statement.value
     return Node(call.func.id, name, call, line, source)
 
+class Action2VariableContextTests(unittest.TestCase):
+
+    def test_industry_tile_self_keeps_variable_in_self_scope(self) -> None:
+        node = make_node(
+            "ref_58_14 = Switch(feature=FEAT_INDUSTRYTILES, ref_id=58, "
+            "related_scope=False, "
+            "code='current_date - var[0x46, 0, 0xFFFFFFFF]', "
+            "ranges={0: CB(0)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("switch(FEAT_INDUSTRYTILES, SELF, ref_58_14,", output)
+        self.assertIn("current_date - var[0x46, 0, 0xFFFFFFFF]", output)
+        self.assertNotIn("build_date", output)
+
+    def test_industry_tile_parent_uses_industry_variable_context(self) -> None:
+        node = make_node(
+            "ref_58_14 = Switch(feature=FEAT_INDUSTRYTILES, ref_id=58, "
+            "related_scope=True, "
+            "code='current_date - var[0x46, 0, 0xFFFFFFFF]', "
+            "ranges={0: CB(0)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "switch(FEAT_INDUSTRYTILES, PARENT, ref_58_14, "
+            "current_date - build_date)",
+            output,
+        )
+        self.assertNotIn("var[0x46", output)
+
+    def test_industry_parent_uses_town_context_not_industry_variables(self) -> None:
+        node = make_node(
+            "ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, "
+            "related_scope=True, "
+            "code='var[0x46, 0, 0xFFFFFFFF]', "
+            "ranges={0: CB(0)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("switch(FEAT_INDUSTRIES, PARENT, ref_1,", output)
+        self.assertIn("var[0x46, 0, 0xFFFFFFFF]", output)
+        self.assertNotIn("build_date", output)
+
+    def test_other_parent_child_relations_use_parent_variable_context(
+        self,
+    ) -> None:
+        cases = (
+            ("FEAT_STATIONS", "var[0x82, 0, 0xFFFF]", "population"),
+            ("FEAT_HOUSES", "var[0x82, 0, 0xFFFF]", "population"),
+            ("FEAT_INDUSTRIES", "var[0x82, 0, 0xFFFF]", "population"),
+            ("FEAT_AIRPORTS", "var[0x82, 0, 0xFFFF]", "population"),
+            ("FEAT_OBJECTS", "var[0x82, 0, 0xFFFF]", "population"),
+            ("FEAT_ROADSTOPS", "var[0x82, 0, 0xFFFF]", "population"),
+            ("FEAT_AIRPORTTILES", "var[0xF0, 0, 0xFF]", "facilities"),
+        )
+        for feature, code, expected in cases:
+            with self.subTest(feature=feature):
+                node = make_node(
+                    f"ref_1 = Switch(feature={feature}, ref_id=1, "
+                    "related_scope=True, "
+                    f"code='{code}', ranges={{0: CB(0)}}, default=CB(0))"
+                )
+
+                output = generate_switch(node)
+
+                self.assertIn(f"switch({feature}, PARENT, ref_1,", output)
+                self.assertIn(expected, output)
+                self.assertNotIn("var[0x", output)
+
+    def test_other_parent_child_self_scope_keeps_self_variables(self) -> None:
+        cases = (
+            ("FEAT_INDUSTRYTILES", "var[0x46, 0, 0xFFFFFFFF]"),
+            ("FEAT_STATIONS", "var[0x82, 0, 0xFFFF]"),
+            ("FEAT_AIRPORTTILES", "var[0xF0, 0, 0xFF]"),
+        )
+        for feature, code in cases:
+            with self.subTest(feature=feature):
+                node = make_node(
+                    f"ref_1 = Switch(feature={feature}, ref_id=1, "
+                    f"related_scope=False, code='{code}', "
+                    "ranges={0: CB(0)}, default=CB(0))"
+                )
+
+                output = generate_switch(node)
+
+                self.assertIn(f"switch({feature}, SELF, ref_1,", output)
+                self.assertIn(code, output)
+
+    def test_stations_self_resolves_own_variables(self) -> None:
+        node = make_node(
+            "ref_2 = Switch(feature=FEAT_STATIONS, ref_id=2, "
+            "related_scope=False, code='var[0x40, 24, 0xFF]', "
+            "ranges={0: CB(0)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("switch(FEAT_STATIONS, SELF, ref_2, tile_type)", output)
+
+    def test_generate_node_resolves_industry_tile_parent_variables(self) -> None:
+        node = make_node(
+            "ref_58_14 = Switch(feature=FEAT_INDUSTRYTILES, ref_id=58, "
+            "related_scope=True, "
+            "code='current_date - var[0x46, 0, 0xFFFFFFFF]', "
+            "ranges={0: CB(0)}, default=CB(0))"
+        )
+
+        output = generate_node(node, [node])
+
+        self.assertIn("switch(FEAT_INDUSTRYTILES, PARENT, ref_58_14,", output)
+        self.assertIn("current_date - build_date", output)
+        self.assertNotIn("var[0x46", output)
+
+
 class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     def test_maps_switch_assignments_registers_and_ranges(self) -> None:

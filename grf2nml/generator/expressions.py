@@ -17,6 +17,7 @@ from .ast_helpers import (
     _known_expression_bitmask,
 )
 from .constants import (
+    ACTION2_FEATURE_PARENTS,
     CALLBACK_VARIABLE_CONSTANT_CONTEXTS,
     CONSTANT_CONTEXT_PREFERENCES,
     CONSTANT_CONTEXT_PREFIXES,
@@ -39,6 +40,19 @@ def _variable_constant_context(
     if callback_variable_contexts and name in callback_variable_contexts:
         return callback_variable_contexts[name]
     return VARIABLE_CONSTANT_CONTEXTS.get(name)
+
+
+def _action2_variable_feature(feature: str, scope: str) -> str:
+    """Return the feature whose variables an Action2 expression reads.
+
+    A PARENT-scope switch reads variables of its parent feature, while the
+    emitted NML block keeps the original feature and scope. Features without a
+    distinct parent fall back to themselves.
+    """
+
+    if scope != "PARENT":
+        return feature
+    return ACTION2_FEATURE_PARENTS.get(feature, feature)
 
 
 def _global_constant_name(value: int, context: str | None) -> str | None:
@@ -390,6 +404,53 @@ def _normalize_var_bracket_expression(expression: str) -> str:
     return f"var({variable}, shift={start}, and={mask}, param={param_text})"
 
 
+def _normalize_var_bracket_expression_3(expression: str) -> str:
+    """Convert three-argument ``var[id, shift, mask]`` occurrences to ``var(...)``.
+
+    The four-argument form is handled separately because its fourth argument
+    is a cargo parameter. Three-argument forms must still be resolved against
+    the Action2/VA2 variable tables, including when they appear in a larger
+    expression.
+    """
+
+    rebuilt: list[str] = []
+    cursor = 0
+    while True:
+        match = re.search(r"\bvar\s*\[", expression[cursor:])
+        if match is None:
+            rebuilt.append(expression[cursor:])
+            break
+        start = cursor + match.start()
+        open_index = expression.find("[", start)
+        depth = 1
+        end = open_index + 1
+        while end < len(expression) and depth:
+            if expression[end] == "[":
+                depth += 1
+            elif expression[end] == "]":
+                depth -= 1
+            end += 1
+        if depth:
+            rebuilt.append(expression[cursor:end])
+            break
+
+        arguments = _split_expression_arguments(
+            expression[open_index + 1 : end - 1]
+        )
+        if len(arguments) == 3 and all(
+            _VAR_BRACKET_INDEX_RE.match(argument.strip()) is not None
+            for argument in arguments
+        ):
+            variable, shift, mask = (argument.strip() for argument in arguments)
+            replacement = f"var({variable}, shift={shift}, and={mask})"
+            rebuilt.append(expression[cursor:start])
+            rebuilt.append(replacement)
+        else:
+            rebuilt.append(expression[cursor:end])
+        cursor = end
+    return "".join(rebuilt)
+
+
 def _format_switch_expression(
     code: object,
     feature: str = "",
@@ -398,6 +459,7 @@ def _format_switch_expression(
     allow_persistent_storage: bool = True,
     callback_variable_contexts: dict[str, str] | None = None,
     cargo_labels: CargoTable | dict[int, str] | None = None,
+    variable_feature: str | None = None,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
@@ -405,7 +467,8 @@ def _format_switch_expression(
     table = _coerce_cargo_table(cargo_labels)
     if table is not None:
         code = _normalize_var_bracket_expression(code)
-    expression = code.strip()
+    expression = _normalize_var_bracket_expression_3(code.strip())
+    lookup_feature = variable_feature or feature
     allow_persistent_storage = (
         allow_persistent_storage
         and feature not in {"FEAT_TOWNS", "TOWN", "TOWNS"}
@@ -421,13 +484,14 @@ def _format_switch_expression(
                 allow_persistent_storage,
                 callback_variable_contexts,
                 table,
+                variable_feature,
             )[0]
             for index, statement in enumerate(statements)
         ]
         return f"[{', '.join(formatted_statements)}]", None
 
     expression = _format_expression_constants(
-        expression, feature, callback_variable_contexts, table
+        expression, lookup_feature, callback_variable_contexts, table
     )
     expression = re.sub(r"\bu/\s*", " / ", expression)
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
@@ -439,7 +503,7 @@ def _format_switch_expression(
             modern_expression,
             expression,
         )
-    expression = _format_va2_variable_names(expression, feature)
+    expression = _format_va2_variable_names(expression, lookup_feature)
     expression = _format_pseudo_operator(expression)
     var_placeholders: dict[str, str] = {}
 
@@ -467,7 +531,7 @@ def _format_switch_expression(
         placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
         var_placeholders[placeholder] = _format_var_inner(
             inner,
-            feature,
+            lookup_feature,
             switch_ranges,
             default_range_exists,
             allow_persistent_storage,
@@ -513,7 +577,7 @@ def _format_switch_expression(
             placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
             var_placeholders[placeholder] = _format_var_inner(
                 var_arguments,
-                feature,
+                lookup_feature,
                 switch_ranges,
                 default_range_exists,
                 allow_persistent_storage,
@@ -524,7 +588,9 @@ def _format_switch_expression(
             subscript_parts.append(expression[start:end])
         cursor = end
     expression = "".join(subscript_parts)
-    expression = _format_named_action2_calls(expression, feature, table)
+    expression = _format_named_action2_calls(
+        expression, lookup_feature, table
+    )
 
     assignment_split = []
     depth = 0

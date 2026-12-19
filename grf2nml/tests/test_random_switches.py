@@ -52,6 +52,44 @@ class GenerateRandomSwitchTests(unittest.TestCase):
         output = generate_random_switch(node)
         self.assertIn("random_switch(FEAT_ROADVEHS, PARENT, rs) {", output)
 
+    def test_random_switch_parent_keeps_group_references_unchanged(self) -> None:
+        node = make_random_switch_node(
+            "rs = RandomSwitch(feature=FEAT_INDUSTRYTILES, scope='parent', "
+            "groups=[ref_58_14])"
+        )
+        output = generate_random_switch(node)
+        self.assertIn(
+            "random_switch(FEAT_INDUSTRYTILES, PARENT, rs) {", output
+        )
+        self.assertIn("1: ref_58_14;", output)
+
+    def test_random_switch_parent_return_variables_use_self_scope(self) -> None:
+        node = make_random_switch_node(
+            "rs = RandomSwitch(feature=FEAT_INDUSTRYTILES, scope='parent', "
+            "groups=[var[0x40, 0, 0x3]])"
+        )
+        output = generate_random_switch(node)
+        self.assertIn(
+            "random_switch(FEAT_INDUSTRYTILES, PARENT, rs) {", output
+        )
+        self.assertIn("return construction_state;", output)
+        self.assertNotIn("build_date", output)
+
+    def test_generate_node_random_switch_parent_uses_self_scope_for_vars(
+        self,
+    ) -> None:
+        node = make_node(
+            "rs = RandomSwitch(feature=FEAT_INDUSTRYTILES, scope='parent', "
+            "groups=[var[0x40, 0, 0x3]])"
+        )
+
+        output = generate_node(node, [node])
+
+        self.assertIn(
+            "random_switch(FEAT_INDUSTRYTILES, PARENT, rs) {", output
+        )
+        self.assertIn("return construction_state;", output)
+
     def test_random_switch_with_triggers(self) -> None:
         node = make_random_switch_node(
             "rs = RandomSwitch(feature='SHIP', triggers=0x03, groups=[ref_1])"

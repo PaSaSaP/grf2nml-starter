@@ -1,16 +1,40 @@
 """Generowanie bloków random_switch dla NML."""
 
 import ast
+import re
 
 from ..parser import Node, get_arguments
 from .comments import _feature
+from .expressions import _format_switch_expression
 from .references import resolve_action2_name
+
+
+def _format_random_switch_var(
+    value: ast.AST, feature: str
+) -> str | None:
+    """Format a var() group expression using the switch's own scope."""
+
+    formatted, todo = _format_switch_expression(ast.unparse(value), feature)
+    if todo is not None:
+        return None
+    if re.search(r"\bvar\s*\[", formatted):
+        return None
+    return formatted
+
+
+def _is_var_subscript(value: object) -> bool:
+    return (
+        isinstance(value, ast.Subscript)
+        and isinstance(value.value, ast.Name)
+        and value.value.id == "var"
+    )
 
 
 def _random_switch_return_value(
     value: object,
     nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
+    feature: str | None = None,
 ) -> str:
     """Convert a random_switch group reference to NML return value."""
     if isinstance(value, ast.Name):
@@ -20,6 +44,19 @@ def _random_switch_return_value(
             return f"return {value.value};"
         if isinstance(value.value, str):
             return f'return "{value.value}";'
+    if _is_var_subscript(value):
+        formatted = _format_random_switch_var(value, feature or "")
+        if formatted is not None:
+            return f"return {formatted};"
+        return f"// TODO: Cannot decode random switch group: {ast.unparse(value)}"
+    if (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Name)
+        and value.func.id == "var"
+    ):
+        formatted = _format_random_switch_var(value, feature or "")
+        if formatted is not None:
+            return f"return {formatted};"
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
         if value.func.id == "Ref" and len(value.args) == 1:
             target_name = resolve_action2_name(
@@ -84,7 +121,10 @@ def generate_random_switch(
     if isinstance(groups_node, ast.List):
         for elt in groups_node.elts:
             return_value = _random_switch_return_value(
-                elt, nodes_by_name, action2_by_ref_id
+                elt,
+                nodes_by_name,
+                action2_by_ref_id,
+                feature=feature,
             )
             group_entries.append(("1", return_value))
 

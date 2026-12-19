@@ -7,6 +7,7 @@ import re
 from .ast_helpers import _ast_integer
 from .comments import _feature, _mark_generator_comments
 from .expressions import (
+    _action2_variable_feature,
     _constant_context_for_expression,
     _format_pseudo_operator,
     _format_switch_expression,
@@ -366,6 +367,7 @@ def generate_switch(
 
     feature = _feature(args.get("feature", "UNKNOWN"))
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
+    variable_feature = _action2_variable_feature(feature, scope)
     switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
     code = args.get("code", "")
 
@@ -385,7 +387,7 @@ def generate_switch(
             effective_code = code_statements[-1]
 
     var64_rewrite = _rewrite_industry_var_64_switch(
-        feature, effective_code, ranges_node
+        variable_feature, effective_code, ranges_node
     )
     range_values: dict[ast.AST, str] = {}
     if var64_rewrite is not None:
@@ -432,10 +434,13 @@ def generate_switch(
                     bounds for bounds in parsed_ranges if bounds is not None
                 ]
         code_constant_context = _constant_context_for_expression(
-            effective_code, feature, switch_ranges, callback_variable_contexts
+            effective_code,
+            variable_feature,
+            switch_ranges,
+            callback_variable_contexts,
         )
         scale_pct = _is_raw_transported_pct_expression(
-            feature, effective_code, ranges_node
+            variable_feature, effective_code, ranges_node
         )
         if scale_pct:
             pct_spec = _parse_var_spec(effective_code, default_mask=0xFF)
@@ -520,6 +525,7 @@ def generate_switch(
             feature,
             callback_variable_contexts=callback_variable_contexts,
             cargo_labels=cargo_labels,
+            variable_feature=variable_feature,
         )
         range_entries = optimized_range_entries or []
         range_entries = [
@@ -534,6 +540,7 @@ def generate_switch(
             default_node is not None,
             callback_variable_contexts=callback_variable_contexts,
             cargo_labels=cargo_labels,
+            variable_feature=variable_feature,
         )
 
     lines = [
