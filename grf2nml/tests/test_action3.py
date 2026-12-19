@@ -1,0 +1,295 @@
+import ast
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from grf2nml.parser import Node, parse_file
+
+from grf2nml.generator import (
+    generate_node
+)
+
+
+def make_define(source: str) -> Node:
+    call = ast.parse(source).body[0].value
+    return Node("Define", None, call, 1, source)
+
+def make_node(source: str, line: int = 1) -> Node:
+    statement = ast.parse(source).body[0]
+    if isinstance(statement, ast.Assign):
+        name = statement.targets[0].id
+        call = statement.value
+    else:
+        name = None
+        call = statement.value
+    return Node(call.func.id, name, call, line, source)
+
+class GenerateIndustryTileDefineTests(unittest.TestCase):
+
+    def test_expands_industry_action3_dispatcher_into_graphics_callbacks(self) -> None:
+        dispatcher = make_node(
+            "ref_255_2 = Switch(feature=INDUSTRY, ref_id=255, "
+            "related_scope=False, code='current_callback', "
+            "ranges={40: ref_241_1, 41: CB(0), 56: CB(226), 330: CB(12)}, "
+            "default=ref_255_1)",
+            1,
+        )
+        ref_target = make_node(
+            "ref_241_1 = Switch(feature=INDUSTRY, ref_id=241, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        default_target = make_node(
+            "ref_255_1 = Switch(feature=INDUSTRY, ref_id=255, "
+            "related_scope=False, code='1', ranges={}, default=CB(0))",
+            3,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[29], "
+            "maps={}, default=ref_255_2)",
+            4,
+        )
+
+        output = generate_node(
+            action3,
+            [dispatcher, ref_target, default_target, action3],
+        )
+
+        self.assertIn(
+            "item(FEAT_INDUSTRIES, industry_29, 29) {",
+            output,
+        )
+        self.assertIn(
+            "location_check: ref_241_1;",
+            output,
+        )
+        self.assertIn(
+            "random_prod_change: return 0;",
+            output,
+        )
+        self.assertIn(
+            "extra_text_fund: return 226;",
+            output,
+        )
+        self.assertIn("colour: return 12;", output)
+        self.assertIn("default: ref_255_1;", output)
+        self.assertIn("expanded from Action2 dispatcher ref_255_2", output)
+        self.assertIn(
+            "/// This item maps callback bindings from the original Action3.",
+            output,
+        )
+        self.assertIn(
+            "/// Callback entries expanded from Action2 dispatcher ref_255_2.",
+            output,
+        )
+        self.assertNotIn("CB(", output)
+        self.assertNotIn("TODO: Action3", output)
+
+    def test_maps_industry_tile_action3_default_graphics(self) -> None:
+        switch = make_node(
+            "ref_255_8 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[175], "
+            "maps={}, default=ref_255_8)",
+            2,
+        )
+
+        output = generate_node(action3, [switch, action3])
+
+        self.assertIn(
+            "item(FEAT_INDUSTRYTILES, industry_tile_175, 175) {",
+            output,
+        )
+        self.assertIn("default: ref_255_8;", output)
+        self.assertNotIn("TODO", output)
+
+    def test_expands_industry_tile_action3_callback_dispatcher(self) -> None:
+        dispatcher = make_node(
+            "ref_255_8 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+            "related_scope=False, code='getbits(current_callback, 0, 8)', "
+            "ranges={0x26: ref_240_1, 0x2B: ref_242_1}, "
+            "default=ref_255_7)",
+            1,
+        )
+        callback_target = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='1', ranges={}, default=CB(1))",
+            2,
+        )
+        cargo_target = make_node(
+            "ref_242_1 = Switch(feature=INDUSTRY_TILE, ref_id=242, "
+            "related_scope=False, code='1', ranges={}, default=CB(2))",
+            3,
+        )
+        default_target = make_node(
+            "ref_255_7 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+            "related_scope=False, code='1', ranges={}, default=CB(0))",
+            4,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[175], "
+            "maps={}, default=ref_255_8)",
+            5,
+        )
+
+        output = generate_node(
+            action3,
+            [
+                dispatcher,
+                callback_target,
+                cargo_target,
+                default_target,
+                action3,
+            ],
+        )
+
+        self.assertIn("anim_next_frame: ref_240_1;", output)
+        self.assertIn("cargo_amount_accept: ref_242_1;", output)
+        self.assertIn("default: ref_255_7;", output)
+        self.assertNotIn("default: ref_255_8;", output)
+
+    def test_expands_action3_callback_dispatchers_for_other_features(self) -> None:
+        examples = (
+            ("TRAIN", 0x01, "random_trigger"),
+            ("RV", 0x01, "random_trigger"),
+            ("SHIP", 0x01, "random_trigger"),
+            ("AIRCRAFT", 0x01, "random_trigger"),
+            ("STATION", 0x13, "availability"),
+            ("CANAL", 0x147, "sprite_offset"),
+            ("HOUSE", 0x17, "construction_check"),
+            ("CARGO", 0x39, "profit"),
+            ("AIRPORT", 0x155, "additional_text"),
+            ("OBJECT", 0x157, "tile_check"),
+            ("AIRPORT_TILE", 0x150, "foundations"),
+            ("ROAD_STOP", 0x13, "availability"),
+        )
+        for feature, callback_id, callback_name in examples:
+            with self.subTest(feature=feature):
+                dispatcher = make_node(
+                    f"ref_240_1 = Switch(feature={feature}, ref_id=240, "
+                    "related_scope=False, code='current_callback', "
+                    f"ranges={{{callback_id}: CB(1)}}, default=CB(0))",
+                    1,
+                )
+                action3 = make_node(
+                    f"Action3(feature={feature}, wagon_override=False, "
+                    "ids=[1], maps={}, default=ref_240_1)",
+                    2,
+                )
+
+                output = generate_node(action3, [dispatcher, action3])
+
+                self.assertIn(f"{callback_name}: return 1;", output)
+                self.assertIn("default: return 0;", output)
+
+    def test_keeps_cargo_mapped_action3_features_unsupported(self) -> None:
+        action3 = make_node(
+            "Action3(feature=RAILTYPE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            1,
+        )
+
+        output = generate_node(action3, [action3])
+
+        self.assertIn("TODO: Action3", output)
+
+    def test_maps_extra_callback_info_from_action3_callbacks(self) -> None:
+        source = "\n".join(
+            [
+                "ref_loc_child = Switch(feature=INDUSTRY, ref_id=20, "
+                "related_scope=False, code='extra_callback_info2', "
+                "ranges={0: CB(42), 1: ref_rand, 2: ref_fund, 3: ref_prosp}, "
+                "default=CB(0))",
+                "ref_loc = Switch(feature=INDUSTRY, ref_id=21, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: ref_loc_child}, default=CB(0))",
+                "ref_cb = Switch(feature=INDUSTRY, ref_id=22, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_loc}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[1], default=ref_cb)",
+                "ref_snd = Switch(feature=TRAIN, ref_id=30, "
+                "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+                "ranges={1: CB(5), 2: CB(42)}, default=CB(0))",
+                "ref_snd_cb = Switch(feature=TRAIN, ref_id=31, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x33: ref_snd}, default=CB(0))",
+                "Action3(feature=TRAIN, ids=[2], default=ref_snd_cb)",
+                "ref_shared = Switch(feature=INDUSTRY, ref_id=40, "
+                "related_scope=False, code='extra_callback_info2', "
+                "ranges={0: ref_a}, default=ref_b)",
+                "ref_shared_cb = Switch(feature=INDUSTRY, ref_id=41, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_shared, 0x2F: ref_shared}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[3], default=ref_shared_cb)",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "callbacks.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+
+        loc_output = generate_node(nodes[0], nodes)
+        self.assertIn("IND_CREATION_GENERATION: return 42;", loc_output)
+        self.assertIn("IND_CREATION_RANDOM: ref_rand;", loc_output)
+        self.assertIn("IND_CREATION_FUND: ref_fund;", loc_output)
+        self.assertIn("IND_CREATION_PROSPECT: ref_prosp;", loc_output)
+
+        snd_output = generate_node(nodes[4], nodes)
+        self.assertIn("SOUND_EVENT_START: return 5;", snd_output)
+        self.assertIn("SOUND_EVENT_TUNNEL: return 42;", snd_output)
+
+        shared_output = generate_node(nodes[7], nodes)
+        self.assertIn("0: ref_a;", shared_output)
+        self.assertNotIn("IND_CREATION_", shared_output)
+
+    def test_omits_item_id_on_subsequent_blocks_for_same_item(self) -> None:
+        from grf2nml.main import convert
+
+        source = "\n".join(
+            [
+                "Define(feature=INDUSTRY, id=29, props={'substitute_type': 5})",
+                "ref_255_1 = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='1', ranges={}, default=CB(0))",
+                "Action3(feature=INDUSTRY, wagon_override=False, ids=[29], "
+                "maps={}, default=ref_255_1)",
+                "Define(feature=INDUSTRY_TILE, id=29, props={'substitute_type': 1})",
+                "Define(feature=INDUSTRY_TILE, id=29, props={'anim_speed': 2})",
+                "ref_255_2 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
+                "related_scope=False, code='1', ranges={}, default=CB(0))",
+                "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[29, 29], "
+                "maps={}, default=ref_255_2)",
+            ]
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "items.py"
+            output_path = Path(directory) / "items.nml"
+            input_path.write_text(source, encoding="utf-8")
+            convert(str(input_path), str(output_path))
+            output = output_path.read_text(encoding="utf-8")
+
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRIES, industry_29, 29) {"), 1
+        )
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRIES, industry_29) {"), 1
+        )
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRYTILES, industry_tile_29, 29) {"), 1
+        )
+        self.assertEqual(
+            output.count("item(FEAT_INDUSTRYTILES, industry_tile_29) {"), 3
+        )
+
+        # Also verify standalone generate_node(node, all_nodes) without declared_items
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "standalone.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+        ind_def_out = generate_node(nodes[0], nodes)
+        ind_a3_out = generate_node(nodes[2], nodes)
+        self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_def_out)
+        self.assertIn("item(FEAT_INDUSTRIES, industry_29) {", ind_a3_out)
+        self.assertNotIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_a3_out)
