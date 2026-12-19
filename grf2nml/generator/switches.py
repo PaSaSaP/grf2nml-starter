@@ -11,6 +11,7 @@ from .expressions import (
     _constant_context_for_expression,
     _format_pseudo_operator,
     _format_switch_expression,
+    _is_store_condition,
     _global_constant_name,
     _split_expression_arguments,
     _split_switch_statements,
@@ -381,6 +382,7 @@ def generate_switch(
     variable_feature = _action2_variable_feature(feature, scope)
     switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
     code = args.get("code", "")
+    store_condition = _is_store_condition(code)
 
     ranges_node = args_node.get("ranges")
     range_entries = []
@@ -540,6 +542,7 @@ def generate_switch(
             variable_feature=variable_feature,
             variable_index=variable_index,
             action2_tables=action2_tables,
+            format_store_condition=store_condition,
         )
         range_entries = optimized_range_entries or []
         range_entries = [
@@ -557,6 +560,7 @@ def generate_switch(
             variable_feature=variable_feature,
             variable_index=variable_index,
             action2_tables=action2_tables,
+            format_store_condition=store_condition,
         )
 
     range_entries = [

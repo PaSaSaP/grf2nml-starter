@@ -24,6 +24,12 @@ The file contains one `name = size` entry per line, where `size` is a positive i
 
 The same option is available from the Python API as `convert(..., size_config=...)` with a config path, a `{name: size}` mapping, or a `SizeOverrideSet`.
 
+## Callback return codes
+
+Switches that belong to an Action3 callback chain can return named NML constants instead of numeric values. The generator builds a graph of Action2 switches from all definitions (order independent, cycle-safe), starts at each Action3 dispatcher, and propagates the callback name through `Switch`/`RandomSwitch` references. A switch reachable from several callbacks is replaced only when every callback maps the exact numeric return to the same constant; otherwise the number is kept. Case labels, switch expressions/arguments and non-return expressions are never rewritten.
+
+Mapping is limited to documented callback results (for example `location_check`/`tile_check` 0x400-0x408, production changes 0x00-0x0F, `cargo_subtype_display` 0x400/0x401, animation/foundations/autoslope sentinels, and vehicle attach/articulated/sound sentinels). Bitmask/flag/cost returns, booleans, strings, cargo IDs and palettes are intentionally not mapped. Per the local documentation, `CB_RESULT_LOCATION_ALLOW` is 0x400, not 12.
+
 ## Cargo labels
 
 By default the converter emits numeric cargo IDs, exactly as before. Pass an optional cargotable file to replace those IDs with cargo labels:

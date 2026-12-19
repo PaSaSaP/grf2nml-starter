@@ -294,7 +294,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn(
-            "[STORE_TEMP(56324, 0x100), getbits(LOAD_PERM(0x0), 3, 5)]",
+            "[STORE_TEMP(0xDC04, 0x100), getbits(LOAD_PERM(0x0), 3, 5)]",
             output,
         )
         self.assertIn("0x18 .. 0x1F: return 256;", output)

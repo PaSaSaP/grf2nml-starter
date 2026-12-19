@@ -545,6 +545,163 @@ def _normalize_var_bracket_expression_3(expression: str) -> str:
     return "".join(rebuilt)
 
 
+def _direct_store_call(expression: ast.AST) -> ast.Call | None:
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id in {"STORE_TEMP", "STORE_PERM"}
+        and len(expression.args) == 2
+        and not expression.keywords
+    ):
+        return expression
+    return None
+
+
+def _format_store_value(value: int) -> str:
+    if -0xFFF <= value <= 0xFFF:
+        formatted = str(value)
+        if abs(value) > 9:
+            formatted += f" /* 0x{value & 0xFFFFFFFF:X} */"
+    else:
+        formatted = f"0x{value & 0xFFFFFFFF:X}"
+    return formatted
+
+
+def _char_offset(text: str, byte_offset: int) -> int:
+    if byte_offset == 0:
+        return 0
+    encoded = text.encode("utf-8")
+    if byte_offset >= len(encoded):
+        return len(text)
+    cumulative = 0
+    for index, character in enumerate(text):
+        length = len(character.encode("utf-8"))
+        if cumulative + length > byte_offset:
+            return index
+        cumulative += length
+        if cumulative == byte_offset:
+            return index + 1
+    return len(text)
+
+
+def _format_switch_store_condition(expression: str) -> str:
+    """Format first arguments of every STORE_TEMP/STORE_PERM call."""
+
+    stripped = expression.strip()
+    if not stripped:
+        return expression
+    try:
+        tree = ast.parse(stripped, mode="eval")
+    except SyntaxError:
+        return expression
+
+    edits = []
+    for node in ast.walk(tree):
+        call = _direct_store_call(node)
+        if call is None:
+            continue
+        first_argument = call.args[0]
+        try:
+            value = ast.literal_eval(first_argument)
+        except (ValueError, SyntaxError):
+            continue
+        if not isinstance(value, int) or isinstance(value, bool):
+            continue
+        start = _char_offset(stripped, first_argument.col_offset)
+        end = _char_offset(stripped, first_argument.end_col_offset)
+        edits.append((start, end, _format_store_value(value)))
+
+    if not edits:
+        return expression
+
+    edits.sort(key=lambda edit: (edit[0], edit[1]), reverse=True)
+    result = stripped
+    last_start = len(result)
+    for start, end, replacement in edits:
+        if end > last_start:
+            continue
+        result = result[:start] + replacement + result[end:]
+        last_start = start
+    return result
+
+
+def _is_direct_store_condition(code: object) -> bool:
+    if not isinstance(code, str):
+        return False
+    statements = _split_switch_statements(code.strip())
+    if len(statements) != 1:
+        return False
+    try:
+        tree = ast.parse(statements[0].strip(), mode="eval")
+    except SyntaxError:
+        return False
+    return _direct_store_call(tree.body) is not None
+
+
+def _is_single_temp_perm_assignment(code: str) -> bool:
+    statements = _split_switch_statements(code.strip())
+    if len(statements) != 1:
+        return False
+
+    statement = statements[0].strip()
+    targets = []
+    depth = 0
+    index = 0
+    while index < len(statement):
+        char = statement[index]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "=" and depth == 0:
+            before = statement[index - 1] if index > 0 else ""
+            after = statement[index + 1] if index + 1 < len(statement) else ""
+            if before not in "=!<>" and after not in "=<>!":
+                targets.append(statement[:index].strip())
+        index += 1
+
+    if len(targets) != 1:
+        return False
+    return re.fullmatch(r"(TEMP|PERM)\s*\[[^\]]*\]", targets[0]) is not None
+
+
+def _is_simple_literal_address(address: str) -> bool:
+    try:
+        value = ast.literal_eval(address.strip())
+    except (ValueError, SyntaxError):
+        return False
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= 0xFFFFFFFF
+    )
+
+
+def _contains_store_or_assignment(code: object) -> bool:
+    if not isinstance(code, str):
+        return False
+    for statement in _split_switch_statements(code.strip()):
+        if not statement:
+            continue
+        try:
+            tree = ast.parse(statement.strip(), mode="eval")
+        except SyntaxError:
+            direct = _is_direct_store_condition(statement)
+            assigned = _is_single_temp_perm_assignment(statement)
+            if direct or assigned:
+                return True
+            continue
+        if any(_direct_store_call(node) is not None for node in ast.walk(tree)):
+            return True
+        if _is_single_temp_perm_assignment(statement):
+            return True
+    return False
+
+
+def _is_store_condition(code: object) -> bool:
+    return _contains_store_or_assignment(code)
+
+
 def _format_switch_expression(
     code: object,
     feature: str = "",
@@ -559,6 +716,7 @@ def _format_switch_expression(
     ]
     | None = None,
     action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
+    format_store_condition: bool = False,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
@@ -586,6 +744,8 @@ def _format_switch_expression(
                 variable_feature,
                 variable_index,
                 action2_tables,
+                format_store_condition=format_store_condition
+                and _contains_store_or_assignment(statement),
             )[0]
             for index, statement in enumerate(statements)
         ]
@@ -734,6 +894,7 @@ def _format_switch_expression(
             if not target_match:
                 continue
             storage, address = target_match.groups()
+            raw_address = address.strip()
             address = _format_register_address(address)
             value_expression = re.sub(
                 r"\b(TEMP|PERM)\[([^\]]+)\]",
@@ -747,13 +908,23 @@ def _format_switch_expression(
             value_expression = re.sub(r"\s+", " ", value_expression).strip()
             value_expression = _simplify_nml_expression(value_expression)
             function = f"STORE_{storage}"
-            stores.append(f"{function}({value_expression}, {address})")
+            stores.append((function, value_expression, raw_address, address))
 
         if stores:
             if len(stores) == 1:
-                formatted = stores[0]
+                function, value_expression, raw_address, address = stores[0]
+                if format_store_condition and _is_simple_literal_address(
+                    raw_address
+                ):
+                    address = raw_address
+                formatted = f"{function}({value_expression}, {address})"
             else:
-                formatted = "[" + ", ".join(stores) + "]"
+                formatted = "[" + ", ".join(
+                    f"{function}({value_expression}, {address})"
+                    for function, value_expression, _, address in stores
+                ) + "]"
+            if format_store_condition:
+                formatted = _format_switch_store_condition(formatted)
             return formatted, None
 
     expression = re.sub(
@@ -767,6 +938,8 @@ def _format_switch_expression(
         expression = expression.replace(placeholder, formatted)
     expression = re.sub(r"\s+", " ", expression).strip()
     expression = _simplify_nml_expression(expression)
+    if format_store_condition:
+        expression = _format_switch_store_condition(expression)
     return expression, None
 
 
