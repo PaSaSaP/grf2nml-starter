@@ -408,6 +408,35 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertNotIn("SOUND_EVENT_", output)
         self.assertNotIn("IND_CREATION_", output)
 
+    def test_switch_with_none_default_generates_return(self) -> None:
+        node = make_node(
+            "ref_149_out = Switch(feature=INDUSTRY, ref_id=149, related_scope=False, "
+            "code='animation_frame - 16', ranges={0: ref_149_1}, default=None)"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn(
+            "switch(FEAT_INDUSTRIES, SELF, ref_149_out, animation_frame - 16) {",
+            output,
+        )
+        self.assertIn("0: ref_149_1;", output)
+        self.assertIn("    return;", output)
+        self.assertNotIn("TODO", output)
+
+    def test_switch_with_none_default_in_comparison_does_not_optimize(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=150, related_scope=False, "
+            "code='game_mode == 2', ranges={1: ref_150_1}, default=None)"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("game_mode == GAMEMODE_EDITOR", output)
+        self.assertIn("1: ref_150_1;", output)
+        self.assertIn("    return;", output)
+        self.assertNotIn("TODO", output)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,6 +23,8 @@ logger = get_logger("switches")
 
 
 def _switch_return_value(value: object) -> str:
+    if value is None:
+        return "return;"
     if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
         if value.func.id == "Ref" and len(value.args) == 1:
             try:
@@ -44,6 +46,8 @@ def _switch_return_value(value: object) -> str:
     if isinstance(value, ast.Name):
         return f"{value.id};"
     if isinstance(value, ast.Constant):
+        if value.value is None:
+            return "return;"
         if isinstance(value.value, int):
             return f"return {value.value};"
         if isinstance(value.value, str):
@@ -129,6 +133,8 @@ def _optimize_comparison_switch(
 ) -> tuple[str, list[tuple[str, str]], str | None] | None:
     parsed = _parse_comparison_call(code)
     if parsed is None:
+        return None
+    if isinstance(default_node, ast.Constant) and default_node.value is None:
         return None
 
     _, left, right = parsed
@@ -531,7 +537,7 @@ def generate_switch(
                 lines.append(f"    {return_value}")
 
         else:
-            lines.append(f"    {return_value}")
+            lines.append("    // TODO: Switch has no default value")
 
     lines.append("}")
     return _mark_generator_comments("\n".join(lines))
