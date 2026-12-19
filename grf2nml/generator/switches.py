@@ -16,7 +16,7 @@ from .expressions import (
 )
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..logging import get_logger
-from ..parser import Node, get_arguments
+from ..parser import Node, _literal
 from .variables import _parse_var_spec
 
 logger = get_logger("switches")
@@ -331,8 +331,13 @@ def generate_switch(
     node: Node,
     callback_variable_contexts: dict[str, str] | None = None,
 ) -> str:
-    args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
-    args = get_arguments(node)
+    args_node: dict[str, ast.AST] = {}
+    args: dict[str, object] = {}
+    for keyword in node.call.keywords:
+        if keyword.arg is None:
+            continue
+        args_node[keyword.arg] = keyword.value
+        args[keyword.arg] = _literal(keyword.value) or ast.unparse(keyword.value)
 
     feature = _feature(args.get("feature", "UNKNOWN"))
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
@@ -357,6 +362,7 @@ def generate_switch(
     var64_rewrite = _rewrite_industry_var_64_switch(
         feature, effective_code, ranges_node
     )
+    range_values: dict[ast.AST, str] = {}
     if var64_rewrite is not None:
         replacement_expr, remapped_bounds, var64_note = var64_rewrite
         if len(code_statements) > 1:
@@ -440,10 +446,12 @@ def generate_switch(
                     scaled_bounds_seen.append(scaled_bounds)
                 else:
                     key_text = _switch_range_key(key_node, code_constant_context)
+                return_value = _switch_return_value(value_node)
+                range_values[value_node] = return_value
                 range_entries.append(
                     (
                         key_text,
-                        _switch_return_value(value_node),
+                        return_value,
                     )
                 )
         elif isinstance(ranges_node, ast.Constant) and isinstance(
@@ -455,13 +463,9 @@ def generate_switch(
     ast_range_entries = []
     if isinstance(ranges_node, ast.Dict):
         ast_range_entries = [
-            (_switch_return_value(value_node), key_node)
+            (key_node, range_values.get(value_node))
             for key_node, value_node in zip(ranges_node.keys, ranges_node.values)
             if key_node is not None
-        ]
-        ast_range_entries = [
-            (key_node, return_value)
-            for return_value, key_node in ast_range_entries
         ]
 
     logger.debug(

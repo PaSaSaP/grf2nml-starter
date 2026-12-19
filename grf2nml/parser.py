@@ -37,8 +37,57 @@ class ParseError(Exception):
     pass
 
 
-def _source_segment(source: str, node: ast.AST) -> str:
-    return ast.get_source_segment(source, node) or ""
+def _prepare_source_lines(source: str) -> list[str]:
+    """Przygotuj linie źródłowe raz na plik dla szybkiego wycinania fragmentów AST.
+
+    Zastępuje wielokrotne wywołania ``ast.get_source_segment``, które przy
+    każdym wywołaniu ponownie dzielą cały tekst źródłowy na linie.
+    """
+    return source.splitlines(keepends=True)
+
+
+def _source_segment_from_lines(lines: list[str], node: ast.AST) -> str:
+    """Wytnij fragment źródła na podstawie wstępnie przygotowanych linii.
+
+    Zachowuje dokładną semantykę ``ast.get_source_segment``, w tym obsługę
+    ``lineno``, ``end_lineno``, ``col_offset``, ``end_col_offset`` oraz
+    brakujących lub niepełnych lokalizacji AST.
+    """
+    lineno = getattr(node, "lineno", None)
+    end_lineno = getattr(node, "end_lineno", None)
+    col_offset = getattr(node, "col_offset", None)
+    end_col_offset = getattr(node, "end_col_offset", None)
+
+    if lineno is None:
+        return ""
+
+    if end_lineno is None:
+        end_lineno = lineno
+
+    if col_offset is None:
+        col_offset = 0
+
+    if end_col_offset is None:
+        if 0 < end_lineno <= len(lines):
+            end_col_offset = len(lines[end_lineno - 1])
+        else:
+            end_col_offset = 0
+
+    if lineno == end_lineno:
+        if 0 < lineno <= len(lines):
+            return lines[lineno - 1][col_offset:end_col_offset]
+        return ""
+
+    result: list[str] = []
+    if 0 < lineno <= len(lines):
+        result.append(lines[lineno - 1][col_offset:])
+    for line_no in range(lineno + 1, end_lineno):
+        if 0 < line_no <= len(lines):
+            result.append(lines[line_no - 1])
+    if 0 < end_lineno <= len(lines):
+        result.append(lines[end_lineno - 1][:end_col_offset])
+
+    return "".join(result)
 
 
 def _literal(node: ast.AST) -> Any:
@@ -69,6 +118,8 @@ def parse_file(path: str) -> Iterator[Node]:
     statements = list(tree.body)
     total = len(statements)
     logger.debug("Parsed AST with %d top-level statements", total)
+
+    source_lines = _prepare_source_lines(source)
 
     progress = Progress(logger, "parsing", total=total)
     for index, statement in enumerate(statements, start=1):
@@ -108,7 +159,7 @@ def parse_file(path: str) -> Iterator[Node]:
             name=name,
             call=call,
             line=statement.lineno,
-            source=_source_segment(source, statement),
+            source=_source_segment_from_lines(source_lines, statement),
         )
         progress.tick(index, f"yielded {kind} (name={name})")
 

@@ -45,21 +45,33 @@ def _global_constant_name(value: int, context: str | None) -> str | None:
     if not prefixes:
         return None
 
-    candidates = [
-        name
-        for name in GLOBAL_CONSTANT_NUMERIC_NAMES
-        if name.startswith(prefixes)
-        and GLOBAL_CONSTANT_NUMBERS.get(name) == value
-        and not (
-            context == "sound_effect" and name.startswith("SOUND_EVENT_")
-        )
-    ]
     preferred = CONSTANT_CONTEXT_PREFERENCES.get((context, value))
-    if preferred in candidates:
+    if preferred in _GLOBAL_CONSTANT_NAMES_BY_VALUE.get((context, value), []):
         return preferred
+
+    candidates = _GLOBAL_CONSTANT_NAMES_BY_VALUE.get((context, value), [])
     if len(candidates) == 1:
         return candidates[0]
     return None
+
+
+# Odwrotny indeks: (context, value) -> lista nazw stałych.
+# Budowany raz przy imporcie modułu, aby uniknąć wielokrotnego przeszukiwania
+# GLOBAL_CONSTANT_NUMERIC_NAMES przy każdym wywołaniu _global_constant_name.
+_GLOBAL_CONSTANT_NAMES_BY_VALUE: dict[tuple[str | None, int], list[str]] = {}
+
+for _context_name, _prefixes in CONSTANT_CONTEXT_PREFIXES.items():
+    for _const_name in GLOBAL_CONSTANT_NUMERIC_NAMES:
+        _const_value = GLOBAL_CONSTANT_NUMBERS.get(_const_name)
+        if _const_value is None:
+            continue
+        if not _const_name.startswith(_prefixes):
+            continue
+        if _context_name == "sound_effect" and _const_name.startswith("SOUND_EVENT_"):
+            continue
+        _GLOBAL_CONSTANT_NAMES_BY_VALUE.setdefault(
+            (_context_name, _const_value), []
+        ).append(_const_name)
 
 
 def _format_contextual_constant(
@@ -95,49 +107,38 @@ def _constant_context_for_expression(
         if mask <= 0 or mask & (mask + 1):
             return None
         end = start + mask.bit_length() - 1
-        for table in (
-            VA2_VARIABLE_TABLES.get(feature, {}),
-            ACTION2_VARIABLE_TABLES.get(feature, {}),
-        ):
-            for name, entry in table.items():
-                if entry.get("var") != variable_id:
-                    continue
-                entry_start = entry.get("start", 0)
-                entry_size = entry.get("size", 8)
-                if (
-                    isinstance(entry_start, int)
-                    and isinstance(entry_size, int)
-                    and entry_start == start
-                    and entry_start + entry_size - 1 == end
-                ):
-                    return _variable_constant_context(
-                        name, callback_variable_contexts
-                    )
+        for name, entry in _VARIABLE_TABLE_INDEX.get((feature, variable_id), []):
+            entry_start = entry.get("start", 0)
+            entry_size = entry.get("size", 8)
+            if (
+                isinstance(entry_start, int)
+                and isinstance(entry_size, int)
+                and entry_start == start
+                and entry_start + entry_size - 1 == end
+            ):
+                return _variable_constant_context(
+                    name, callback_variable_contexts
+                )
 
         if value_ranges:
             candidates = []
-            for table in (
-                VA2_VARIABLE_TABLES.get(feature, {}),
-                ACTION2_VARIABLE_TABLES.get(feature, {}),
-            ):
-                for name, entry in table.items():
-                    context = _variable_constant_context(
-                        name, callback_variable_contexts
+            for name, entry in _VARIABLE_TABLE_INDEX.get((feature, variable_id), []):
+                context = _variable_constant_context(
+                    name, callback_variable_contexts
+                )
+                entry_start = entry.get("start", 0)
+                entry_size = entry.get("size", 8)
+                if (
+                    context is None
+                    or entry_start != start
+                    or not isinstance(entry_size, int)
+                    or any(
+                        lower < 0 or upper >= 1 << entry_size
+                        for lower, upper in value_ranges
                     )
-                    entry_start = entry.get("start", 0)
-                    entry_size = entry.get("size", 8)
-                    if (
-                        context is None
-                        or entry.get("var") != variable_id
-                        or entry_start != start
-                        or not isinstance(entry_size, int)
-                        or any(
-                            lower < 0 or upper >= 1 << entry_size
-                            for lower, upper in value_ranges
-                        )
-                    ):
-                        continue
-                    candidates.append((entry_size, context))
+                ):
+                    continue
+                candidates.append((entry_size, context))
             if candidates:
                 narrowest_size = min(size for size, _ in candidates)
                 contexts = {
@@ -233,11 +234,28 @@ def _constant_context_for_expression(
     return context_from_var_spec(variable_id, start, mask)
 
 
+# Cache dla _format_expression_constants: (code, feature, cvc_key) -> wynik.
+# cvc_key to frozenset elementów callback_variable_contexts lub None.
+# Unika wielokrotnego parsowania AST i chodzenia po tym samym drzewie dla
+# identycznych wyrażeń switch w ramach jednej sesji konwersji.
+_FORMAT_EXPRESSION_CONSTANTS_CACHE: dict[tuple[str, str, frozenset[tuple[str, str]] | None], str] = {}
+
+
 def _format_expression_constants(
     code: str,
     feature: str,
     callback_variable_contexts: dict[str, str] | None = None,
 ) -> str:
+    cvc_key = (
+        frozenset(callback_variable_contexts.items())
+        if callback_variable_contexts
+        else None
+    )
+    cache_key = (code, feature, cvc_key)
+    cached = _FORMAT_EXPRESSION_CONSTANTS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
     try:
         parseable_code = re.sub(r"\band(?=\s*=)", "msk", code)
         tree = ast.parse(parseable_code, mode="eval")
@@ -285,7 +303,9 @@ def _format_expression_constants(
         start = node.col_offset
         end = node.end_col_offset
         code = code[:start] + replacement + code[end:]
-    return code
+    result = code
+    _FORMAT_EXPRESSION_CONSTANTS_CACHE[cache_key] = result
+    return result
 
 
 def _split_switch_statements(code: str) -> list[str]:
@@ -873,6 +893,28 @@ def _format_pseudo_operator(expression: str) -> str:
             cursor = start + len(replacement)
 
     return expression
+
+
+# Indeks tabel zmiennych VA2/Action2: (feature, variable_id) -> lista (name, entry).
+# Budowany raz przy imporcie modułu, aby uniknąć wielokrotnego iterowania po
+# całych tabelach przy każdym wywołaniu context_from_var_spec.
+_VARIABLE_TABLE_INDEX: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] = {}
+
+for _vtable_feature, _vtable in VA2_VARIABLE_TABLES.items():
+    for _vtable_name, _vtable_entry in _vtable.items():
+        _vtable_var_id = _vtable_entry.get("var")
+        if isinstance(_vtable_var_id, int):
+            _VARIABLE_TABLE_INDEX.setdefault(
+                (_vtable_feature, _vtable_var_id), []
+            ).append((_vtable_name, _vtable_entry))
+
+for _vtable_feature, _vtable in ACTION2_VARIABLE_TABLES.items():
+    for _vtable_name, _vtable_entry in _vtable.items():
+        _vtable_var_id = _vtable_entry.get("var")
+        if isinstance(_vtable_var_id, int):
+            _VARIABLE_TABLE_INDEX.setdefault(
+                (_vtable_feature, _vtable_var_id), []
+            ).append((_vtable_name, _vtable_entry))
 
 
 
