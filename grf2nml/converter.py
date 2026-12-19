@@ -7,7 +7,11 @@ from pathlib import Path
 from .cargotable import CargoTable, load_cargotable
 from .logging import get_logger, Progress, setup_logging
 from .parser import parse_file, ParseError
-from .generator import _collect_switch_callback_contexts, generate_node
+from .generator import (
+    _collect_switch_callback_contexts,
+    _collect_switch_callback_names,
+    generate_node,
+)
 from .generator.references import build_action2_maps
 from .generator.variable_sizes import resolve_size_override_set
 
@@ -94,9 +98,14 @@ def convert(
     # Etap 2: zbieranie kontekstów callbacków Action3 (postęp w action3.py)
     logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
     switch_callback_contexts = _collect_switch_callback_contexts(tree_nodes)
+    switch_callback_names = _collect_switch_callback_names(tree_nodes)
     logger.debug(
         "Rozwiązano %d kontekstów switch dla callbacków",
         len(switch_callback_contexts),
+    )
+    logger.debug(
+        "Rozwiązano %d switchi z kontekstami callbacków",
+        len(switch_callback_names),
     )
     action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
 
@@ -128,6 +137,7 @@ def convert(
             action2_nodes_by_name=action2_nodes_by_name,
             action2_by_ref_id=action2_by_ref_id,
             size_config=size_overrides,
+            switch_callback_names=switch_callback_names,
         )
         if chunk:
             chunks.append(chunk)

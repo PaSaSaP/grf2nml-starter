@@ -15,6 +15,7 @@ from .expressions import (
     _split_expression_arguments,
     _split_switch_statements,
 )
+from .callback_results import apply_callback_return_codes
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
 from .variable_sizes import resolve_size_override_set
@@ -358,6 +359,7 @@ def generate_switch(
     action2_nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
     size_config=None,
+    callback_names: frozenset[str] | None = None,
 ) -> str:
     size_overrides = resolve_size_override_set(size_config)
     action2_tables = (
@@ -557,6 +559,15 @@ def generate_switch(
             action2_tables=action2_tables,
         )
 
+    range_entries = [
+        (key, apply_callback_return_codes(value, callback_names))
+        for key, value in range_entries
+    ]
+    if optimized is not None and optimized_default is not None:
+        optimized_default = apply_callback_return_codes(
+            optimized_default, callback_names
+        )
+
     lines = [
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
     ]
@@ -583,6 +594,9 @@ def generate_switch(
                 default_node,
                 action2_nodes_by_name,
                 action2_by_ref_id,
+            )
+            return_value = apply_callback_return_codes(
+                return_value, callback_names
             )
             if return_value.startswith("//"):
                 lines.append(f"    {return_value}")

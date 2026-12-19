@@ -1,6 +1,10 @@
 """Rozdyspetchowanie generowania NML dla poszczególnych typów węzłów."""
 
-from .action3 import _collect_switch_callback_contexts, generate_action3
+from .action3 import (
+    _collect_switch_callback_contexts,
+    _collect_switch_callback_names,
+    generate_action3,
+)
 from .comments import generate_comment, generate_stub
 from .defines import _prior_declared_items, generate_define, generate_industry_production_callback
 from ..parser import Node
@@ -24,6 +28,7 @@ def generate_node(
     action2_nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
     size_config=None,
+    switch_callback_names: dict[str, frozenset[str | None]] | None = None,
 ) -> str:
     kind = node.kind
     size_overrides = resolve_size_override_set(size_config)
@@ -64,9 +69,18 @@ def generate_node(
             switch_callback_contexts = _collect_switch_callback_contexts(
                 all_nodes
             )
+        if switch_callback_names is None and any(
+            candidate.kind == "Action3" for candidate in all_nodes
+        ):
+            switch_callback_names = _collect_switch_callback_names(all_nodes)
         contexts = None
         if switch_callback_contexts and node.name:
             contexts = switch_callback_contexts.get(node.name)
+        callback_names = None
+        if switch_callback_names and node.name:
+            raw_names = switch_callback_names.get(node.name)
+            if raw_names is not None and None not in raw_names:
+                callback_names = frozenset(raw_names)
         return generate_switch(
             node,
             contexts,
@@ -74,6 +88,7 @@ def generate_node(
             action2_nodes_by_name,
             action2_by_ref_id,
             size_config=size_overrides,
+            callback_names=callback_names,
         )
 
     if kind == "RandomSwitch":

@@ -9,7 +9,13 @@ from ..cargotable import (
 )
 from .action3 import (
     _collect_switch_callback_contexts,
+    _collect_switch_callback_names,
     generate_action3,
+)
+from .callback_results import (
+    CALLBACK_RESULT_CODES,
+    apply_callback_return_codes,
+    callback_return_constant,
 )
 from .ast_helpers import (
     _ast_integer,

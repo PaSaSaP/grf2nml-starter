@@ -433,6 +433,124 @@ def _walk_action2_contexts(
                         stack.append(target)
 
 
+def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
+    if feature == "FEAT_INDUSTRIES":
+        return INDUSTRY_CALLBACK_NAMES.get(callback_id)
+    return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
+
+
+def _walk_action2_callback_names(
+    root_name: str,
+    nodes_by_name: dict[str, Node],
+    action2_by_ref_id: dict[int, list[str]],
+    names_by_action2: dict[str, set[str | None]],
+    callback_name: str | None,
+) -> None:
+    stack = [root_name]
+    visited: set[str] = set()
+    while stack:
+        current_name = stack.pop()
+        if current_name in visited:
+            continue
+        visited.add(current_name)
+        candidate = nodes_by_name.get(current_name)
+        if candidate is None or not is_action2_node(candidate):
+            continue
+        names_by_action2.setdefault(current_name, set()).add(callback_name)
+        for keyword in candidate.call.keywords:
+            if keyword.arg == "default":
+                target = resolve_action2_name(
+                    keyword.value, nodes_by_name, action2_by_ref_id
+                )
+                if target is not None:
+                    stack.append(target)
+            elif keyword.arg == "ranges" and isinstance(keyword.value, ast.Dict):
+                for value_node in keyword.value.values:
+                    target = resolve_action2_name(
+                        value_node, nodes_by_name, action2_by_ref_id
+                    )
+                    if target is not None:
+                        stack.append(target)
+            elif keyword.arg == "groups" and isinstance(keyword.value, ast.List):
+                for element in keyword.value.elts:
+                    target = resolve_action2_name(
+                        element, nodes_by_name, action2_by_ref_id
+                    )
+                    if target is not None:
+                        stack.append(target)
+
+
+def _collect_switch_callback_names(
+    all_nodes: list[Node],
+) -> dict[str, frozenset[str | None]]:
+    nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
+    names_by_action2: dict[str, set[str | None]] = {}
+
+    for node in all_nodes:
+        if node.kind != "Action3":
+            continue
+        args = get_arguments(node)
+        feature = _feature(args.get("feature", "UNKNOWN"))
+        dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+        if dispatcher is None:
+            continue
+        _, callback_ranges, dispatcher_default = dispatcher
+        default_target = resolve_action2_name(
+            dispatcher_default, nodes_by_name, action2_by_ref_id
+        )
+        if default_target is not None:
+            _walk_action2_callback_names(
+                default_target,
+                nodes_by_name,
+                action2_by_ref_id,
+                names_by_action2,
+                None,
+            )
+        for key_node, target_node in callback_ranges:
+            target_name = resolve_action2_name(
+                target_node, nodes_by_name, action2_by_ref_id
+            )
+            if target_name is None:
+                continue
+            bounds = _switch_range_bounds(key_node)
+            if bounds is None:
+                _walk_action2_callback_names(
+                    target_name,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    names_by_action2,
+                    None,
+                )
+                continue
+            low, high = bounds
+            if high - low > 0xFFFF:
+                _walk_action2_callback_names(
+                    target_name,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    names_by_action2,
+                    None,
+                )
+                continue
+            callback_names = {
+                _callback_name_for_feature(feature, callback_id)
+                for callback_id in range(low, high + 1)
+            }
+            for callback_name in callback_names:
+                _walk_action2_callback_names(
+                    target_name,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    names_by_action2,
+                    callback_name,
+                )
+
+    return {
+        name: frozenset(contexts)
+        for name, contexts in names_by_action2.items()
+    }
+
+
 def _collect_switch_callback_contexts(
     all_nodes: list[Node],
 ) -> dict[str, dict[str, str]]:
