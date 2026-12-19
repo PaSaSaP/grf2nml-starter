@@ -36,12 +36,14 @@ def generate_comment(node) -> str:
     return "// " + _comment_text(args[0])
 
 
-def generate_stub(node) -> str:
+def generate_stub(node, reason: str | None = None) -> str:
     from ..parser import Node
 
     label = node.name or node.kind
+    reason_text = f" — {reason}" if reason else ""
     return _mark_generator_comments(
         f"// TODO: {node.kind} (line {node.line})"
         + (f", source name: {label}" if node.name else "")
+        + reason_text
         + "\n// Recognized construct is not supported by the generator yet."
     )

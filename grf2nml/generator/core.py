@@ -65,4 +65,4 @@ def generate_node(
     if kind == "IndustryProductionCallback":
         return generate_industry_production_callback(node)
 
-    return generate_stub(node)
+    return generate_stub(node, reason=f"no generator for kind '{kind}'")
