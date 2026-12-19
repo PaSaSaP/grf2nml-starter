@@ -97,6 +97,7 @@ from .loader import (
     GLOBAL_CONSTANT_NUMERIC_NAMES,
 )
 from ..parser import Node, get_arguments, get_positional, parse_file, ParseError
+from .random_switches import generate_random_switch
 from .sprites import (
     generate_action1,
     generate_replace_old_sprites,

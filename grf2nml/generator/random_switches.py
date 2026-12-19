@@ -1,0 +1,83 @@
+"""Generowanie bloków random_switch dla NML."""
+
+import ast
+
+from ..parser import Node, get_arguments
+from .comments import _feature
+
+
+def _random_switch_return_value(value: object) -> str:
+    """Convert a random_switch group reference to NML return value."""
+    if isinstance(value, ast.Name):
+        return f"{value.id};"
+    if isinstance(value, ast.Constant):
+        if isinstance(value.value, int):
+            return f"return {value.value};"
+        if isinstance(value.value, str):
+            return f'return "{value.value}";'
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        if value.func.id == "Ref" and len(value.args) == 1:
+            try:
+                result = ast.literal_eval(value.args[0])
+            except (ValueError, TypeError):
+                result = ast.unparse(value.args[0])
+            if (
+                isinstance(result, int)
+                and not isinstance(result, bool)
+                and 0 <= result <= 0xFF
+            ):
+                reference = f"ref_{result}_XX"
+                return (
+                    f"{reference}; // TODO: Manually find the matching "
+                    f"switch with ref_id={result} and replace {reference}."
+                )
+            return f"// TODO: Cannot decode Ref target {result!r}"
+        call = ast.unparse(value)
+        if call.startswith("Ref("):
+            return f"// TODO: Cannot decode Ref value: {call}"
+        return f"return {call};"
+    if isinstance(value, ast.List):
+        return f"// TODO: Cannot decode list group: {ast.unparse(value)}"
+    return f"// TODO: Cannot decode random switch group: {ast.unparse(value) if hasattr(value, 'lineno') else str(value)}"
+
+
+def generate_random_switch(node: Node) -> str:
+    args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
+    args = get_arguments(node)
+
+    feature = _feature(args.get("feature", "UNKNOWN"))
+
+    scope_value = args.get("scope", "self")
+    if isinstance(scope_value, str):
+        scope = "PARENT" if scope_value.lower() == "parent" else "SELF"
+    else:
+        scope = "SELF"
+
+    switch_name = node.name or f"random_switch_{feature.lower()}_{node.line}"
+
+    triggers = args.get("triggers", 0)
+    cmp_all = args.get("cmp_all", False)
+
+    trigger_expr = ""
+    if isinstance(triggers, int) and triggers != 0:
+        if cmp_all:
+            trigger_expr = f", bitmask(TRIGGER_ALL_NEEDED, 0x{triggers:X})"
+        else:
+            trigger_expr = f", bitmask(0x{triggers:X})"
+
+    groups_node = args_node.get("groups")
+    group_entries: list[tuple[str, str]] = []
+    if isinstance(groups_node, ast.List):
+        for elt in groups_node.elts:
+            return_value = _random_switch_return_value(elt)
+            group_entries.append(("1", return_value))
+
+    lines = [
+        f"random_switch({feature}, {scope}, {switch_name}{trigger_expr}) {{"
+    ]
+
+    for prob, return_value in group_entries:
+        lines.append(f"    {prob}: {return_value}")
+
+    lines.append("}")
+    return "\n".join(lines)

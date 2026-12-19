@@ -20,6 +20,7 @@ SUPPORTED_KINDS = {
     "BasicSpriteLayout",
     "ExtendedSpriteLayout",
     "Switch",
+    "RandomSwitch",
     "IndustryProductionCallback",
     "ReplaceOldSprites",
     "FileSprite",

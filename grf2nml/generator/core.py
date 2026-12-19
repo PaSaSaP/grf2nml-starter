@@ -4,6 +4,7 @@ from .action3 import _collect_switch_callback_contexts, generate_action3
 from .comments import generate_comment, generate_stub
 from .defines import _prior_declared_items, generate_define, generate_industry_production_callback
 from ..parser import Node
+from .random_switches import generate_random_switch
 from .sprites import (
     generate_action1,
     generate_replace_old_sprites,
@@ -45,6 +46,9 @@ def generate_node(
         if switch_callback_contexts and node.name:
             contexts = switch_callback_contexts.get(node.name)
         return generate_switch(node, contexts)
+
+    if kind == "RandomSwitch":
+        return generate_random_switch(node)
 
     if kind == "Action1":
         return generate_action1(node, all_nodes)
