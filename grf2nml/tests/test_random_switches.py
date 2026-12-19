@@ -40,6 +40,24 @@ class GenerateRandomSwitchTests(unittest.TestCase):
         self.assertIn("    1: ref_2;", output)
         self.assertIn("}", output)
 
+    def test_random_switch_maps_global_variables(self) -> None:
+        node = make_random_switch_node(
+            "rs = RandomSwitch(feature='TRAIN', "
+            "groups=[var(0x23), var[0x03, 0, 0xFFFFFFFF]])"
+        )
+        output = generate_random_switch(node)
+        self.assertIn("return current_date;", output)
+        self.assertIn("return climate;", output)
+
+    def test_random_switch_parent_maps_global_variables(self) -> None:
+        node = make_random_switch_node(
+            "rs = RandomSwitch(feature=FEAT_INDUSTRYTILES, scope='parent', "
+            "groups=[var(0x23)])"
+        )
+        output = generate_random_switch(node)
+        self.assertIn("random_switch(FEAT_INDUSTRYTILES, PARENT, rs)", output)
+        self.assertIn("return current_date;", output)
+
     def test_random_switch_defaults_to_unknown_feature(self) -> None:
         node = make_random_switch_node("rs = RandomSwitch(groups=[ref_1])")
         output = generate_random_switch(node)

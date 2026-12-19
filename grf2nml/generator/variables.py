@@ -12,6 +12,7 @@ from .ast_helpers import (
     _known_expression_bitmask,
 )
 from .constants import INDUSTRY_VARIABLE_ALIASES
+from .global_variables import resolve_global_var
 from .loader import ACTION2_VARIABLE_TABLES, VA2_VARIABLE_TABLES
 
 
@@ -457,6 +458,12 @@ def _format_var_inner(
                 "GRF parameter access requires parameter 0..255, "
                 "shift 0..31, and a 32-bit mask"
             )
+
+    global_result = resolve_global_var(
+        variable_id, start, mask, mask_explicit, param
+    )
+    if global_result is not None:
+        return global_result
 
     # Bare variable with no options: use the largest matching entry
     if storage_error is None and not mask_explicit and param is None:

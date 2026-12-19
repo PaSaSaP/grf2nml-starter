@@ -1,0 +1,95 @@
+"""Central mapping of Action2/VA2 global variables to NML names."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class _GlobalVariable:
+    var: int
+    start: int
+    size: int
+    name: str
+    full_dword: bool = False
+
+
+_GLOBAL_VARIABLES: tuple[_GlobalVariable, ...] = (
+    _GlobalVariable(0x02, 0, 8, "current_month"),
+    _GlobalVariable(0x02, 8, 5, "current_day_of_month"),
+    _GlobalVariable(0x02, 15, 1, "is_leapyear"),
+    _GlobalVariable(0x02, 16, 9, "current_day_of_year"),
+    _GlobalVariable(0x82, 0, 8, "current_month"),
+    _GlobalVariable(0x82, 8, 5, "current_day_of_month"),
+    _GlobalVariable(0x82, 15, 1, "is_leapyear"),
+    _GlobalVariable(0x82, 16, 9, "current_day_of_year"),
+    _GlobalVariable(0x03, 0, 8, "climate", full_dword=True),
+    _GlobalVariable(0x83, 0, 8, "climate", full_dword=True),
+    _GlobalVariable(0x06, 4, 1, "traffic_side"),
+    _GlobalVariable(0x86, 4, 1, "traffic_side"),
+    _GlobalVariable(0x0A, 0, 16, "animation_counter"),
+    _GlobalVariable(0x8A, 0, 16, "animation_counter"),
+    _GlobalVariable(0x0B, 0, 32, "ttdpatch_version"),
+    _GlobalVariable(0x8B, 0, 32, "ttdpatch_version"),
+    _GlobalVariable(0x0C, 0, 16, "current_callback"),
+    _GlobalVariable(0x0D, 0, 8, "current_palette"),
+    _GlobalVariable(0x8D, 0, 8, "current_palette"),
+    _GlobalVariable(0x0E, 0, 8, "traininfo_y_offset"),
+    _GlobalVariable(0x8E, 0, 8, "traininfo_y_offset"),
+    _GlobalVariable(0x10, 0, 32, "extra_callback_info1"),
+    _GlobalVariable(0x12, 0, 8, "game_mode"),
+    _GlobalVariable(0x92, 0, 8, "game_mode"),
+    _GlobalVariable(0x18, 0, 32, "extra_callback_info2"),
+    _GlobalVariable(0x1B, 0, 6, "display_options"),
+    _GlobalVariable(0x1C, 0, 32, "last_computed_result"),
+    _GlobalVariable(0x1D, 0, 32, "ttd_platform"),
+    _GlobalVariable(0x9D, 0, 32, "ttd_platform"),
+    _GlobalVariable(0x20, 0, 8, "snowline_height"),
+    _GlobalVariable(0x21, 0, 32, "openttd_version"),
+    _GlobalVariable(0xA1, 0, 32, "openttd_version"),
+    _GlobalVariable(0x22, 0, 8, "difficulty_level"),
+    _GlobalVariable(0xA2, 0, 8, "difficulty_level"),
+    _GlobalVariable(0x23, 0, 32, "current_date"),
+    _GlobalVariable(0xA3, 0, 32, "current_date"),
+    _GlobalVariable(0x24, 0, 32, "current_year"),
+    _GlobalVariable(0xA4, 0, 32, "current_year"),
+    _GlobalVariable(0x84, 0, 32, "loading_stage"),
+    _GlobalVariable(0x85, 0, 8, "ttdpatch_flags"),
+)
+
+
+def _matches(
+    entry: _GlobalVariable,
+    variable_id: int,
+    start: int,
+    mask: int,
+    mask_explicit: bool,
+) -> bool:
+    if entry.var != variable_id:
+        return False
+    if not mask_explicit:
+        return entry.start == 0
+    if entry.start != start:
+        return False
+    if mask == 0xFFFFFFFF and entry.size == 32:
+        return True
+    if entry.full_dword and start == 0 and mask == 0xFFFFFFFF:
+        return True
+    return mask == (1 << entry.size) - 1 and entry.size == mask.bit_length()
+
+
+def resolve_global_var(
+    variable_id: int,
+    start: int,
+    mask: int,
+    mask_explicit: bool,
+    param: object,
+) -> str | None:
+    """Return the NML name for an exact global variable slice, or None."""
+
+    if param is not None:
+        return None
+    for entry in _GLOBAL_VARIABLES:
+        if _matches(entry, variable_id, start, mask, mask_explicit):
+            return entry.name
+    return None

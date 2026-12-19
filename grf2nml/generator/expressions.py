@@ -24,6 +24,7 @@ from .constants import (
     INDUSTRY_VARIABLE_ALIASES,
     VARIABLE_CONSTANT_CONTEXTS,
 )
+from .global_variables import resolve_global_var
 from .loader import (
     ACTION2_VARIABLE_TABLES,
     GLOBAL_CONSTANT_NUMBERS,
@@ -437,6 +438,18 @@ def _normalize_var_bracket_expression_3(expression: str) -> str:
         arguments = _split_expression_arguments(
             expression[open_index + 1 : end - 1]
         )
+        if len(arguments) == 1 and _VAR_BRACKET_INDEX_RE.match(
+            arguments[0].strip()
+        ) is not None:
+            variable = int(arguments[0].strip(), 0)
+            if resolve_global_var(
+                variable, 0, 0xFFFFFFFF, True, None
+            ) is not None:
+                replacement = f"var({arguments[0].strip()})"
+                rebuilt.append(expression[cursor:start])
+                rebuilt.append(replacement)
+                cursor = end
+                continue
         if len(arguments) == 3 and all(
             _VAR_BRACKET_INDEX_RE.match(argument.strip()) is not None
             for argument in arguments

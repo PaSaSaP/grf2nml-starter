@@ -742,3 +742,129 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output = generate_switch(node)
 
             self.assertIn(expected, output)
+
+    def test_maps_documented_global_variables(self) -> None:
+        examples = (
+            ("var(0x23)", "FEAT_GLOBALVARS", "current_date"),
+            ("var(0x24)", "FEAT_GLOBALVARS", "current_year"),
+            ("var(0xA3)", "FEAT_GLOBALVARS", "current_date"),
+            ("var(0xA4)", "FEAT_GLOBALVARS", "current_year"),
+            ("var(0x03)", "FEAT_GLOBALVARS", "climate"),
+            ("var(0x83)", "FEAT_GLOBALVARS", "climate"),
+            ("var[0x03, 0, 0xFFFFFFFF]", "FEAT_GLOBALVARS", "climate"),
+            ("var[0x03]", "FEAT_GLOBALVARS", "climate"),
+            ("var[0x23]", "FEAT_GLOBALVARS", "current_date"),
+            ("var[0x0B]", "FEAT_GLOBALVARS", "ttdpatch_version"),
+            ("var[0x1D]", "FEAT_GLOBALVARS", "ttd_platform"),
+            ("var(0x0E)", "FEAT_GLOBALVARS", "traininfo_y_offset"),
+            ("var(0x8E)", "FEAT_GLOBALVARS", "traininfo_y_offset"),
+            ("var(0x0D)", "FEAT_GLOBALVARS", "current_palette"),
+            ("var(0x8D)", "FEAT_GLOBALVARS", "current_palette"),
+            ("var(0x1D)", "FEAT_GLOBALVARS", "ttd_platform"),
+            ("var(0x9D)", "FEAT_GLOBALVARS", "ttd_platform"),
+            ("var(0x21)", "FEAT_GLOBALVARS", "openttd_version"),
+            ("var(0xA1)", "FEAT_GLOBALVARS", "openttd_version"),
+            ("var(0x0B)", "FEAT_GLOBALVARS", "ttdpatch_version"),
+            ("var(0x8B)", "FEAT_GLOBALVARS", "ttdpatch_version"),
+            ("var(0x84)", "FEAT_GLOBALVARS", "loading_stage"),
+            ("var(0x85)", "FEAT_GLOBALVARS", "ttdpatch_flags"),
+            ("var(0x92)", "FEAT_GLOBALVARS", "game_mode"),
+            ("var(0xA2)", "FEAT_GLOBALVARS", "difficulty_level"),
+            ("var[0x86, 4, 1]", "FEAT_GLOBALVARS", "traffic_side"),
+            ("var(0x8A)", "FEAT_GLOBALVARS", "animation_counter"),
+            ("var[0x82, 0, 0xFF]", "FEAT_GLOBALVARS", "current_month"),
+            ("var[0x82, 8, 0x1F]", "FEAT_GLOBALVARS", "current_day_of_month"),
+            ("var[0x82, 15, 1]", "FEAT_GLOBALVARS", "is_leapyear"),
+            ("var[0x82, 16, 0x1FF]", "FEAT_GLOBALVARS", "current_day_of_year"),
+            ("var[0x02, 0, 0xFF]", "FEAT_GLOBALVARS", "current_month"),
+            ("var[0x02, 8, 0x1F]", "FEAT_GLOBALVARS", "current_day_of_month"),
+            ("var[0x02, 15, 1]", "FEAT_GLOBALVARS", "is_leapyear"),
+            ("var[0x02, 16, 0x1FF]", "FEAT_GLOBALVARS", "current_day_of_year"),
+            ("var[0x06, 4, 1]", "FEAT_GLOBALVARS", "traffic_side"),
+            ("var[0x0A, 0, 0xFFFF]", "FEAT_GLOBALVARS", "animation_counter"),
+            ("var[0x0C, 0, 0xFFFF]", "FEAT_GLOBALVARS", "current_callback"),
+            ("var[0x10, 0, 0xFFFFFFFF]", "FEAT_GLOBALVARS", "extra_callback_info1"),
+            ("var[0x18, 0, 0xFFFFFFFF]", "FEAT_GLOBALVARS", "extra_callback_info2"),
+            ("var[0x1B, 0, 0x3F]", "FEAT_GLOBALVARS", "display_options"),
+            ("var[0x1C, 0, 0xFFFFFFFF]", "FEAT_GLOBALVARS", "last_computed_result"),
+            ("var[0x20, 0, 0xFF]", "FEAT_GLOBALVARS", "snowline_height"),
+            ("var[0x22, 0, 0xFF]", "FEAT_GLOBALVARS", "difficulty_level"),
+        )
+
+        for expression, feature, expected in examples:
+            with self.subTest(expression=expression):
+                formatted, todo = _format_switch_expression(expression, feature)
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
+
+    def test_leaves_ambiguous_global_reads_raw(self) -> None:
+        expressions = (
+            "var[0x02, 0, 0xFFFFFFFF]",
+            "var[0x02]",
+            "var[0x02, 0, 0xFFFF]",
+            "var[0x06, 0, 0xFFFFFFFF]",
+            "var[0x06]",
+            "var[0x0A, 0, 0xFFFFFFFF]",
+            "var[0x0A]",
+            "var[0x03, 0, 0xFFFF]",
+            "var[0x0C, 0, 0xFFFFFFFF]",
+            "var[0x1B, 0, 0xFFFFFFFF]",
+            "var[0x20, 0, 0xFFFFFFFF]",
+            "var[0x22, 0, 0xFFFFFFFF]",
+            "var[0x0D, 0, 0xFFFFFFFF]",
+            "var[0x85, 0, 0xFFFFFFFF]",
+            "var[0x92, 0, 0xFFFFFFFF]",
+            "var[0xA2, 0, 0xFFFFFFFF]",
+            "var[0x0E, 0, 0xFFFFFFFF]",
+            "var[0x00, 0, 0xFFFFFFFF]",
+            "var[0x00]",
+            "var[0x01, 0, 0xFFFFFFFF]",
+            "var[0x01]",
+            "var[0x0F, 0, 0xFFFFFFFF]",
+            "var[0x11, 0, 0xFF]",
+            "var[0x13, 0, 0xFFFFFFFF]",
+            "var[0x1E, 0, 0xFFFFFFFF]",
+            "var[0x25, 0, 0xFFFFFFFF]",
+            "var[0x86, 0, 0xFFFFFFFF]",
+        )
+
+        for expression in expressions:
+            with self.subTest(expression=expression):
+                formatted, todo = _format_switch_expression(
+                    expression, "FEAT_GLOBALVARS"
+                )
+                self.assertIsNone(todo)
+                self.assertTrue(formatted.startswith("var["), formatted)
+
+    def test_global_mapping_is_feature_independent(self) -> None:
+        for feature in (
+            "FEAT_GLOBALVARS",
+            "FEAT_INDUSTRIES",
+            "FEAT_TOWNS",
+            "FEAT_RAILTYPES",
+        ):
+            with self.subTest(feature=feature):
+                formatted, todo = _format_switch_expression("var(0x23)", feature)
+                self.assertEqual(formatted, "current_date")
+                self.assertIsNone(todo)
+
+    def test_global_variable_in_generated_switch(self) -> None:
+        node = make_node(
+            "Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+            "code='var(0x23)', ranges={0: CB(1)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("current_date", output)
+
+    def test_global_variable_in_parent_scope_switch(self) -> None:
+        node = make_node(
+            "ref_1 = Switch(feature=FEAT_INDUSTRYTILES, ref_id=1, "
+            "related_scope=True, code='var(0x23)', "
+            "ranges={0: CB(0)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("switch(FEAT_INDUSTRYTILES, PARENT, ref_1, current_date)", output)
