@@ -18,6 +18,7 @@ def generate_node(
     all_nodes: list[Node],
     switch_callback_contexts: dict[str, dict[str, str]] | None = None,
     declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels=None,
 ) -> str:
     kind = node.kind
 
@@ -25,7 +26,7 @@ def generate_node(
         return generate_comment(node)
 
     if kind == "Define":
-        return generate_define(node, declared_items)
+        return generate_define(node, declared_items, cargo_labels)
 
     if kind == "Action3":
         item_set = (
@@ -45,7 +46,7 @@ def generate_node(
         contexts = None
         if switch_callback_contexts and node.name:
             contexts = switch_callback_contexts.get(node.name)
-        return generate_switch(node, contexts)
+        return generate_switch(node, contexts, cargo_labels)
 
     if kind == "RandomSwitch":
         return generate_random_switch(node)
@@ -63,6 +64,6 @@ def generate_node(
         return generate_replace_old_sprites(node, all_nodes)
 
     if kind == "IndustryProductionCallback":
-        return generate_industry_production_callback(node)
+        return generate_industry_production_callback(node, cargo_labels)
 
     return generate_stub(node, reason=f"no generator for kind '{kind}'")

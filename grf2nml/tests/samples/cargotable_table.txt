@@ -1,0 +1,15 @@
+cargotable {
+    "0000",
+    "CERE",
+    "FOOD",
+    "PASS",
+    "TREE",
+    "FOREST",
+    "METAL",
+    "STONE",
+    "PAPER",
+    "LIQUIDS",
+    "WATERRES",
+    "OVENFOOD",
+    "MOTIVIES",
+}

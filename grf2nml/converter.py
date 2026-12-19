@@ -1,8 +1,10 @@
 """Konwersja pliku wyjścia dekompresora GRF na NML."""
 
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 
+from .cargotable import CargoTable, load_cargotable
 from .logging import get_logger, Progress, setup_logging
 from .parser import parse_file, ParseError
 from .generator import _collect_switch_callback_contexts, generate_node
@@ -10,11 +12,41 @@ from .generator import _collect_switch_callback_contexts, generate_node
 logger = get_logger("converter")
 
 
+def _resolve_cargo_table(
+    cargotable: str | Path | CargoTable | Mapping[int, str] | None,
+    cargo_labels: CargoTable | Mapping[int, str] | None,
+) -> CargoTable | None:
+    if cargo_labels is not None:
+        if isinstance(cargo_labels, CargoTable):
+            return cargo_labels
+        if isinstance(cargo_labels, Mapping):
+            return CargoTable(cargo_labels)
+        raise TypeError(
+            "cargo_labels must be a CargoTable, a mapping of cargo indices "
+            "to labels, or None"
+        )
+    if cargotable is None:
+        return None
+    if isinstance(cargotable, CargoTable):
+        return cargotable
+    if isinstance(cargotable, Mapping):
+        return CargoTable(cargotable)
+    if isinstance(cargotable, (str, Path)):
+        return load_cargotable(cargotable)
+    raise TypeError(
+        "cargotable must be a path, a CargoTable, a mapping of cargo indices "
+        "to labels, or None"
+    )
+
+
 def convert(
     input_path: str,
     output_path: str,
     log_file: str | None = None,
     log_level: str = "INFO",
+    cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
+    cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> None:
     """Konwertuj plik źródłowy na NML.
 
@@ -23,8 +55,21 @@ def convert(
         output_path: Ścieżka do pliku wyjściowego NML.
         log_file: Opcjonalna ścieżka do pliku logu diagnostycznego.
         log_level: Poziom szczegółowości dla pliku logu (DEBUG, INFO, WARNING).
+        cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
+        cargo_table: Alias dla ``cargotable``.
+        cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
     """
     setup_logging(log_file=log_file, log_level=log_level)
+
+    if cargotable is None:
+        cargotable = cargo_table
+    cargo_table_obj = _resolve_cargo_table(cargotable, cargo_labels)
+    if cargo_table_obj is not None:
+        logger.debug(
+            "Używam cargotable: %d pozycji z %s",
+            len(cargo_table_obj),
+            cargo_table_obj.source or "<memory>",
+        )
 
     chunks = []
     counts = {}
@@ -67,7 +112,11 @@ def convert(
         counts[node.kind] = counts.get(node.kind, 0) + 1
 
         chunk = generate_node(
-            node, tree_nodes, switch_callback_contexts, declared_items
+            node,
+            tree_nodes,
+            switch_callback_contexts,
+            declared_items,
+            cargo_labels=cargo_table_obj,
         )
         if chunk:
             chunks.append(chunk)

@@ -1,5 +1,6 @@
 """Mapowanie zmiennych VA2/Action2 na nazwy NML i formatowanie wywołań var()."""
 
+from ..cargotable import CargoTable, _coerce_cargo_table
 from .ast_helpers import (
     _decode_action2_parameter,
     _literal_integer,
@@ -395,7 +396,9 @@ def _format_var_inner(
     switch_ranges: list[tuple[int, int]] | None = None,
     default_range_exists: bool = False,
     allow_persistent_storage: bool = True,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
 ) -> str:
+    table = _coerce_cargo_table(cargo_labels)
     spec = _parse_var_spec(inner, default_mask=0xFFFFFFFF)
     if spec is None:
         return inner
@@ -568,7 +571,7 @@ def _format_var_inner(
                         )
                         return f"{name}({x}, {y})"
                     decoded = _decode_action2_parameter(
-                        param_function, param
+                        param_function, param, table
                     )
                     if decoded is not None:
                         return f"{name}({', '.join(decoded)})"
@@ -646,7 +649,9 @@ def _format_var_expression(
     feature: str,
     shift: int = 0,
     mask: int = 0xFFFFFFFF,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
 ) -> str:
+    table = _coerce_cargo_table(cargo_labels)
     spec = (variable_id, shift, mask, None)
     inner = f"0x{variable_id:X}, shift={shift}, and=0x{mask:X}"
-    return _format_var_inner(inner, feature)
+    return _format_var_inner(inner, feature, cargo_labels=table)

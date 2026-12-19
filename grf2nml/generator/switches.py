@@ -330,6 +330,7 @@ def _format_range_bounds(bounds: tuple[int, int]) -> str:
 def generate_switch(
     node: Node,
     callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels=None,
 ) -> str:
     args_node: dict[str, ast.AST] = {}
     args: dict[str, object] = {}
@@ -484,6 +485,7 @@ def generate_switch(
             expression,
             feature,
             callback_variable_contexts=callback_variable_contexts,
+            cargo_labels=cargo_labels,
         )
         range_entries = optimized_range_entries or []
         range_entries = [
@@ -497,6 +499,7 @@ def generate_switch(
             switch_ranges,
             default_node is not None,
             callback_variable_contexts=callback_variable_contexts,
+            cargo_labels=cargo_labels,
         )
 
     lines = [

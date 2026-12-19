@@ -1,5 +1,12 @@
 """Pakiet generatora NML — reexportuje wszystkie nazwy z modułów wewnętrznych."""
 
+from ..cargotable import (
+    CargoTable,
+    CargoTableError,
+    load_cargotable,
+    parse_cargotable,
+    resolve_cargo_label,
+)
 from .action3 import (
     _collect_switch_callback_contexts,
     generate_action3,

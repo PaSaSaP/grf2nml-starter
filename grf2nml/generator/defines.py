@@ -2,7 +2,9 @@
 
 import ast
 import logging
+from typing import Mapping
 
+from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer
 from .bitmask import _format_bitmask, _decode_random_sounds
 from .comments import _mark_generator_comments, _feature
@@ -243,8 +245,40 @@ def _format_industry_layouts(
     return layouts_property, "\n".join(blocks)
 
 
-def _cargo_nml_label(cargo_id: int) -> str:
-    return f"CARGO_0x{cargo_id:02X}"
+def _format_cargo_id(
+    cargo_id: object,
+    cargo_labels: CargoTable | None,
+    *,
+    quoted: bool,
+    fallback: str,
+    missing: list[int] | None = None,
+) -> str:
+    if isinstance(cargo_id, str):
+        return cargo_id
+    if not isinstance(cargo_id, int) or isinstance(cargo_id, bool):
+        return str(cargo_id)
+    if cargo_labels is None:
+        return fallback
+    text, replaced = resolve_cargo_label(
+        cargo_labels, cargo_id, quoted=quoted, fallback=fallback
+    )
+    if not replaced and missing is not None and cargo_id not in missing:
+        missing.append(cargo_id)
+    return text
+
+
+def _cargo_nml_label(
+    cargo_id: int,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    *,
+    quoted: bool = False,
+) -> str:
+    fallback = f"CARGO_0x{cargo_id:02X}"
+    if cargo_labels is None:
+        return fallback
+    return resolve_cargo_label(
+        cargo_labels, cargo_id, quoted=quoted, fallback=fallback
+    )[0]
 
 
 def _format_factor_256(value: int) -> str:
@@ -258,7 +292,22 @@ def _industry_cargo_types(
     accepted_cargos: list[int],
     production_multipliers: object,
     input_multipliers: object,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> tuple[list[str], str | None]:
+    table = _coerce_cargo_table(cargo_labels)
+    missing: list[int] = []
+
+    def cargo_entry(cargo_id: int, *, quoted: bool) -> str:
+        fallback = f"CARGO_0x{cargo_id:02X}"
+        if table is None:
+            return fallback
+        text, replaced = resolve_cargo_label(
+            table, cargo_id, quoted=quoted, fallback=fallback
+        )
+        if not replaced and cargo_id not in missing:
+            missing.append(cargo_id)
+        return text
+
     entries: list[str] = []
     for cargo_id in produced_cargos:
         rate = 0
@@ -274,7 +323,7 @@ def _industry_cargo_types(
             index = produced_cargos.index(cargo_id)
             rate = (production_multipliers >> (8 * index)) & 0xFF
         entries.append(
-            f"produce_cargo({_cargo_nml_label(cargo_id)}, {rate})"
+            f"produce_cargo({cargo_entry(cargo_id, quoted=True)}, {rate})"
         )
 
     for input_index, cargo_id in enumerate(accepted_cargos[:3]):
@@ -294,29 +343,38 @@ def _industry_cargo_types(
                 factor = low if output_index == 0 else high
                 if factor:
                     outputs.append(
-                        f"produce_cargo({_cargo_nml_label(output_cargo_id)}, "
+                        f"produce_cargo({cargo_entry(output_cargo_id, quoted=True)}, "
                         f"{_format_factor_256(factor)})"
                     )
             if outputs:
                 entries.append(
-                    f"accept_cargo({_cargo_nml_label(cargo_id)}, "
+                    f"accept_cargo({cargo_entry(cargo_id, quoted=True)}, "
                     f"{', '.join(outputs)})"
                 )
             else:
                 entries.append(
-                    f"accept_cargo({_cargo_nml_label(cargo_id)})"
+                    f"accept_cargo({cargo_entry(cargo_id, quoted=True)})"
                 )
         else:
             entries.append(
-                f"accept_cargo({_cargo_nml_label(cargo_id)})"
+                f"accept_cargo({cargo_entry(cargo_id, quoted=True)})"
             )
 
-    warning = (
-        "// TODO: Cargo labels CARGO_0xXX are placeholders; replace them "
-        "with cargo labels from the cargo translation table."
-        if produced_cargos or accepted_cargos
-        else None
-    )
+    if table is None:
+        warning = (
+            "// TODO: Cargo labels CARGO_0xXX are placeholders; replace them "
+            "with cargo labels from the cargo translation table."
+            if produced_cargos or accepted_cargos
+            else None
+        )
+    elif missing:
+        indices = ", ".join(f"0x{cargo_id:02X}" for cargo_id in missing)
+        warning = (
+            f"// WARNING: cargo index/indices {indices} not found in cargotable; "
+            "kept CARGO_0xXX placeholder(s)."
+        )
+    else:
+        warning = None
     return entries, warning
 
 
@@ -363,9 +421,11 @@ def _generate_industry_define(
     industry_id: object,
     props: list[tuple[str, object]],
     declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
     props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
     prop_values = dict(props)
+    table = _coerce_cargo_table(cargo_labels)
 
     prefix = ""
     layouts_property = None
@@ -418,6 +478,7 @@ def _generate_industry_define(
         accepted_cargos,
         production_multipliers,
         input_multipliers,
+        table,
     )
     cargo_types_emitted = not cargo_types
 
@@ -677,11 +738,16 @@ def _generate_industry_define(
 def generate_define(
     node: Node,
     declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
     props = _define_properties(node, args.get("props", {}))
+    if cargo_labels is None and isinstance(declared_items, (CargoTable, Mapping)):
+        cargo_labels = declared_items
+        declared_items = None
+    table = _coerce_cargo_table(cargo_labels)
 
     logger.debug(
         "Define %s (%s): %d properties", item_id, feature, len(props) if props else 0
@@ -695,7 +761,9 @@ def generate_define(
 
     if feature == "FEAT_INDUSTRIES":
         return _mark_generator_comments(
-            _generate_industry_define(item_id, props, declared_items)
+            _generate_industry_define(
+                item_id, props, declared_items, table
+            )
         )
 
     # The source name is not an NML identifier. Generate a predictable one.
@@ -743,38 +811,69 @@ def generate_define(
                 "accepted_cargos",
             }:
                 entries = []
+                missing: list[int] = []
                 if isinstance(value, (tuple, list)):
                     if source_name == "tile_acceptance_list":
-                        for pair_index in range(0, len(value) - 1, 2):
-                            cargo_id = value[pair_index]
-                            amount = value[pair_index + 1]
-                            if (
-                                isinstance(cargo_id, int)
-                                and not isinstance(cargo_id, bool)
-                                and isinstance(amount, int)
-                                and not isinstance(amount, bool)
-                            ):
-                                entries.append(
-                                    f"[CARGO_0x{cargo_id:02X}, {amount}]"
-                                )
+                        pairs = [
+                            (value[index], value[index + 1])
+                            for index in range(0, len(value) - 1, 2)
+                        ]
                     else:
-                        for pair in value:
-                            if isinstance(pair, (tuple, list)) and len(pair) == 2:
-                                cargo_id, amount = pair
-                                if isinstance(cargo_id, (int, str)) and isinstance(
-                                    amount, int
+                        pairs = [
+                            pair
+                            for pair in value
+                            if isinstance(pair, (tuple, list)) and len(pair) == 2
+                        ]
+                    for cargo_id, amount in pairs:
+                        if not isinstance(amount, int):
+                            continue
+                        if table is None:
+                            if source_name == "tile_acceptance_list":
+                                if not (
+                                    isinstance(cargo_id, int)
+                                    and not isinstance(cargo_id, bool)
                                 ):
-                                    cargo_label = (
-                                        f"CARGO_0x{cargo_id:02X}"
-                                        if isinstance(cargo_id, int)
-                                        else cargo_id
-                                    )
-                                    entries.append(f"[{cargo_label}, {amount}]")
+                                    continue
+                                cargo_label = f"CARGO_0x{cargo_id:02X}"
+                            else:
+                                if not isinstance(cargo_id, (int, str)):
+                                    continue
+                                cargo_label = (
+                                    f"CARGO_0x{cargo_id:02X}"
+                                    if isinstance(cargo_id, int)
+                                    else cargo_id
+                                )
+                        else:
+                            if not isinstance(cargo_id, (int, str)):
+                                continue
+                            fallback = (
+                                f"CARGO_0x{cargo_id:02X}"
+                                if isinstance(cargo_id, int)
+                                else "CARGO_0x00"
+                            )
+                            cargo_label = _format_cargo_id(
+                                cargo_id,
+                                table,
+                                quoted=False,
+                                fallback=fallback,
+                                missing=missing,
+                            )
+                        entries.append(f"[{cargo_label}, {amount}]")
                 if entries:
-                    lines.append(
-                        "        // TODO: Replace CARGO_0xXX placeholders "
-                        "with cargo labels from the cargo translation table."
-                    )
+                    if table is None:
+                        lines.append(
+                            "        // TODO: Replace CARGO_0xXX placeholders "
+                            "with cargo labels from the cargo translation table."
+                        )
+                    elif missing:
+                        indices = ", ".join(
+                            f"0x{cargo_id:02X}" for cargo_id in missing
+                        )
+                        lines.append(
+                            f"        // WARNING: cargo index/indices {indices} "
+                            "not found in cargotable; kept CARGO_0xXX "
+                            "placeholder(s)."
+                        )
                     lines.append(
                         f"        accepted_cargos: [{', '.join(entries)}];"
                     )
@@ -799,10 +898,40 @@ def generate_define(
                 if index in cargo_errors:
                     lines.append(f"        {cargo_errors[index]}")
                 if index == first_cargo_property and cargo_acceptance:
-                    cargo_pairs = ", ".join(
-                        f"[{cargo_id}, {amount}]"
-                        for cargo_id, amount in cargo_acceptance
-                    )
+                    missing: list[int] = []
+                    if table is None:
+                        cargo_pairs = ", ".join(
+                            f"[{cargo_id}, {amount}]"
+                            for cargo_id, amount in cargo_acceptance
+                        )
+                    else:
+                        formatted_pairs = []
+                        for cargo_id, amount in cargo_acceptance:
+                            if isinstance(cargo_id, int) and not isinstance(
+                                cargo_id, bool
+                            ):
+                                cargo_label = _format_cargo_id(
+                                    cargo_id,
+                                    table,
+                                    quoted=False,
+                                    fallback=str(cargo_id),
+                                    missing=missing,
+                                )
+                            else:
+                                cargo_label = str(cargo_id)
+                            formatted_pairs.append(
+                                f"[{cargo_label}, {amount}]"
+                            )
+                        cargo_pairs = ", ".join(formatted_pairs)
+                        if missing:
+                            indices = ", ".join(
+                                f"0x{cargo_id:02X}" for cargo_id in missing
+                            )
+                            lines.append(
+                                f"        // WARNING: cargo index/indices "
+                                f"{indices} not found in cargotable; kept "
+                                "numeric value(s)."
+                            )
                     lines.append(f"        accepted_cargos: [{cargo_pairs}];")
                 continue
             if source_name == "cb_flags":
@@ -857,13 +986,17 @@ def generate_define(
     return _mark_generator_comments("\n".join(lines))
 
 
-def generate_industry_production_callback(node: Node) -> str:
+def generate_industry_production_callback(
+    node: Node,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+) -> str:
     args = get_arguments(node)
     version = args.get("version")
     callback_name = node.name or f"industry_production_callback_{node.line}"
     inputs = args.get("inputs", [])
     outputs = args.get("outputs", [])
     do_again = args.get("do_again", 0)
+    table = _coerce_cargo_table(cargo_labels)
 
     lines = [
         f"// IndustryProductionCallback version {version}",
@@ -932,13 +1065,21 @@ def generate_industry_production_callback(node: Node) -> str:
 
     if version == 2:
         consume_pairs = []
+        missing: list[int] = []
         if isinstance(inputs, (tuple, list)):
             for item in inputs:
                 if isinstance(item, (tuple, list)) and len(item) == 2:
                     cargo_id, register = item
                     if isinstance(cargo_id, int) and isinstance(register, int):
+                        label = _format_cargo_id(
+                            cargo_id,
+                            table,
+                            quoted=False,
+                            fallback=f"CARGO_0x{cargo_id:02X}",
+                            missing=missing,
+                        )
                         consume_pairs.append(
-                            f"CARGO_0x{cargo_id:02X}: LOAD_TEMP({register});"
+                            f"{label}: LOAD_TEMP({register});"
                         )
         produce_pairs = []
         if isinstance(outputs, (tuple, list)):
@@ -946,12 +1087,28 @@ def generate_industry_production_callback(node: Node) -> str:
                 if isinstance(item, (tuple, list)) and len(item) == 2:
                     cargo_id, register = item
                     if isinstance(cargo_id, int) and isinstance(register, int):
+                        label = _format_cargo_id(
+                            cargo_id,
+                            table,
+                            quoted=False,
+                            fallback=f"CARGO_0x{cargo_id:02X}",
+                            missing=missing,
+                        )
                         produce_pairs.append(
-                            f"CARGO_0x{cargo_id:02X}: LOAD_TEMP({register});"
+                            f"{label}: LOAD_TEMP({register});"
                         )
 
         if consume_pairs or produce_pairs:
-            lines.append(f"// TODO: Replace CARGO_0xXX placeholders with cargo labels.")
+            if table is None:
+                lines.append(
+                    "// TODO: Replace CARGO_0xXX placeholders with cargo labels."
+                )
+            elif missing:
+                indices = ", ".join(f"0x{cargo_id:02X}" for cargo_id in missing)
+                lines.append(
+                    f"// WARNING: cargo index/indices {indices} not found in "
+                    "cargotable; kept CARGO_0xXX placeholder(s)."
+                )
             lines.append(f"produce({callback_name},")
             lines.append("    [" + " ".join(consume_pairs) + "],")
             lines.append("    [" + " ".join(produce_pairs) + "]")

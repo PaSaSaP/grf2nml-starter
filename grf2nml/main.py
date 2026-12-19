@@ -2,6 +2,7 @@ import argparse
 import logging
 import sys
 
+from .cargotable import CargoTableError
 from .converter import convert
 from .logging import setup_logging
 from .parser import ParseError
@@ -13,6 +14,13 @@ def main():
     )
     parser.add_argument("input", help="decompiler output .txt/.py file")
     parser.add_argument("-o", "--output", default="output.nml")
+    parser.add_argument(
+        "--cargotable",
+        "--cargo-table",
+        dest="cargotable",
+        default=None,
+        help="opcjonalny plik cargotable używany do zamiany ID cargo na etykiety",
+    )
     parser.add_argument(
         "--log-file",
         default=None,
@@ -29,7 +37,16 @@ def main():
     setup_logging(log_file=args.log_file, log_level=args.log_level)
 
     try:
-        convert(args.input, args.output, log_file=args.log_file, log_level=args.log_level)
+        convert(
+            args.input,
+            args.output,
+            log_file=args.log_file,
+            log_level=args.log_level,
+            cargotable=args.cargotable,
+        )
+    except CargoTableError as exc:
+        logging.getLogger("grf2nml").error(str(exc))
+        raise SystemExit(str(exc))
     except ParseError as exc:
         logging.getLogger("grf2nml").error(str(exc))
         raise SystemExit(str(exc))

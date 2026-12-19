@@ -9,6 +9,8 @@ import json
 import re
 from typing import Any
 
+from ..cargotable import CargoTable, resolve_cargo_label
+
 
 def _ast_integer(value: ast.AST) -> int | None:
     if isinstance(value, ast.Constant) and isinstance(value.value, int):
@@ -277,7 +279,9 @@ def _known_expression_bitmask(expression: str) -> int | None:
 
 
 def _decode_action2_parameter(
-    param_function: str, value: int
+    param_function: str,
+    value: int,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
 ) -> list[str] | None:
     if param_function in {"signed_tile_offset", "unsigned_tile_offset"}:
         signed = param_function == "signed_tile_offset"
@@ -287,7 +291,15 @@ def _decode_action2_parameter(
         value &= 0xFF
         return [str(value - 0x100 if value >= 0x80 else value)]
     if param_function in {"industry_cargotype", "cargo_accepted_nearby"}:
-        return [f"CARGO_0x{value & 0xFF:02X}"]
+        fallback = f"CARGO_0x{value & 0xFF:02X}"
+        if cargo_labels is None:
+            return [fallback]
+        text, replaced = resolve_cargo_label(
+            cargo_labels, value & 0xFF, quoted=True, fallback=fallback
+        )
+        if not replaced:
+            return [fallback]
+        return [text]
     if param_function == "nearest_house_matching_criterion":
         value &= 0xFF
         criterion = {

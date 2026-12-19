@@ -3,6 +3,7 @@
 import ast
 import re
 
+from ..cargotable import CargoTable, _coerce_cargo_table
 from .ast_helpers import (
     _ast_integer,
     _decode_action2_parameter,
@@ -234,24 +235,32 @@ def _constant_context_for_expression(
     return context_from_var_spec(variable_id, start, mask)
 
 
-# Cache dla _format_expression_constants: (code, feature, cvc_key) -> wynik.
-# cvc_key to frozenset elementów callback_variable_contexts lub None.
-# Unika wielokrotnego parsowania AST i chodzenia po tym samym drzewie dla
-# identycznych wyrażeń switch w ramach jednej sesji konwersji.
-_FORMAT_EXPRESSION_CONSTANTS_CACHE: dict[tuple[str, str, frozenset[tuple[str, str]] | None], str] = {}
+# Cache dla _format_expression_constants: (code, feature, cvc_key, cargo_key) -> wynik.
+# cargo_key unika użycia wyniku wygenerowanego z inną tabelą cargo.
+_FORMAT_EXPRESSION_CONSTANTS_CACHE: dict[
+    tuple[str, str, frozenset[tuple[str, str]] | None, tuple[tuple[int, str], ...] | None],
+    str,
+] = {}
 
 
 def _format_expression_constants(
     code: str,
     feature: str,
     callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
 ) -> str:
+    table = _coerce_cargo_table(cargo_labels)
+    if table is not None:
+        code = _normalize_var_bracket_expression(code)
+    cargo_key = (
+        None if table is None else tuple(sorted(table.labels.items()))
+    )
     cvc_key = (
         frozenset(callback_variable_contexts.items())
         if callback_variable_contexts
         else None
     )
-    cache_key = (code, feature, cvc_key)
+    cache_key = (code, feature, cvc_key, cargo_key)
     cached = _FORMAT_EXPRESSION_CONSTANTS_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -356,6 +365,31 @@ def _split_switch_statements(code: str) -> list[str]:
     return statements
 
 
+_VAR_BRACKET_INDEX_RE = re.compile(r"^(?:0[xX][0-9A-Fa-f]+|\d+)$")
+
+
+def _normalize_var_bracket_expression(expression: str) -> str:
+    """Zamień zapis ``var[...]`` na ``var(...)`` dla tabeli cargo.
+
+    Optymalizator przełączników potrafi zwrócić zapis ``var[...]``; bez
+    normalizacji parametr cargo w nim nie zostałby zastąpiony etykietą.
+    """
+    stripped = expression.strip()
+    if not (stripped.startswith("var[") and stripped.endswith("]")):
+        return expression
+    parts = _split_expression_arguments(stripped[4:-1].strip())
+    if len(parts) != 4:
+        return expression
+    variable, start, mask, param = (part.strip() for part in parts)
+    if _VAR_BRACKET_INDEX_RE.match(variable) is None:
+        return expression
+    if param.startswith("(") and param.endswith(")"):
+        param_text = param
+    else:
+        param_text = f"({param})"
+    return f"var({variable}, shift={start}, and={mask}, param={param_text})"
+
+
 def _format_switch_expression(
     code: object,
     feature: str = "",
@@ -363,10 +397,14 @@ def _format_switch_expression(
     default_range_exists: bool = False,
     allow_persistent_storage: bool = True,
     callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
 
+    table = _coerce_cargo_table(cargo_labels)
+    if table is not None:
+        code = _normalize_var_bracket_expression(code)
     expression = code.strip()
     allow_persistent_storage = (
         allow_persistent_storage
@@ -382,13 +420,14 @@ def _format_switch_expression(
                 default_range_exists if index == len(statements) - 1 else False,
                 allow_persistent_storage,
                 callback_variable_contexts,
+                table,
             )[0]
             for index, statement in enumerate(statements)
         ]
         return f"[{', '.join(formatted_statements)}]", None
 
     expression = _format_expression_constants(
-        expression, feature, callback_variable_contexts
+        expression, feature, callback_variable_contexts, table
     )
     expression = re.sub(r"\bu/\s*", " / ", expression)
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
@@ -432,6 +471,7 @@ def _format_switch_expression(
             switch_ranges,
             default_range_exists,
             allow_persistent_storage,
+            cargo_labels=table,
         )
         var_parts.append(placeholder)
         cursor = end
@@ -477,13 +517,14 @@ def _format_switch_expression(
                 switch_ranges,
                 default_range_exists,
                 allow_persistent_storage,
+                cargo_labels=table,
             )
             subscript_parts.append(placeholder)
         else:
             subscript_parts.append(expression[start:end])
         cursor = end
     expression = "".join(subscript_parts)
-    expression = _format_named_action2_calls(expression, feature)
+    expression = _format_named_action2_calls(expression, feature, table)
 
     assignment_split = []
     depth = 0
@@ -681,7 +722,12 @@ def _simplify_nml_expression(expression: str) -> str:
     return simplified
 
 
-def _format_named_action2_calls(expression: str, feature: str) -> str:
+def _format_named_action2_calls(
+    expression: str,
+    feature: str,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
+) -> str:
+    cargo_table = _coerce_cargo_table(cargo_labels)
     table = ACTION2_VARIABLE_TABLES.get(feature, {})
     entries = dict(table)
     for entry in table.values():
@@ -738,7 +784,9 @@ def _format_named_action2_calls(expression: str, feature: str) -> str:
         if param_function == "cargo_accepted_nearby":
             param_value = _parse_integer_literal(arguments[0])
             if param_value is not None:
-                decoded = _decode_action2_parameter(param_function, param_value)
+                decoded = _decode_action2_parameter(
+                    param_function, param_value, cargo_table
+                )
                 if decoded is not None:
                     arguments[0] = decoded[0]
                     replacements.append(
@@ -755,7 +803,9 @@ def _format_named_action2_calls(expression: str, feature: str) -> str:
         param_value = _parse_integer_literal(arguments[0])
         if param_value is None:
             continue
-        decoded = _decode_action2_parameter(param_function, param_value)
+        decoded = _decode_action2_parameter(
+            param_function, param_value, cargo_table
+        )
         if decoded is not None:
             replacements.append(
                 (name_start, end, f"{name}({', '.join(decoded)})")
