@@ -1,0 +1,517 @@
+"""Generowanie bloków switch dla NML."""
+
+import ast
+import re
+
+from .ast_helpers import _ast_integer
+from .comments import _feature, _mark_generator_comments
+from .expressions import (
+    _constant_context_for_expression,
+    _format_pseudo_operator,
+    _format_switch_expression,
+    _global_constant_name,
+    _split_expression_arguments,
+    _split_switch_statements,
+)
+from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
+from ..parser import Node, get_arguments
+from .variables import _parse_var_spec
+
+
+def _switch_return_value(value: object) -> str:
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+        if value.func.id == "Ref" and len(value.args) == 1:
+            try:
+                result = ast.literal_eval(value.args[0])
+            except (ValueError, TypeError):
+                result = ast.unparse(value.args[0])
+            if (
+                isinstance(result, int)
+                and not isinstance(result, bool)
+                and 0 <= result <= 0xFF
+            ):
+                reference = f"ref_{result}_XX"
+                return (
+                    f"{reference}; // TODO: Manually find the matching "
+                    f"switch with ref_id={result} and replace {reference}."
+                )
+            return f"// TODO: Cannot decode Ref target {result!r}"
+
+    if isinstance(value, ast.Name):
+        return f"{value.id};"
+    if isinstance(value, ast.Constant):
+        if isinstance(value.value, int):
+            return f"return {value.value};"
+        if isinstance(value.value, str):
+            return f'return "{value.value}";'
+    if isinstance(value, ast.Call):
+        if (
+            isinstance(value.func, ast.Name)
+            and value.func.id == "CB"
+            and len(value.args) == 1
+        ):
+            return f"return {ast.unparse(value.args[0])};"
+        call = ast.unparse(value)
+        if call.startswith("Ref("):
+            return f"// TODO: Cannot decode Ref value: {call}"
+        return f"return {call};"
+    return f"// TODO: Cannot decode switch return: {ast.unparse(value)}"
+
+
+def _switch_range_key(
+    value: ast.AST, context: str | None = None
+) -> str:
+    if isinstance(value, ast.Constant) and isinstance(value.value, int):
+        number = value.value
+        constant_name = _global_constant_name(number, context)
+        if constant_name is not None:
+            return constant_name
+        if 0 <= number <= 9:
+            return str(number)
+        return f"0x{number:X}"
+    if isinstance(value, ast.Tuple) and len(value.elts) == 2:
+        start = _switch_range_key(value.elts[0], context)
+        end = _switch_range_key(value.elts[1], context)
+        return f"{start} .. {end}"
+    return ast.unparse(value)
+
+
+def _switch_range_bounds(value: ast.AST) -> tuple[int, int] | None:
+    integer = _ast_integer(value)
+    if integer is not None:
+        return integer, integer
+    if isinstance(value, ast.Tuple) and len(value.elts) == 2:
+        start = _ast_integer(value.elts[0])
+        end = _ast_integer(value.elts[1])
+        if start is not None and end is not None:
+            return start, end
+    return None
+
+
+def _range_key_contains(key_node: ast.AST, result: int) -> bool:
+    integer = _ast_integer(key_node)
+    if integer is not None:
+        return integer == result
+    if isinstance(key_node, ast.Tuple) and len(key_node.elts) == 2:
+        start = _ast_integer(key_node.elts[0])
+        end = _ast_integer(key_node.elts[1])
+        if start is not None and end is not None:
+            return start <= result <= end
+    return False
+
+
+def _targets_equal(targets: set[str | None]) -> bool:
+    return len(targets) == 1
+
+
+def _parse_comparison_call(code: str) -> tuple[str, str, str] | None:
+    expression = code.strip()
+    match = re.fullmatch(r"(cmpu|cmps|cmp|ucmp)\s*\((.*)\)", expression, re.DOTALL)
+    if not match:
+        return None
+    operator = match.group(1).lower()
+    arguments = _split_expression_arguments(match.group(2))
+    if len(arguments) != 2:
+        return None
+    left = _format_pseudo_operator(arguments[0].strip())
+    right = _format_pseudo_operator(arguments[1].strip())
+    return operator, left, right
+
+
+def _optimize_comparison_switch(
+    code: str,
+    range_entries: list[tuple[ast.AST, str]],
+    default_node: ast.AST | None,
+) -> tuple[str, list[tuple[str, str]], str | None] | None:
+    parsed = _parse_comparison_call(code)
+    if parsed is None:
+        return None
+
+    _, left, right = parsed
+    default_target = (
+        _switch_return_value(default_node) if default_node is not None else None
+    )
+    if default_target is not None and default_target.startswith("//"):
+        return None
+
+    result_targets: dict[int, str | None] = {}
+    explicit_results = set()
+    for result in (0, 1, 2):
+        target = default_target
+        for key_node, return_value in range_entries:
+            if _range_key_contains(key_node, result):
+                explicit_results.add(result)
+                if not return_value.startswith("//"):
+                    target = return_value
+                else:
+                    target = None
+                break
+        result_targets[result] = target
+
+    if explicit_results in ({0, 2}, {0, 1, 2}):
+        return None
+
+    candidates_by_used = {
+        frozenset({0}): (
+            (f"({left} < {right})", {0}, {1, 2}),
+        ),
+        frozenset({1}): (
+            (f"({left} == {right})", {1}, {0, 2}),
+        ),
+        frozenset({2}): (
+            (f"({left} > {right})", {2}, {0, 1}),
+        ),
+        frozenset({0, 1}): (
+            (f"({left} <= {right})", {0, 1}, {2}),
+        ),
+        frozenset({1, 2}): (
+            (f"({left} >= {right})", {1, 2}, {0}),
+        ),
+    }
+    candidates = candidates_by_used.get(frozenset(explicit_results))
+    if candidates is None:
+        candidates = (
+            (f"({left} < {right})", {0}, {1, 2}),
+            (f"({left} == {right})", {1}, {0, 2}),
+            (f"({left} <= {right})", {0, 1}, {2}),
+            (f"({left} >= {right})", {1, 2}, {0}),
+            (f"({left} > {right})", {2}, {0, 1}),
+        )
+
+    for expression, true_results, false_results in candidates:
+        true_targets = {result_targets[result] for result in true_results}
+        false_targets = {result_targets[result] for result in false_results}
+        if not _targets_equal(true_targets) or not _targets_equal(false_targets):
+            continue
+
+        true_target = next(iter(true_targets))
+        false_target = next(iter(false_targets))
+        optimized_ranges = []
+        optimized_default = false_target
+
+        if true_target is not None and true_target != false_target:
+            optimized_ranges.append(("1", true_target))
+        elif true_target is not None and true_target == false_target:
+            optimized_default = true_target
+
+        if true_target is None:
+            optimized_ranges = []
+            optimized_default = false_target
+
+        if true_target is None and false_target is not None:
+            continue
+
+        return expression, optimized_ranges, optimized_default
+
+    return None
+
+
+def _rewrite_industry_var_64_switch(
+    feature: str,
+    effective_code: object,
+    ranges_node: ast.AST | None,
+) -> tuple[str, list[tuple[int, int]], str | None] | None:
+    if feature != "FEAT_INDUSTRIES" or not isinstance(ranges_node, ast.Dict):
+        return None
+    spec = _parse_var_spec(effective_code, default_mask=0xFFFFFFFF)
+    if spec is None:
+        return None
+    variable_id, start, mask, param, _mask_explicit = spec
+    if (
+        variable_id != 0x64
+        or start != 0
+        or mask not in {0xFFFF, 0xFFFFFFFF}
+        or not isinstance(param, int)
+        or not 0 <= param <= 0xFF
+    ):
+        return None
+    if not ranges_node.keys:
+        return None
+
+    parsed_ranges: list[tuple[int, int]] = []
+    for key_node in ranges_node.keys:
+        if key_node is None:
+            return None
+        bounds = _switch_range_bounds(key_node)
+        if bounds is None:
+            return None
+        parsed_ranges.append(bounds)
+
+    if param & 0x80:
+        arg_text = str(param & 0x7F)
+    else:
+        arg_text = f"{param}, 0"
+
+    if (
+        len(parsed_ranges) == 1
+        and parsed_ranges[0] == (mask, mask)
+    ):
+        note = (
+            f"// NOTE: Converted var[0x64] == 0x{mask:X} (no instance found) "
+            f"to industry_count({arg_text}) == 0; var 0x64 ignores the "
+            f"current industry instance if already built."
+        )
+        return f"industry_count({arg_text})", [(0, 0)], note
+
+    remapped_ranges = [
+        (
+            0xFFFF if low == 0xFFFFFFFF else low,
+            0xFFFF if high == 0xFFFFFFFF else high,
+        )
+        for low, high in parsed_ranges
+    ]
+    return f"industry_distance({arg_text})", remapped_ranges, None
+
+
+def _is_raw_transported_pct_expression(
+    feature: str,
+    effective_code: object,
+    ranges_node: ast.AST | None,
+) -> bool:
+    if feature != "FEAT_INDUSTRIES" or not isinstance(effective_code, str):
+        return False
+    stripped = effective_code.strip()
+    if stripped in {
+        "transported_last_month_pct_1",
+        "transported_last_month_pct_2",
+    }:
+        return True
+    spec = _parse_var_spec(stripped, default_mask=0xFF)
+    if spec is not None:
+        variable_id, start, mask, _param, _mask_explicit = spec
+        if (
+            variable_id in {0x9C, 0x9D, 0x71}
+            and start == 0
+            and mask in {0xFF, 0xFFFF, 0xFFFFFFFF}
+        ):
+            return True
+    if (
+        re.fullmatch(r"transported_last_month_pct\s*\(\s*CARGO_OUTPUT_[12]\s*\)", stripped)
+        and isinstance(ranges_node, ast.Dict)
+    ):
+        for key_node in ranges_node.keys:
+            if key_node is None:
+                continue
+            bounds = _switch_range_bounds(key_node)
+            if bounds is not None and bounds[1] > 100:
+                return True
+    return False
+
+
+def _scale_raw_pct_value(value: int) -> int:
+    clamped = max(0, min(255, value))
+    return (clamped * 101) // 256
+
+
+def _format_scaled_pct_key(bounds: tuple[int, int]) -> tuple[str, tuple[int, int]]:
+    low = _scale_raw_pct_value(bounds[0])
+    high = _scale_raw_pct_value(bounds[1])
+    if low == high:
+        return str(low), (low, high)
+    return f"{low} .. {high}", (low, high)
+
+
+def _format_range_bounds(bounds: tuple[int, int]) -> str:
+    def format_one(number: int) -> str:
+        if 0 <= number <= 9:
+            return str(number)
+        return f"0x{number:X}"
+
+    low, high = bounds
+    if low == high:
+        return format_one(low)
+    return f"{format_one(low)} .. {format_one(high)}"
+
+
+def generate_switch(
+    node: Node,
+    callback_variable_contexts: dict[str, str] | None = None,
+) -> str:
+    args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
+    args = get_arguments(node)
+
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    scope = "PARENT" if args.get("related_scope") is True else "SELF"
+    switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
+    code = args.get("code", "")
+
+    ranges_node = args_node.get("ranges")
+    range_entries = []
+    switch_notes: list[str] = []
+
+    default_node = args_node.get("default")
+    optimized_range_entries = None
+    optimized_default = None
+    switch_ranges = None
+    effective_code = code
+    code_statements: list[str] = []
+    if isinstance(code, str):
+        code_statements = _split_switch_statements(code.strip())
+        if len(code_statements) > 1:
+            effective_code = code_statements[-1]
+
+    var64_rewrite = _rewrite_industry_var_64_switch(
+        feature, effective_code, ranges_node
+    )
+    if var64_rewrite is not None:
+        replacement_expr, remapped_bounds, var64_note = var64_rewrite
+        if len(code_statements) > 1:
+            code = "\n".join(code_statements[:-1] + [replacement_expr])
+        else:
+            code = replacement_expr
+        effective_code = replacement_expr
+        if var64_note:
+            switch_notes.append(var64_note)
+        for bounds, value_node in zip(remapped_bounds, ranges_node.values):
+            range_entries.append(
+                (
+                    _format_range_bounds(bounds),
+                    _switch_return_value(value_node),
+                )
+            )
+    else:
+        if (
+            isinstance(effective_code, str)
+            and re.fullmatch(
+                r"\s*var\s*\(.*\)\s*|\s*var\s*\[.*\]\s*",
+                effective_code,
+                re.DOTALL,
+            )
+            and default_node is not None
+            and isinstance(ranges_node, ast.Dict)
+            and ranges_node.keys
+        ):
+            parsed_ranges = [
+                _switch_range_bounds(key_node)
+                for key_node in ranges_node.keys
+                if key_node is not None
+            ]
+            if len(parsed_ranges) == len(ranges_node.keys) and all(
+                bounds is not None for bounds in parsed_ranges
+            ):
+                switch_ranges = [
+                    bounds for bounds in parsed_ranges if bounds is not None
+                ]
+        code_constant_context = _constant_context_for_expression(
+            effective_code, feature, switch_ranges, callback_variable_contexts
+        )
+        scale_pct = _is_raw_transported_pct_expression(
+            feature, effective_code, ranges_node
+        )
+        if scale_pct:
+            pct_spec = _parse_var_spec(effective_code, default_mask=0xFF)
+            if pct_spec is not None and pct_spec[0] in {0x9C, 0x9D}:
+                replacement_expr = (
+                    "transported_last_month_pct(CARGO_OUTPUT_1)"
+                    if pct_spec[0] == 0x9C
+                    else "transported_last_month_pct(CARGO_OUTPUT_2)"
+                )
+                if len(code_statements) > 1:
+                    code = "\n".join(code_statements[:-1] + [replacement_expr])
+                else:
+                    code = replacement_expr
+                effective_code = replacement_expr
+        scaled_bounds_seen: list[tuple[int, int]] = []
+        if isinstance(ranges_node, ast.Dict):
+            for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+                if key_node is None:
+                    continue
+                bounds = _switch_range_bounds(key_node) if scale_pct else None
+                if scale_pct and bounds is not None:
+                    key_text, scaled_bounds = _format_scaled_pct_key(bounds)
+                    if any(
+                        not (scaled_bounds[1] < prev[0] or scaled_bounds[0] > prev[1])
+                        for prev in scaled_bounds_seen
+                    ):
+                        overlap_note = (
+                            "// TODO: Overlapping percentage ranges after "
+                            "0..255 -> 0..100% conversion (adjust boundary manually)."
+                        )
+                        if overlap_note not in switch_notes:
+                            switch_notes.append(overlap_note)
+                    scaled_bounds_seen.append(scaled_bounds)
+                else:
+                    key_text = _switch_range_key(key_node, code_constant_context)
+                range_entries.append(
+                    (
+                        key_text,
+                        _switch_return_value(value_node),
+                    )
+                )
+        elif isinstance(ranges_node, ast.Constant) and isinstance(
+            ranges_node.value, dict
+        ):
+            for key, value in ranges_node.value.items():
+                range_entries.append((str(key), str(value)))
+
+    ast_range_entries = []
+    if isinstance(ranges_node, ast.Dict):
+        ast_range_entries = [
+            (_switch_return_value(value_node), key_node)
+            for key_node, value_node in zip(ranges_node.keys, ranges_node.values)
+            if key_node is not None
+        ]
+        ast_range_entries = [
+            (key_node, return_value)
+            for return_value, key_node in ast_range_entries
+        ]
+
+    optimized = _optimize_comparison_switch(
+        code,
+        ast_range_entries,
+        default_node,
+    )
+    if optimized is not None:
+        expression, optimized_range_entries, optimized_default = optimized
+        expression, expression_todo = _format_switch_expression(
+            expression,
+            feature,
+            callback_variable_contexts=callback_variable_contexts,
+        )
+        range_entries = optimized_range_entries or []
+        range_entries = [
+            (key, target)
+            for key, target in range_entries
+        ]
+    else:
+        expression, expression_todo = _format_switch_expression(
+            code,
+            feature,
+            switch_ranges,
+            default_node is not None,
+            callback_variable_contexts=callback_variable_contexts,
+        )
+
+    lines = [
+        f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
+    ]
+    for note in switch_notes:
+        lines.append(f"    {note}")
+    if expression_todo:
+        lines.append(f"    {expression_todo}")
+
+    for range_key, return_value in range_entries:
+        if return_value.startswith("//"):
+            lines.append(f"    {range_key}: {return_value}")
+        else:
+            lines.append(f"    {range_key}: {return_value}")
+
+    if optimized is not None:
+        if optimized_default is not None:
+            if optimized_default.startswith("//"):
+                lines.append(f"    {optimized_default}")
+            else:
+                lines.append(f"    {optimized_default}")
+    else:
+        if default_node is not None:
+            return_value = _switch_return_value(default_node)
+            if return_value.startswith("//"):
+                lines.append(f"    {return_value}")
+            else:
+                lines.append(f"    {return_value}")
+
+        else:
+            lines.append(f"    {return_value}")
+
+    lines.append("}")
+    return _mark_generator_comments("\n".join(lines))

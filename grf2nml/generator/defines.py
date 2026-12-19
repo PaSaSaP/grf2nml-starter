@@ -1,0 +1,955 @@
+"""Generowanie bloków item/property dla konstrukcji Define (NML)."""
+
+import ast
+
+from .ast_helpers import _integer_expression, _expression_value, _ast_integer
+from .bitmask import _format_bitmask, _decode_random_sounds
+from .comments import _mark_generator_comments, _feature
+from .constants import (
+    BITMASK_PROPERTIES,
+    CARGO_ACCEPTANCE_PROPERTIES,
+    DEFINE_PROPERTY_MAP,
+    INDUSTRY_CALLBACK_FLAGS,
+    INDUSTRY_CARGO_PROPERTIES,
+    INDUSTRY_EXTRA_CALLBACK_FLAGS,
+    INDUSTRY_PROPERTY_MAP,
+    INDUSTRY_SPECIAL_FLAGS,
+    INDUSTRY_TEXT_PROPERTIES,
+    INDUSTRY_TILE_ANIMATION_TRIGGERS,
+    INDUSTRY_TILE_CALLBACK_FLAGS,
+    INDUSTRY_TILE_SPECIAL_FLAGS,
+    LAND_SHAPE_FLAGS,
+)
+from .expressions import _format_contextual_constant, _global_constant_name
+from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
+from ..parser import Node, get_arguments
+
+
+def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
+    props_node = next(
+        (keyword.value for keyword in node.call.keywords if keyword.arg == "props"),
+        None,
+    )
+    if isinstance(props_node, ast.Dict):
+        properties = []
+        for key_node, value_node in zip(props_node.keys, props_node.values):
+            if key_node is None:
+                properties.append(("**" + ast.unparse(value_node), None))
+                continue
+            try:
+                key = ast.literal_eval(key_node)
+            except (ValueError, TypeError):
+                key = ast.unparse(key_node)
+            try:
+                value = ast.literal_eval(value_node)
+            except (ValueError, TypeError):
+                value = (
+                    _integer_expression(value_node)
+                    if key in BITMASK_PROPERTIES
+                    else None
+                )
+                if value is None:
+                    if key == "layouts":
+                        layouts = _parse_layouts(value_node)
+                        value = layouts if layouts is not None else ast.unparse(value_node)
+                    elif key in CARGO_ACCEPTANCE_PROPERTIES and isinstance(
+                        value_node, (ast.List, ast.Tuple)
+                    ):
+                        value = tuple(
+                            _expression_value(element)
+                            for element in value_node.elts
+                        )
+                    else:
+                        value = ast.unparse(value_node)
+            properties.append((str(key), value))
+        return properties
+    if isinstance(fallback, dict):
+        return list(fallback.items())
+    return None
+
+
+def _decode_tile_acceptance(value: object) -> list[tuple[object, int]] | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        if not 0 <= value <= 0xFFFF:
+            return None
+        cargo_id = value & 0xFF
+        amount = (value >> 8) & 0xFF
+    elif isinstance(value, (tuple, list)) and len(value) == 2:
+        cargo_id, amount = value
+        if not isinstance(amount, int) or isinstance(amount, bool):
+            return None
+        if isinstance(cargo_id, bool) or not isinstance(cargo_id, (int, str)):
+            return None
+        if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
+            return None
+        if isinstance(cargo_id, str) and not cargo_id.strip():
+            return None
+    else:
+        return None
+
+    if amount == 0:
+        return []
+    if not 0 < amount <= 0xFF:
+        return None
+    return [(cargo_id, amount)]
+
+
+def _format_animation_info(value: object) -> tuple[str | None, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None, "// TODO: Cannot decode anim_info into animation_info"
+    if value == 0xFFFF:
+        return None, None
+    if not 0 <= value <= 0xFFFF:
+        return None, "// TODO: anim_info must be a 16-bit value"
+
+    mode, frames_minus_one = value >> 8, value & 0xFF
+    if mode not in (0, 1):
+        return None, f"// TODO: Reserved anim_info mode 0x{mode:02X}"
+    source_frames = frames_minus_one + 1
+    frames = min(source_frames, 253)
+
+    animation_mode = (
+        "ANIMATION_LOOPING" if mode == 1 else "ANIMATION_NON_LOOPING"
+    )
+    warning = (
+        f"// WARNING: animation_info frame count clamped from "
+        f"{source_frames} to 253; counts above 253 may cause problems"
+        if source_frames > 253
+        else None
+    )
+    return f"[{animation_mode}, {frames}]", warning
+
+
+def _decode_industry_cargos(
+    value: object, byte_count: int, cargo_count: int
+) -> list[int] | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        if not 0 <= value < 1 << (byte_count * 8):
+            return None
+        cargos = [
+            (value >> (8 * byte_index)) & 0xFF
+            for byte_index in range(byte_count)
+        ]
+    elif isinstance(value, (tuple, list)):
+        cargos = list(value)
+        if len(cargos) != byte_count or any(
+            not isinstance(cargo, int)
+            or isinstance(cargo, bool)
+            or not 0 <= cargo <= 0xFF
+            for cargo in cargos
+        ):
+            return None
+    else:
+        return None
+
+    return [cargo for cargo in cargos[:cargo_count] if cargo != 0xFF]
+
+
+def _format_industry_text_id(value: object, industry_id: object) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not 0 <= value <= 0xFFFF or value == 0xFFFF:
+        return None
+    text_constant = _global_constant_name(value, "text_string")
+    if text_constant is not None:
+        return text_constant
+    return f"string(STR_INDUSTRY_{industry_id}_0x{value:04X})"
+
+
+def _parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | None:
+    if not isinstance(value_node, ast.Call):
+        return None
+    if not isinstance(value_node.func, ast.Attribute):
+        return None
+    kind = value_node.func.attr
+    keyword_values = {
+        keyword.arg: _expression_value(keyword.value)
+        for keyword in value_node.keywords
+        if keyword.arg is not None
+    }
+    xofs = keyword_values.get("xofs")
+    yofs = keyword_values.get("yofs")
+    if not isinstance(xofs, int) or not isinstance(yofs, int):
+        return None
+    xofs = _signed_byte(xofs)
+    yofs = _signed_byte(yofs)
+    if kind == "OldTile":
+        tile_id = keyword_values.get("id")
+        if not isinstance(tile_id, int):
+            return None
+        return ("old", xofs, yofs, tile_id)
+    if kind == "NewTile":
+        tile_id = keyword_values.get("id")
+        if not isinstance(tile_id, int):
+            return None
+        return ("new", xofs, yofs, tile_id)
+    if kind == "Clear":
+        return ("clear", xofs, yofs, None)
+    return None
+
+
+def _parse_layouts(value: ast.AST) -> list[list[tuple[str, int, int, object]]] | None:
+    if not isinstance(value, ast.List):
+        return None
+    layouts = []
+    for layout_node in value.elts:
+        if not isinstance(layout_node, ast.List):
+            return None
+        layout = []
+        for tile_node in layout_node.elts:
+            parsed = _parse_layout_tile(tile_node)
+            if parsed is None:
+                return None
+            layout.append(parsed)
+        layouts.append(layout)
+    return layouts
+
+
+def _signed_byte(value: int) -> int:
+    if 0x80 <= value <= 0xFF:
+        return value - 0x100
+    return value
+
+
+def _format_industry_layouts(
+    industry_id: object,
+    layouts: object,
+) -> tuple[str | None, str | None]:
+    if not isinstance(layouts, list):
+        return None, "// TODO: Cannot decode industry layouts"
+
+    blocks = []
+    layout_names = []
+    for layout_index, layout in enumerate(layouts):
+        layout_name = f"industry_layout_{industry_id}_{layout_index}"
+        layout_names.append(layout_name)
+        block = [f"tilelayout {layout_name} {{"]
+        for tile_kind, xofs, yofs, tile_id in layout:
+            if tile_kind == "old":
+                tile = str(tile_id)
+            elif tile_kind == "new":
+                tile = f"industry_tile_{tile_id}"
+            else:
+                tile = "clear"
+            block.append(f"    {xofs}, {yofs}: {tile};")
+        block.append("}")
+        blocks.append("\n".join(block))
+
+    layouts_property = f"layouts: [{', '.join(layout_names)}];"
+    return layouts_property, "\n".join(blocks)
+
+
+def _cargo_nml_label(cargo_id: int) -> str:
+    return f"CARGO_0x{cargo_id:02X}"
+
+
+def _format_factor_256(value: int) -> str:
+    if value % 256 == 0:
+        return str(value // 256)
+    return f"{value / 256:.4f}".rstrip("0").rstrip(".")
+
+
+def _industry_cargo_types(
+    produced_cargos: list[int],
+    accepted_cargos: list[int],
+    production_multipliers: object,
+    input_multipliers: object,
+) -> tuple[list[str], str | None]:
+    entries: list[str] = []
+    for cargo_id in produced_cargos:
+        rate = 0
+        if isinstance(production_multipliers, (tuple, list)):
+            index = produced_cargos.index(cargo_id)
+            if index < len(production_multipliers):
+                candidate = production_multipliers[index]
+                if isinstance(candidate, int) and not isinstance(candidate, bool):
+                    rate = candidate & 0xFF
+        elif isinstance(production_multipliers, int) and not isinstance(
+            production_multipliers, bool
+        ):
+            index = produced_cargos.index(cargo_id)
+            rate = (production_multipliers >> (8 * index)) & 0xFF
+        entries.append(
+            f"produce_cargo({_cargo_nml_label(cargo_id)}, {rate})"
+        )
+
+    for input_index, cargo_id in enumerate(accepted_cargos[:3]):
+        matrix_entry = None
+        if isinstance(input_multipliers, (tuple, list)):
+            if input_index < len(input_multipliers):
+                matrix_entry = input_multipliers[input_index]
+        elif isinstance(input_multipliers, dict):
+
+            matrix_entry = input_multipliers.get(f"input_mult{input_index + 1}")
+
+        if isinstance(matrix_entry, int) and not isinstance(matrix_entry, bool):
+            low = matrix_entry & 0xFFFF
+            high = (matrix_entry >> 16) & 0xFFFF
+            outputs = []
+            for output_index, output_cargo_id in enumerate(produced_cargos[:2]):
+                factor = low if output_index == 0 else high
+                if factor:
+                    outputs.append(
+                        f"produce_cargo({_cargo_nml_label(output_cargo_id)}, "
+                        f"{_format_factor_256(factor)})"
+                    )
+            if outputs:
+                entries.append(
+                    f"accept_cargo({_cargo_nml_label(cargo_id)}, "
+                    f"{', '.join(outputs)})"
+                )
+            else:
+                entries.append(
+                    f"accept_cargo({_cargo_nml_label(cargo_id)})"
+                )
+        else:
+            entries.append(
+                f"accept_cargo({_cargo_nml_label(cargo_id)})"
+            )
+
+    warning = (
+        "// TODO: Cargo labels CARGO_0xXX are placeholders; replace them "
+        "with cargo labels from the cargo translation table."
+        if produced_cargos or accepted_cargos
+        else None
+    )
+    return entries, warning
+
+
+def _format_item_header(
+    feature: str,
+    item_name: str,
+    item_id: object,
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
+    item_key = (feature, str(item_id))
+    if declared_items is not None:
+        if item_key in declared_items:
+            return f"item({feature}, {item_name}) {{"
+        declared_items.add(item_key)
+    return f"item({feature}, {item_name}, {item_id}) {{"
+
+
+def _prior_declared_items(
+    node: Node,
+    all_nodes: list[Node],
+) -> set[tuple[str, str]]:
+    declared: set[tuple[str, str]] = set()
+    for candidate in all_nodes:
+        if candidate is node:
+            break
+        if candidate.kind == "Define":
+            args = get_arguments(candidate)
+            feature = _feature(args.get("feature", "UNKNOWN"))
+            item_id = args.get("id")
+            if item_id is not None:
+                declared.add((feature, str(item_id)))
+        elif candidate.kind == "Action3":
+            args = get_arguments(candidate)
+            feature = _feature(args.get("feature", "UNKNOWN"))
+            ids = args.get("ids", [])
+            if isinstance(ids, (list, tuple)):
+                for item_id in ids:
+                    if isinstance(item_id, int) and not isinstance(item_id, bool):
+                        declared.add((feature, str(item_id)))
+    return declared
+
+
+def _generate_industry_define(
+    industry_id: object,
+    props: list[tuple[str, object]],
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
+    props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
+    prop_values = dict(props)
+
+    prefix = ""
+    layouts_property = None
+    if "layouts" in prop_values:
+        layouts_property, layout_blocks = _format_industry_layouts(
+            industry_id, prop_values["layouts"]
+        )
+        if layout_blocks:
+            prefix = layout_blocks + "\n\n"
+
+    lines = [
+        _format_item_header(
+            "FEAT_INDUSTRIES",
+            f"industry_{industry_id}",
+            industry_id,
+            declared_items,
+        ),
+        "    property {",
+    ]
+
+    production_value = prop_values.get("production_cargo")
+    acceptance_value = prop_values.get("acceptance_cargo")
+    produced_cargos = (
+        _decode_industry_cargos(production_value, 2, 2)
+        if production_value is not None
+        else []
+    ) or []
+    accepted_cargos = (
+        _decode_industry_cargos(acceptance_value, 4, 3)
+        if acceptance_value is not None
+        else []
+    ) or []
+    production_multipliers = prop_values.get("production_multipliers")
+    if production_multipliers is None:
+        production_multipliers = prop_values.get("produciton_multipliers")
+    input_multipliers = {
+        source_name: prop_values[source_name]
+        for source_name in ("input_mult1", "input_mult2", "input_mult3")
+        if source_name in prop_values
+    }
+    cargo_types, cargo_warning = _industry_cargo_types(
+        produced_cargos,
+        accepted_cargos,
+        production_multipliers,
+        input_multipliers,
+    )
+    cargo_types_emitted = not cargo_types
+
+    for source_name, value in props:
+        if source_name == "layouts":
+            if layouts_property is not None:
+                lines.append(f"        {layouts_property}")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode industry layouts: {value!r}"
+                )
+            continue
+
+        if source_name in {
+            "production_cargo",
+            "acceptance_cargo",
+            "production_multipliers",
+            "produciton_multipliers",
+            "acceptance_multipliers",
+            "input_mult1",
+            "input_mult2",
+            "input_mult3",
+        }:
+            if not cargo_types_emitted:
+                if cargo_warning:
+                    lines.append(f"        {cargo_warning}")
+                lines.append("        cargo_types: [")
+                for entry in cargo_types:
+                    lines.append(f"            {entry},")
+                lines.append("        ];")
+                cargo_types_emitted = True
+            continue
+
+        cargo_property = INDUSTRY_CARGO_PROPERTIES.get(source_name)
+        if cargo_property is not None:
+            target_name, byte_count, cargo_count = cargo_property
+            cargos = _decode_industry_cargos(value, byte_count, cargo_count)
+            if cargos is None:
+                lines.append(
+                    f"        // TODO: Cannot decode {source_name} cargo list: "
+                    f"{value!r}"
+                )
+            else:
+                if cargos:
+                    lines.append(
+                        "        // TODO: Verify numeric cargo IDs against the "
+                        "GRF version and cargo translation table."
+                    )
+                lines.append(
+                    f"        {target_name}: "
+                    f"[{', '.join(str(cargo) for cargo in cargos)}];"
+                )
+            continue
+
+        target_name = INDUSTRY_TEXT_PROPERTIES.get(source_name)
+        if target_name is not None:
+            string_value = _format_industry_text_id(value, industry_id)
+            if string_value is None:
+                lines.append(
+                    f"        // TODO: Cannot create string stub for "
+                    f"{source_name}: {value!r}"
+                )
+            else:
+                lines.append(f"        {target_name}: {string_value};")
+            continue
+
+        if source_name == "special_flags":
+            formatted_value, todo = _format_bitmask(
+                value,
+                INDUSTRY_SPECIAL_FLAGS,
+                source_name,
+                nml_bitmask=True,
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(f"        spec_flags: {formatted_value};")
+            continue
+
+        if source_name == "random_sound":
+            sounds = _decode_random_sounds(value)
+            if sounds is None:
+                lines.append(
+                    f"        // TODO: Cannot decode random_sound: {value!r}"
+                )
+            else:
+                formatted_sounds = ", ".join(
+                    _format_contextual_constant(
+                        sound, "sound_effect", f"0x{sound:02X}"
+                    )
+                    for sound in sounds
+                )
+                lines.append(f"        random_sound_effects: [{formatted_sounds}];")
+            continue
+
+        if source_name == "conflicting_indtypes":
+            if isinstance(value, (tuple, list)) and all(
+                isinstance(industry, int)
+                and not isinstance(industry, bool)
+                and 0 <= industry <= 0xFF
+                for industry in value
+            ):
+                conflicts = [industry for industry in value if industry != 0xFF]
+                formatted_conflicts = ", ".join(
+                    _format_contextual_constant(
+                        industry, "industry_type", f"0x{industry:02X}"
+                    )
+                    for industry in conflicts
+                )
+                lines.append(
+                    f"        conflicting_ind_types: [{formatted_conflicts}];"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode conflicting_indtypes: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "prospecting_chance":
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and 0 <= value <= 0xFFFFFFFF
+            ):
+                percentage = (value * 100 + 0x7FFFFFFF) // 0xFFFFFFFF
+                lines.append(
+                    f"        // Converted from 32-bit NFO chance "
+                    f"0x{value:08X} to {percentage}%"
+                )
+                lines.append(f"        prospect_chance: {percentage / 100};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode prospecting_chance: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "cb_flags":
+            formatted_value, todo = _format_bitmask(
+                value, INDUSTRY_CALLBACK_FLAGS, source_name
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(
+                f"        // Legacy callback flags: {formatted_value}"
+            )
+            if isinstance(value, int) and value & 0x06:
+                lines.append(
+                    "        // Cargo arrival/256-tick callbacks require "
+                    "produce blocks in graphics {}."
+                )
+            continue
+
+        if source_name == "extra_cb_flags":
+            formatted_value, todo = _format_bitmask(
+                value, INDUSTRY_EXTRA_CALLBACK_FLAGS, source_name
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(
+                f"        // Legacy extra callback flags: {formatted_value}"
+            )
+            continue
+
+        if source_name in {
+            "production_multipliers",
+            "produciton_multipliers",
+        }:
+            if value == 0:
+                lines.append(
+                    "        // Legacy production multipliers are zero; "
+                    "there is no periodic cargo production."
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Convert legacy production_multipliers="
+                    f"{value!r} to cargo_types produce_cargo(..., rate)"
+                )
+            continue
+
+        if source_name == "acceptance_multipliers":
+            lines.append(
+                f"        // This is not an NFO industry property: "
+                f"acceptance_multipliers={value!r}"
+            )
+            continue
+
+        if source_name in {"input_mult1", "input_mult2", "input_mult3"}:
+            input_index = int(source_name[-1])
+            low = (
+                value & 0xFFFF
+                if isinstance(value, int) and not isinstance(value, bool)
+                else None
+            )
+            high = (
+                (value >> 16) & 0xFFFF
+                if isinstance(value, int) and not isinstance(value, bool)
+                else None
+            )
+            if low == 0 and high == 0:
+                lines.append(
+                    f"        // input_mult{input_index} is zero; "
+                    "the input produces no cargo."
+                )
+            elif low is not None and high is not None:
+                low_factor = low / 256
+                high_factor = high / 256
+                lines.append(
+                    f"        // TODO: Convert input_mult{input_index} "
+                    f"0x{value:08X} to accept_cargo input-to-output "
+                    f"factors {low_factor:g}/256 and {high_factor:g}/256"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Convert legacy input_mult{input_index}: "
+                    f"{value!r}"
+                )
+            continue
+
+        target_name = INDUSTRY_PROPERTY_MAP.get(source_name)
+        if target_name is None:
+            lines.append(
+                f"        // TODO: Unsupported industry property "
+                f"{source_name!r}: {value!r}"
+            )
+            continue
+
+        if source_name == "production_flags":
+            if value not in (0, 1, 2, 4):
+                lines.append(
+                    f"        // TODO: Reserved production_flags value: {value!r}"
+                )
+                continue
+            life_types = {
+                0: "IND_LIFE_TYPE_BLACK_HOLE",
+                1: "IND_LIFE_TYPE_EXTRACTIVE",
+                2: "IND_LIFE_TYPE_ORGANIC",
+                4: "IND_LIFE_TYPE_PROCESSING",
+            }
+            lines.append(f"        life_type: {life_types[value]};")
+            continue
+        if source_name == "fund_cost" and (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 0 <= value <= 0xFF
+        ):
+            lines.append(f"        // TODO: Invalid fund_cost multiplier: {value!r}")
+            continue
+
+        lines.append(f"        {target_name}: {value};")
+
+    lines.extend(["    }", "}"])
+    item = "\n".join(lines)
+    return prefix + item if prefix else item
+
+
+def generate_define(
+    node: Node,
+    declared_items: set[tuple[str, str]] | None = None,
+) -> str:
+    args = get_arguments(node)
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    item_id = args.get("id", "UNKNOWN")
+    props = _define_properties(node, args.get("props", {}))
+
+    if props is None:
+        return _mark_generator_comments(
+            f"// TODO: Cannot parse Define properties (line {node.line})\n"
+            f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+        )
+
+    if feature == "FEAT_INDUSTRIES":
+        return _mark_generator_comments(
+            _generate_industry_define(item_id, props, declared_items)
+        )
+
+    # The source name is not an NML identifier. Generate a predictable one.
+    if feature == "FEAT_INDUSTRYTILES":
+        item_name = f"industry_tile_{item_id}"
+    else:
+        item_name = f"item_{str(item_id).replace('-', '_')}"
+
+    lines = [
+        _format_item_header(feature, item_name, item_id, declared_items),
+        "    property {",
+    ]
+
+    if feature == "FEAT_INDUSTRYTILES":
+        props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
+
+    cargo_acceptance: list[tuple[object, int]] = []
+    cargo_errors: dict[int, str] = {}
+    cargo_property_indices = [
+        index
+        for index, (source_name, _) in enumerate(props)
+        if source_name in CARGO_ACCEPTANCE_PROPERTIES
+    ]
+    for index in cargo_property_indices:
+        source_name, value = props[index]
+        decoded = _decode_tile_acceptance(value)
+        if decoded is None:
+            cargo_errors[index] = (
+                f"// TODO: Cannot decode {source_name} as cargo acceptance"
+            )
+        else:
+            cargo_acceptance.extend(decoded)
+
+    first_cargo_property = (
+        cargo_property_indices[0] if cargo_property_indices else None
+    )
+
+    for index, (source_name, value) in enumerate(props):
+        if feature == "FEAT_INDUSTRYTILES":
+            if source_name == "override_type":
+                lines.append(f"        override: {value};")
+                continue
+            if source_name in {
+                "tile_acceptance_list",
+                "accepted_cargos",
+            }:
+                entries = []
+                if isinstance(value, (tuple, list)):
+                    if source_name == "tile_acceptance_list":
+                        for pair_index in range(0, len(value) - 1, 2):
+                            cargo_id = value[pair_index]
+                            amount = value[pair_index + 1]
+                            if (
+                                isinstance(cargo_id, int)
+                                and not isinstance(cargo_id, bool)
+                                and isinstance(amount, int)
+                                and not isinstance(amount, bool)
+                            ):
+                                entries.append(
+                                    f"[CARGO_0x{cargo_id:02X}, {amount}]"
+                                )
+                    else:
+                        for pair in value:
+                            if isinstance(pair, (tuple, list)) and len(pair) == 2:
+                                cargo_id, amount = pair
+                                if isinstance(cargo_id, (int, str)) and isinstance(
+                                    amount, int
+                                ):
+                                    cargo_label = (
+                                        f"CARGO_0x{cargo_id:02X}"
+                                        if isinstance(cargo_id, int)
+                                        else cargo_id
+                                    )
+                                    entries.append(f"[{cargo_label}, {amount}]")
+                if entries:
+                    lines.append(
+                        "        // TODO: Replace CARGO_0xXX placeholders "
+                        "with cargo labels from the cargo translation table."
+                    )
+                    lines.append(
+                        f"        accepted_cargos: [{', '.join(entries)}];"
+                    )
+                else:
+                    lines.append(
+                        f"        // TODO: Cannot decode {source_name}: {value!r}"
+                    )
+                continue
+            if source_name == "badges":
+                if isinstance(value, (tuple, list)):
+                    formatted_badges = ", ".join(
+                        repr(badge) if isinstance(badge, str) else str(badge)
+                        for badge in value
+                    )
+                    lines.append(
+                            f"        badges: [{formatted_badges}];"
+                    )
+                else:
+                    lines.append(f"        // TODO: Cannot decode badges: {value!r}")
+                continue
+            if source_name in CARGO_ACCEPTANCE_PROPERTIES:
+                if index in cargo_errors:
+                    lines.append(f"        {cargo_errors[index]}")
+                if index == first_cargo_property and cargo_acceptance:
+                    cargo_pairs = ", ".join(
+                        f"[{cargo_id}, {amount}]"
+                        for cargo_id, amount in cargo_acceptance
+                    )
+                    lines.append(f"        accepted_cargos: [{cargo_pairs}];")
+                continue
+            if source_name == "cb_flags":
+                formatted_value, todo = _format_bitmask(
+                    value,
+                    INDUSTRY_TILE_CALLBACK_FLAGS,
+                    source_name,
+                )
+                if todo is not None:
+                    lines.append(f"        {todo}")
+                lines.append(
+                    "        // Legacy callback flags are handled through "
+                    "the modern callbacks block: "
+                    f"{formatted_value}"
+                )
+                continue
+            if source_name == "anim_info":
+                animation_info, todo = _format_animation_info(value)
+                if todo is not None:
+                    lines.append(f"        {todo}")
+                if animation_info is not None:
+                    lines.append(f"        animation_info: {animation_info};")
+                continue
+
+        target_name = DEFINE_PROPERTY_MAP.get(source_name)
+        if target_name is None:
+            lines.append(
+                f"        // TODO: Unsupported property {source_name!r}: {value!r}"
+            )
+            continue
+        if feature == "FEAT_INDUSTRYTILES" and source_name in BITMASK_PROPERTIES:
+            named_flags = ()
+            if source_name == "land_shape_flags":
+                named_flags = LAND_SHAPE_FLAGS
+            elif source_name == "flags":
+                named_flags = INDUSTRY_TILE_SPECIAL_FLAGS
+            elif source_name == "cb25_triggers":
+                named_flags = INDUSTRY_TILE_ANIMATION_TRIGGERS
+            formatted_value, todo = _format_bitmask(
+                value,
+                named_flags,
+                source_name,
+                nml_bitmask=True,
+            )
+            if todo is not None:
+                lines.append(f"        {todo}")
+            value = formatted_value
+        lines.append(f"        {target_name}: {value};")
+
+    lines.extend(["    }", "}"])
+
+    return _mark_generator_comments("\n".join(lines))
+
+
+def generate_industry_production_callback(node: Node) -> str:
+    args = get_arguments(node)
+    version = args.get("version")
+    callback_name = node.name or f"industry_production_callback_{node.line}"
+    inputs = args.get("inputs", [])
+    outputs = args.get("outputs", [])
+    do_again = args.get("do_again", 0)
+
+    lines = [
+        f"// IndustryProductionCallback version {version}",
+    ]
+
+    if version == 0:
+        if (
+            isinstance(inputs, (tuple, list))
+            and isinstance(outputs, (tuple, list))
+            and all(value == 0 for value in inputs)
+            and all(value == 0 for value in outputs)
+            and do_again == 0
+        ):
+            lines.append(f"produce({callback_name}, [], [])")
+        else:
+            lines.append(
+                f"// TODO: Version 0 fixed-cargo production callback "
+                f"requires cargo labels; inputs={inputs!r}, "
+                f"outputs={outputs!r}, do_again={do_again!r}"
+            )
+        return _mark_generator_comments("\n".join(lines))
+
+    if version == 1:
+        consume_pairs = []
+        if isinstance(inputs, (tuple, list)):
+            for index, register in enumerate(inputs[:3], start=1):
+                if isinstance(register, int) and not isinstance(register, bool):
+                    consume_pairs.append(
+                        f"CARGO_INPUT_{index}: LOAD_TEMP(0x{register:X});"
+                    )
+
+        produce_pairs = []
+        if isinstance(outputs, (tuple, list)):
+            for index, register in enumerate(outputs[:2], start=1):
+                if isinstance(register, int) and not isinstance(register, bool):
+                    produce_pairs.append(
+                        f"CARGO_OUTPUT_{index}: LOAD_TEMP(0x{register:X});"
+                    )
+
+        lines.append(
+            "// Version 1: input register numbers define consumed cargo amounts;"
+        )
+        lines.append(
+            "// output register numbers define produced cargo amounts."
+        )
+        lines.append(
+            "// TODO: Replace CARGO_INPUT_* and CARGO_OUTPUT_* placeholders "
+            "with cargo labels from the industry's cargo_types property."
+        )
+        lines.append(f"produce({callback_name},")
+        lines.append(
+            "    [" + " ".join(consume_pairs) + "],"
+            if consume_pairs
+            else "    [],"
+        )
+        lines.append(
+            "    [" + " ".join(produce_pairs) + "]"
+            if produce_pairs
+            else "    []"
+        )
+        if isinstance(do_again, int) and not isinstance(do_again, bool):
+            lines.append(f"    , LOAD_TEMP(0x{do_again:X}))")
+        else:
+            lines.append(")")
+        return _mark_generator_comments("\n".join(lines))
+
+    if version == 2:
+        consume_pairs = []
+        if isinstance(inputs, (tuple, list)):
+            for item in inputs:
+                if isinstance(item, (tuple, list)) and len(item) == 2:
+                    cargo_id, register = item
+                    if isinstance(cargo_id, int) and isinstance(register, int):
+                        consume_pairs.append(
+                            f"CARGO_0x{cargo_id:02X}: LOAD_TEMP({register});"
+                        )
+        produce_pairs = []
+        if isinstance(outputs, (tuple, list)):
+            for item in outputs:
+                if isinstance(item, (tuple, list)) and len(item) == 2:
+                    cargo_id, register = item
+                    if isinstance(cargo_id, int) and isinstance(register, int):
+                        produce_pairs.append(
+                            f"CARGO_0x{cargo_id:02X}: LOAD_TEMP({register});"
+                        )
+
+        if consume_pairs or produce_pairs:
+            lines.append(f"// TODO: Replace CARGO_0xXX placeholders with cargo labels.")
+            lines.append(f"produce({callback_name},")
+            lines.append("    [" + " ".join(consume_pairs) + "],")
+            lines.append("    [" + " ".join(produce_pairs) + "]")
+            if isinstance(do_again, int):
+                lines.append(f"    , LOAD_TEMP({do_again}))")
+            else:
+                lines.append(")")
+        else:
+            lines.append(
+                "// TODO: Cannot decode version 2 cargo/register pairs "
+                f"inputs={inputs!r}, outputs={outputs!r}"
+            )
+        return _mark_generator_comments("\n".join(lines))
+
+    lines.append(f"// TODO: Unsupported production callback version {version!r}")
+    return _mark_generator_comments("\n".join(lines))
