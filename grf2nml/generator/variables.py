@@ -6,7 +6,6 @@ from .ast_helpers import (
     _literal_integer,
     _matching_delimiter,
     _parse_integer_literal,
-    _parse_packed_tile_offset,
     _split_expression_arguments,
     _split_top_level_operator,
     _known_expression_bitmask,
@@ -391,6 +390,21 @@ def _parse_var_spec(
     return variable_id, start, mask, param, mask_explicit
 
 
+def _param_function_call(
+    name: str,
+    entry: dict[str, object],
+    param: int | str | None,
+    cargo_labels: CargoTable | dict[int, str] | None,
+) -> str | None:
+    if not isinstance(param, int):
+        return None
+    param_function = str(entry["param_function"])
+    decoded = _decode_action2_parameter(param_function, param, cargo_labels)
+    if decoded is None:
+        return None
+    return f"{name}({', '.join(decoded)})"
+
+
 def _format_var_inner(
     inner: str,
     feature: str,
@@ -560,28 +574,26 @@ def _format_var_inner(
             entry_start, entry_end = _entry_range(entry)
             exact_range = (entry_start, entry_end) == (start, query_end)
             full_mask = mask == (1 << width) - 1
-            if param is not None:
-                if (
-                    exact_range
-                    and full_mask
-                    and entry.get("param_function")
-                    and not entry.get("replaced_by")
-                ):
-                    param_function = str(entry["param_function"])
-                    if param_function in {
-                        "signed_tile_offset",
-                        "unsigned_tile_offset",
-                    }:
-                        x, y = _parse_packed_tile_offset(
-                            param,
-                            signed=param_function == "signed_tile_offset",
+            if param is not None and entry.get("param_function"):
+                if entry.get("replaced_by"):
+                    skip_va2_lookup = True
+                else:
+                    base = _param_function_call(name, entry, param, table)
+                    if base is None:
+                        skip_va2_lookup = True
+                    elif exact_range and full_mask:
+                        return base
+                    elif width > 0:
+                        relative_start = start - entry_start
+                        extracted = (
+                            f"getbits({base}, {relative_start}, {width})"
                         )
-                        return f"{name}({x}, {y})"
-                    decoded = _decode_action2_parameter(
-                        param_function, param, table
-                    )
-                    if decoded is not None:
-                        return f"{name}({', '.join(decoded)})"
+                        if mask != (1 << width) - 1:
+                            extracted = f"({extracted} & 0x{mask:X})"
+                        return extracted
+                    else:
+                        skip_va2_lookup = True
+            elif param is not None:
                 skip_va2_lookup = True
             elif not entry.get("param_function") and not entry.get(
                 "replaced_by"

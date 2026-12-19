@@ -655,6 +655,41 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                 "FEAT_INDUSTRIES",
                 "var[0x67, 16, 0xFF, 1] /* based on NML variable industry_count */",
             ),
+            (
+                "var[0x61, 5, 0x7, 0]",
+                "FEAT_INDUSTRIES",
+                "getbits(nearby_tile_random_bits(0, 0), 5, 3)",
+            ),
+            (
+                "var[0x61, 0, 0xFF, 0]",
+                "FEAT_INDUSTRIES",
+                "nearby_tile_random_bits(0, 0)",
+            ),
+            (
+                "var[0x61, 5, 0x7, 240]",
+                "FEAT_INDUSTRIES",
+                "getbits(nearby_tile_random_bits(0, 15), 5, 3)",
+            ),
+            (
+                "var[0x61, 5, 0x7, 240]",
+                "FEAT_INDUSTRYTILES",
+                "getbits(nearby_tile_animation_frame(0, -1), 5, 3)",
+            ),
+            (
+                "var[0x61, 0, 0x81, 0]",
+                "FEAT_INDUSTRIES",
+                "(getbits(nearby_tile_random_bits(0, 0), 0, 8) & 0x81)",
+            ),
+            (
+                "(var[0x61, 5, 0x7, 0] & 1)",
+                "FEAT_INDUSTRIES",
+                "(getbits(nearby_tile_random_bits(0, 0), 5, 3) & 1)",
+            ),
+            (
+                "var[0x67, 16, 0x7, 1]",
+                "FEAT_INDUSTRIES",
+                "var[0x67, 16, 0x7, 1] /* based on NML variable industry_count */",
+            ),
         )
 
         for expression, feature, expected in examples:

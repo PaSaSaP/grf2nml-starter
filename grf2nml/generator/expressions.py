@@ -450,6 +450,33 @@ def _normalize_var_bracket_expression_3(expression: str) -> str:
                 rebuilt.append(replacement)
                 cursor = end
                 continue
+        if len(arguments) == 4 and _VAR_BRACKET_INDEX_RE.match(
+            arguments[0].strip()
+        ) is not None:
+            variable, shift, mask_value, param_value = (
+                part.strip() for part in arguments
+            )
+            if (
+                _VAR_BRACKET_INDEX_RE.match(shift) is not None
+                and _VAR_BRACKET_INDEX_RE.match(mask_value) is not None
+            ):
+                param_text = (
+                    param_value
+                    if param_value.startswith("(")
+                    and param_value.endswith(")")
+                    else f"({param_value})"
+                )
+                replacement = (
+                    f"var({variable}, shift={shift}, and={mask_value}, "
+                    f"param={param_text})"
+                )
+                rebuilt.append(expression[cursor:start])
+                rebuilt.append(replacement)
+                cursor = end
+                continue
+            rebuilt.append(expression[cursor:end])
+            cursor = end
+            continue
         if len(arguments) == 3 and all(
             _VAR_BRACKET_INDEX_RE.match(argument.strip()) is not None
             for argument in arguments
