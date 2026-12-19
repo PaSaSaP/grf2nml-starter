@@ -17,6 +17,7 @@ from .expressions import (
 )
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
+from .variable_sizes import resolve_size_override_set
 from ..logging import get_logger
 from ..parser import Node, _literal
 from .variables import _parse_var_spec
@@ -356,7 +357,15 @@ def generate_switch(
     cargo_labels=None,
     action2_nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
+    size_config=None,
 ) -> str:
+    size_overrides = resolve_size_override_set(size_config)
+    action2_tables = (
+        size_overrides.action2_tables if size_overrides is not None else None
+    )
+    variable_index = (
+        size_overrides.variable_index if size_overrides is not None else None
+    )
     args_node: dict[str, ast.AST] = {}
     args: dict[str, object] = {}
     for keyword in node.call.keywords:
@@ -438,6 +447,7 @@ def generate_switch(
             variable_feature,
             switch_ranges,
             callback_variable_contexts,
+            variable_index,
         )
         scale_pct = _is_raw_transported_pct_expression(
             variable_feature, effective_code, ranges_node
@@ -526,6 +536,8 @@ def generate_switch(
             callback_variable_contexts=callback_variable_contexts,
             cargo_labels=cargo_labels,
             variable_feature=variable_feature,
+            variable_index=variable_index,
+            action2_tables=action2_tables,
         )
         range_entries = optimized_range_entries or []
         range_entries = [
@@ -541,6 +553,8 @@ def generate_switch(
             callback_variable_contexts=callback_variable_contexts,
             cargo_labels=cargo_labels,
             variable_feature=variable_feature,
+            variable_index=variable_index,
+            action2_tables=action2_tables,
         )
 
     lines = [

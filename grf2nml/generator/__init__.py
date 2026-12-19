@@ -142,3 +142,13 @@ from .variables import (
     _format_var_inner,
     _parse_var_spec,
 )
+from .variable_sizes import (
+    SizeOverrideError,
+    SizeOverrideSet,
+    build_action2_tables,
+    build_variable_index,
+    known_variable_names,
+    load_size_overrides,
+    parse_size_overrides,
+    resolve_size_override_set,
+)

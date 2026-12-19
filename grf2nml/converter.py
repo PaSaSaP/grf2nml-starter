@@ -9,6 +9,7 @@ from .logging import get_logger, Progress, setup_logging
 from .parser import parse_file, ParseError
 from .generator import _collect_switch_callback_contexts, generate_node
 from .generator.references import build_action2_maps
+from .generator.variable_sizes import resolve_size_override_set
 
 logger = get_logger("converter")
 
@@ -48,6 +49,7 @@ def convert(
     cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
     cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    size_config=None,
 ) -> None:
     """Konwertuj plik źródłowy na NML.
 
@@ -59,8 +61,12 @@ def convert(
         cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
         cargo_table: Alias dla ``cargotable``.
         cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
+        size_config: Opcjonalna ścieżka do pliku lub mapa {nazwa: rozmiar},
+            nadpisująca tylko pole ``size`` zmiennych NML.
     """
     setup_logging(log_file=log_file, log_level=log_level)
+
+    size_overrides = resolve_size_override_set(size_config)
 
     if cargotable is None:
         cargotable = cargo_table
@@ -121,6 +127,7 @@ def convert(
             cargo_labels=cargo_table_obj,
             action2_nodes_by_name=action2_nodes_by_name,
             action2_by_ref_id=action2_by_ref_id,
+            size_config=size_overrides,
         )
         if chunk:
             chunks.append(chunk)

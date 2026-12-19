@@ -66,7 +66,9 @@ def _variable_basis_comment(
     variable_id: int,
     start: int,
     end: int,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
+    table = action2_tables if action2_tables is not None else ACTION2_VARIABLE_TABLES
     names = []
     for name, entry in VA2_VARIABLE_TABLES.get(feature, {}).items():
         if entry.get("var") != variable_id:
@@ -92,7 +94,7 @@ def _variable_basis_comment(
         )
         source_name = names[0][3]
         action2_candidates = _range_candidates(
-            ACTION2_VARIABLE_TABLES.get(feature, {}),
+            table.get(feature, {}),
             variable_id,
             start,
             end,
@@ -112,7 +114,7 @@ def _variable_basis_comment(
         return f" /* based on VA2 variable {source_name} */"
 
     action2_candidates = _range_candidates(
-        ACTION2_VARIABLE_TABLES.get(feature, {}),
+        table.get(feature, {}),
         variable_id,
         start,
         end,
@@ -202,13 +204,18 @@ def _grf_parameter_read(
     return extracted
 
 
-def _va2_variable_expression(name: str, feature: str) -> str:
+def _va2_variable_expression(
+    name: str,
+    feature: str,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
+) -> str:
     source = VA2_VARIABLE_TABLES.get(feature, {}).get(name)
     if source is None:
         return name
     start, end = _entry_range(source)
+    table = action2_tables if action2_tables is not None else ACTION2_VARIABLE_TABLES
     candidates = _range_candidates(
-        ACTION2_VARIABLE_TABLES.get(feature, {}),
+        table.get(feature, {}),
         int(source["var"]),
         start,
         end,
@@ -260,7 +267,11 @@ def _va2_variable_expression(name: str, feature: str) -> str:
     )
 
 
-def _format_va2_variable_names(expression: str, feature: str) -> str:
+def _format_va2_variable_names(
+    expression: str,
+    feature: str,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
+) -> str:
     variables = VA2_VARIABLE_TABLES.get(feature, {})
     if not variables:
         return expression
@@ -309,7 +320,11 @@ def _format_va2_variable_names(expression: str, feature: str) -> str:
         if open_index < len(expression) and expression[open_index] == "(":
             continue
         replacements.append(
-            (name_start, index, _va2_variable_expression(name, feature))
+            (
+                name_start,
+                index,
+                _va2_variable_expression(name, feature, action2_tables),
+            )
         )
 
     for start, end, replacement in reversed(replacements):
@@ -412,8 +427,12 @@ def _format_var_inner(
     default_range_exists: bool = False,
     allow_persistent_storage: bool = True,
     cargo_labels: CargoTable | dict[int, str] | None = None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
     table = _coerce_cargo_table(cargo_labels)
+    variable_table = (
+        action2_tables if action2_tables is not None else ACTION2_VARIABLE_TABLES
+    )
     spec = _parse_var_spec(inner, default_mask=0xFFFFFFFF)
     if spec is None:
         return inner
@@ -483,7 +502,7 @@ def _format_var_inner(
     if storage_error is None and not mask_explicit and param is None:
         bare_candidates = [
             (name, entry)
-            for name, entry in ACTION2_VARIABLE_TABLES.get(feature, {}).items()
+            for name, entry in variable_table.get(feature, {}).items()
             if entry.get("var") == variable_id
             and entry.get("start", 0) == 0
             and not entry.get("param_function")
@@ -505,7 +524,7 @@ def _format_var_inner(
     if storage_error is None and not mask_explicit and param is not None:
         parameter_entries = [
             entry
-            for entry in ACTION2_VARIABLE_TABLES.get(feature, {}).values()
+            for entry in variable_table.get(feature, {}).values()
             if entry.get("var") == variable_id
             and entry.get("start", 0) == start
             and entry.get("param_function")
@@ -563,7 +582,7 @@ def _format_var_inner(
 
         # Action2 table candidates
         candidates = _range_candidates(
-            ACTION2_VARIABLE_TABLES.get(feature, {}),
+            variable_table.get(feature, {}),
             variable_id,
             start,
             query_end,
@@ -653,6 +672,7 @@ def _format_var_inner(
         variable_id,
         start,
         max(end_for_comment, start + 1),
+        action2_tables,
     )
     if storage_error:
         comment = f" /* TODO: {storage_error} */" + comment
@@ -669,8 +689,14 @@ def _format_var_expression(
     shift: int = 0,
     mask: int = 0xFFFFFFFF,
     cargo_labels: CargoTable | dict[int, str] | None = None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
     table = _coerce_cargo_table(cargo_labels)
     spec = (variable_id, shift, mask, None)
     inner = f"0x{variable_id:X}, shift={shift}, and=0x{mask:X}"
-    return _format_var_inner(inner, feature, cargo_labels=table)
+    return _format_var_inner(
+        inner,
+        feature,
+        cargo_labels=table,
+        action2_tables=action2_tables,
+    )

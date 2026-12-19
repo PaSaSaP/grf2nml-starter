@@ -6,6 +6,7 @@ from .defines import _prior_declared_items, generate_define, generate_industry_p
 from ..parser import Node
 from .random_switches import generate_random_switch
 from .references import build_action2_maps
+from .variable_sizes import resolve_size_override_set
 from .sprites import (
     generate_action1,
     generate_replace_old_sprites,
@@ -22,8 +23,10 @@ def generate_node(
     cargo_labels=None,
     action2_nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
+    size_config=None,
 ) -> str:
     kind = node.kind
+    size_overrides = resolve_size_override_set(size_config)
 
     if action2_nodes_by_name is None or action2_by_ref_id is None:
         if all_nodes is not None:
@@ -70,6 +73,7 @@ def generate_node(
             cargo_labels,
             action2_nodes_by_name,
             action2_by_ref_id,
+            size_config=size_overrides,
         )
 
     if kind == "RandomSwitch":
@@ -77,6 +81,7 @@ def generate_node(
             node,
             action2_nodes_by_name,
             action2_by_ref_id,
+            size_config=size_overrides,
         )
 
     if kind == "Action1":

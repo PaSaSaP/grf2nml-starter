@@ -106,6 +106,10 @@ def _constant_context_for_expression(
     feature: str = "",
     value_ranges: list[tuple[int, int]] | None = None,
     callback_variable_contexts: dict[str, str] | None = None,
+    variable_index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ]
+    | None = None,
 ) -> str | None:
     if not isinstance(code, str):
         return None
@@ -114,6 +118,12 @@ def _constant_context_for_expression(
         expression = ast.parse(parseable_code, mode="eval").body
     except SyntaxError:
         return None
+
+    index = (
+        variable_index
+        if variable_index is not None
+        else _VARIABLE_TABLE_INDEX
+    )
 
     def context_from_var_spec(
         variable_id: int,
@@ -124,7 +134,7 @@ def _constant_context_for_expression(
         if mask <= 0 or mask & (mask + 1):
             return None
         end = start + mask.bit_length() - 1
-        for name, entry in _VARIABLE_TABLE_INDEX.get((feature, variable_id), []):
+        for name, entry in index.get((feature, variable_id), []):
             entry_start = entry.get("start", 0)
             entry_size = entry.get("size", 8)
             if (
@@ -139,7 +149,7 @@ def _constant_context_for_expression(
 
         if value_ranges:
             candidates = []
-            for name, entry in _VARIABLE_TABLE_INDEX.get((feature, variable_id), []):
+            for name, entry in index.get((feature, variable_id), []):
                 context = _variable_constant_context(
                     name, callback_variable_contexts
                 )
@@ -295,6 +305,10 @@ def _format_expression_constants(
     feature: str,
     callback_variable_contexts: dict[str, str] | None = None,
     cargo_labels: CargoTable | dict[int, str] | None = None,
+    variable_index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ]
+    | None = None,
 ) -> str:
     table = _coerce_cargo_table(cargo_labels)
     if table is not None:
@@ -307,7 +321,13 @@ def _format_expression_constants(
         if callback_variable_contexts
         else None
     )
-    cache_key = (code, feature, cvc_key, cargo_key)
+    cache_key = (
+        code,
+        feature,
+        cvc_key,
+        cargo_key,
+        id(variable_index),
+    )
     cached = _FORMAT_EXPRESSION_CONSTANTS_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -331,6 +351,7 @@ def _format_expression_constants(
                 feature,
                 [(right_integer, right_integer)],
                 callback_variable_contexts,
+                variable_index,
             )
             integer = right_integer
             candidate = right
@@ -342,6 +363,7 @@ def _format_expression_constants(
                 if left_integer is not None
                 else None,
                 callback_variable_contexts,
+                variable_index,
             )
             integer = left_integer
             candidate = left
@@ -532,6 +554,11 @@ def _format_switch_expression(
     callback_variable_contexts: dict[str, str] | None = None,
     cargo_labels: CargoTable | dict[int, str] | None = None,
     variable_feature: str | None = None,
+    variable_index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ]
+    | None = None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
@@ -557,13 +584,19 @@ def _format_switch_expression(
                 callback_variable_contexts,
                 table,
                 variable_feature,
+                variable_index,
+                action2_tables,
             )[0]
             for index, statement in enumerate(statements)
         ]
         return f"[{', '.join(formatted_statements)}]", None
 
     expression = _format_expression_constants(
-        expression, lookup_feature, callback_variable_contexts, table
+        expression,
+        lookup_feature,
+        callback_variable_contexts,
+        table,
+        variable_index,
     )
     expression = re.sub(r"\bu/\s*", " / ", expression)
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
@@ -575,7 +608,9 @@ def _format_switch_expression(
             modern_expression,
             expression,
         )
-    expression = _format_va2_variable_names(expression, lookup_feature)
+    expression = _format_va2_variable_names(
+        expression, lookup_feature, action2_tables
+    )
     expression = _format_pseudo_operator(expression)
     var_placeholders: dict[str, str] = {}
 
@@ -608,6 +643,7 @@ def _format_switch_expression(
             default_range_exists,
             allow_persistent_storage,
             cargo_labels=table,
+            action2_tables=action2_tables,
         )
         var_parts.append(placeholder)
         cursor = end
@@ -654,6 +690,7 @@ def _format_switch_expression(
                 default_range_exists,
                 allow_persistent_storage,
                 cargo_labels=table,
+                action2_tables=action2_tables,
             )
             subscript_parts.append(placeholder)
         else:

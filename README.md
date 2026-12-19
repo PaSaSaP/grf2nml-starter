@@ -10,6 +10,20 @@ The goal is to assist with porting existing GRF projects to NML while preserving
 
 Only a limited subset of GRF actions and constructs is currently supported. This is **not a complete 1:1 converter**. The generated code may require manual adjustments and further implementation work.
 
+## Variable sizes
+
+The generated NML names come from the bundled documentation tables. If an entry's bit width differs from the source, pass an optional config file that overrides only the `size` field for named variables:
+
+```console
+python -m grf2nml.main input.py -o output.nml --size-config sizes.txt
+```
+
+`--variable-size-config` is an alias. Omitting the flag, or passing an empty config, keeps the previous output byte-for-byte.
+
+The file contains one `name = size` entry per line, where `size` is a positive integer. Whitespace around the name, `=`, and value is ignored; blank lines and `#` comments are allowed. Names must be known NML variables from the Action2 tables; unknown names, zero/negative/non-integer values, and malformed lines are errors that report the line number. An override changes only that variable's size; its id, bit range, shift, and `param_function` are preserved. Overrides are applied through the normal variable recognition/range logic and never mutate the loaded tables. They also work for switches, random switches, and Action3 callback contexts.
+
+The same option is available from the Python API as `convert(..., size_config=...)` with a config path, a `{name: size}` mapping, or a `SizeOverrideSet`.
+
 ## Cargo labels
 
 By default the converter emits numeric cargo IDs, exactly as before. Pass an optional cargotable file to replace those IDs with cargo labels:
