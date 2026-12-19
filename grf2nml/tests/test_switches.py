@@ -607,5 +607,100 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertNotIn("TODO", output)
 
 
+def _generate_callback_switch(
+    feature: str,
+    callback_ids: list[int],
+    code: str,
+    range_key: int = 1,
+    return_value: int = 1024,
+) -> str:
+    from grf2nml.generator.action3 import _collect_switch_callback_contexts
+
+    target = "ref_254_3"
+    range_items = ", ".join(
+        f"{callback_id}: {target}" for callback_id in callback_ids
+    )
+    dispatcher = make_node(
+        f"dispatcher = Switch(feature={feature}, ref_id=240, related_scope=False, "
+        f"code='current_callback', ranges={{{range_items}}}, default=CB(0))"
+    )
+    switch = make_node(
+        f"{target} = Switch(feature={feature}, ref_id=254, related_scope=False, "
+        f"code={code!r}, ranges={{{range_key}: {return_value}}}, default=0)"
+    )
+    action3 = make_node(
+        f"Action3(feature={feature}, wagon_override=False, ids=[1], maps={{}}, "
+        f"default=dispatcher)"
+    )
+    all_nodes = [dispatcher, switch, action3]
+    contexts = _collect_switch_callback_contexts(all_nodes)
+    return generate_node(switch, all_nodes, contexts)
+
+
+class ContextualConstantTests(unittest.TestCase):
+    def test_maps_climate_and_game_mode_for_names_and_global_var_specs(self):
+        cases = (
+            ("game_mode", 2, "GAMEMODE_EDITOR"),
+            ("climate", 1, "CLIMATE_ARCTIC"),
+            ("var(0x12)", 2, "GAMEMODE_EDITOR"),
+            ("var(0x03)", 1, "CLIMATE_ARCTIC"),
+            ("var(0x03, shift=0, and=0xFFFFFFFF)", 1, "CLIMATE_ARCTIC"),
+            ("var(0x03, 0, 0xFFFFFFFF)", 1, "CLIMATE_ARCTIC"),
+            ("var[0x03, 0, 0xFFFFFFFF]", 1, "CLIMATE_ARCTIC"),
+        )
+        for code, value, constant in cases:
+            with self.subTest(code=code):
+                switch = make_node(
+                    "Switch(feature=FEAT_INDUSTRIES, ref_id=254, "
+                    "related_scope=False, "
+                    f"code={code!r}, ranges={{{value}: 1024}}, default=0)"
+                )
+                output = generate_switch(switch)
+                self.assertIn(f"{constant}: return 1024;", output)
+                self.assertNotIn(f"    {value}: return 1024;", output)
+
+    def test_maps_climate_through_action3_callback_context(self):
+        for code in (
+            "var(0x03)",
+            "climate",
+            "var[0x03, 0, 0xFFFFFFFF]",
+        ):
+            with self.subTest(code=code):
+                output = _generate_callback_switch(
+                    "FEAT_INDUSTRIES", [0x22, 0x28], code
+                )
+                self.assertIn("CLIMATE_ARCTIC: return 1024;", output)
+                self.assertNotIn("    1: return 1024;", output)
+
+    def test_maps_other_callback_constants(self):
+        industry_output = _generate_callback_switch(
+            "FEAT_INDUSTRIES", [0x22, 0x28], "var(0x18)"
+        )
+        self.assertIn("IND_CREATION_RANDOM: return 1024;", industry_output)
+
+        vehicle_output = _generate_callback_switch(
+            "FEAT_TRAINS", [0x33], "var(0x10)"
+        )
+        self.assertIn("SOUND_EVENT_START: return 1024;", vehicle_output)
+
+        industry_name_output = _generate_callback_switch(
+            "FEAT_INDUSTRIES", [0x22, 0x28], "extra_callback_info2"
+        )
+        self.assertIn("IND_CREATION_RANDOM: return 1024;", industry_name_output)
+
+        vehicle_name_output = _generate_callback_switch(
+            "FEAT_TRAINS", [0x33], "extra_callback_info1"
+        )
+        self.assertIn("SOUND_EVENT_START: return 1024;", vehicle_name_output)
+
+    def test_does_not_map_partial_climate_slice(self):
+        switch = make_node(
+            "Switch(feature=FEAT_INDUSTRIES, ref_id=254, related_scope=False, "
+            "code='var(0x03, shift=0, and=0x7F)', ranges={1: 1024}, default=0)"
+        )
+        output = generate_switch(switch)
+        self.assertIn("    1: return 1024;", output)
+
+
 if __name__ == "__main__":
     unittest.main()

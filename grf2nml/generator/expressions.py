@@ -119,6 +119,7 @@ def _constant_context_for_expression(
         variable_id: int,
         start: int,
         mask: int,
+        param: object = None,
     ) -> str | None:
         if mask <= 0 or mask & (mask + 1):
             return None
@@ -164,6 +165,14 @@ def _constant_context_for_expression(
                 }
                 if len(contexts) == 1:
                     return next(iter(contexts))
+
+        global_name = resolve_global_var(
+            variable_id, start, mask, True, param
+        )
+        if global_name is not None:
+            return _variable_constant_context(
+                global_name, callback_variable_contexts
+            )
         return None
 
     def context_from_target(target: ast.AST) -> str | None:
@@ -225,7 +234,8 @@ def _constant_context_for_expression(
         mask = _ast_integer(elts[2]) if len(elts) >= 3 else 0xFFFFFFFF
         if start is None or mask is None:
             return None
-        return context_from_var_spec(variable_id, start, mask)
+        param = elts[3] if len(elts) >= 4 else None
+        return context_from_var_spec(variable_id, start, mask, param)
 
     if not (
         isinstance(expression, ast.Call)
@@ -238,16 +248,38 @@ def _constant_context_for_expression(
     variable_id = _ast_integer(expression.args[0])
     if variable_id is None:
         return None
-    keywords = {
-        keyword.arg: _ast_integer(keyword.value)
-        for keyword in expression.keywords
-        if keyword.arg in {"shift", "and", "msk"}
-    }
-    start = keywords.get("shift", 0)
-    mask = keywords.get("and", keywords.get("msk", 0xFF))
-    if start is None or mask is None:
-        return None
-    return context_from_var_spec(variable_id, start, mask)
+    start = 0
+    mask = 0xFF
+    param = None
+    positional = ["shift", "mask", "param"]
+    positional_index = 0
+    for argument in expression.args[1:]:
+        if positional_index >= len(positional):
+            break
+        key = positional[positional_index]
+        positional_index += 1
+        if key == "param":
+            param = argument
+            continue
+        value = _ast_integer(argument)
+        if value is None:
+            return None
+        if key == "shift":
+            start = value
+        else:
+            mask = value
+    for keyword in expression.keywords:
+        if keyword.arg in {"shift", "and", "mask", "msk"}:
+            value = _ast_integer(keyword.value)
+            if value is None:
+                return None
+            if keyword.arg == "shift":
+                start = value
+            else:
+                mask = value
+        elif keyword.arg == "param":
+            param = keyword.value
+    return context_from_var_spec(variable_id, start, mask, param)
 
 
 # Cache dla _format_expression_constants: (code, feature, cvc_key, cargo_key) -> wynik.
