@@ -149,6 +149,42 @@ class CargoDefineTests(unittest.TestCase):
             output,
         )
 
+    def test_maps_bit_number_to_number(self) -> None:
+        """bit_number mapuje się na NML number."""
+        node = make_define(
+            "Define(feature='CARGO', id=0, props={'bit_number': 4})"
+        )
+        output = generate_define(node)
+        self.assertIn("number: 4;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_maps_one_text_to_units_of_cargo(self) -> None:
+        """one_text (TextID) mapuje się na units_of_cargo jako stała NML."""
+        node = make_define(
+            "Define(feature='CARGO', id=0, props={'one_text': 83})"
+        )
+        output = generate_define(node)
+        self.assertIn("units_of_cargo: TTD_STR_ITEMS;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_maps_many_text_to_items_of_cargo(self) -> None:
+        """many_text (TextID) mapuje się na items_of_cargo jako stała NML."""
+        node = make_define(
+            "Define(feature='CARGO', id=0, props={'many_text': 115})"
+        )
+        output = generate_define(node)
+        self.assertIn("items_of_cargo: TTD_STR_QUANTITY_LIVESTOCK;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_maps_label_bytes_to_cargo_label(self) -> None:
+        """label (bytes) dekoduje się na cargo_label jako ciąg znaków."""
+        node = make_define(
+            "Define(feature='CARGO', id=0, props={'label': b'LVST'})"
+        )
+        output = generate_define(node)
+        self.assertIn('cargo_label: "LVST";', output)
+        self.assertNotIn("TODO:", output)
+
 
 class CargoAction3Tests(unittest.TestCase):
 

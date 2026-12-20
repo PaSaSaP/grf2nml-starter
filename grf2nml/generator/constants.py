@@ -417,7 +417,11 @@ CARGO_TOWN_PRODUCTION_EFFECTS = {
 }
 
 CARGO_PROPERTY_MAP = {
+    "bit_number": "number",
+    "label": "cargo_label",
     "number": "number",
+    "one_text": "units_of_cargo",
+    "many_text": "items_of_cargo",
     "type_name": "type_name",
     "unit_name": "unit_name",
     "units_of_cargo": "units_of_cargo",

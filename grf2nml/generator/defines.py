@@ -889,6 +889,17 @@ def _generate_cargo_define(
                 lines.append(f"        sprite: {value};")
             continue
 
+        if source_name == "label":
+            if isinstance(value, bytes):
+                lines.append(
+                    f'        cargo_label: "{value.decode("latin-1")}";'
+                )
+            elif isinstance(value, str):
+                lines.append(f'        cargo_label: "{value}";')
+            else:
+                lines.append(f"        cargo_label: {value};")
+            continue
+
         target_name = CARGO_PROPERTY_MAP.get(source_name)
         if target_name is None:
             lines.append(
@@ -975,6 +986,8 @@ def _generate_cargo_define(
         if source_name in {
             "type_name",
             "unit_name",
+            "one_text",
+            "many_text",
             "units_of_cargo",
             "items_of_cargo",
             "type_abbreviation",
@@ -995,6 +1008,7 @@ def _generate_cargo_define(
             continue
 
         if source_name in {
+            "bit_number",
             "number",
             "penalty_lowerbound",
             "single_penalty_length",
