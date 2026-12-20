@@ -595,9 +595,10 @@ def generate_switch(
 
     if object_new_names:
         for old_name, new_name in object_new_names.items():
-            expression = re.sub(
-                r"\b" + re.escape(old_name) + r"\b", new_name, expression
-            )
+            if old_name in expression:
+                expression = re.sub(
+                    r"\b" + re.escape(old_name) + r"\b", new_name, expression
+                )
 
     lines = [
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
