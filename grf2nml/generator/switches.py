@@ -593,6 +593,28 @@ def generate_switch(
             optimized_default, callback_names
         )
 
+    # Optymalizacja: usuń przypadki gdy wszystkie gałęzie zwracają tę samą wartość.
+    if default_node is not None and range_entries:
+        if optimized is not None:
+            default_return_value = optimized_default
+        else:
+            dv = _switch_return_value(
+                default_node,
+                action2_nodes_by_name,
+                action2_by_ref_id,
+                object_new_names,
+            )
+            default_return_value = apply_callback_return_codes(
+                dv, callback_names
+            )
+        if default_return_value is not None:
+            all_match = all(
+                rv == default_return_value
+                for _, rv in range_entries
+            )
+            if all_match:
+                range_entries = []
+
     if object_new_names:
         for old_name, new_name in object_new_names.items():
             if old_name in expression:

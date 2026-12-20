@@ -163,11 +163,6 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output,
         )
         self.assertIn(
-            "0: ref_1_XX; // TODO: Manually find the matching switch "
-            "with ref_id=1 and replace ref_1_XX.",
-            output,
-        )
-        self.assertIn(
             "ref_1_XX; // TODO: Manually find the matching switch "
             "with ref_id=1 and replace ref_1_XX.",
             output,
@@ -329,7 +324,6 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "STORE_TEMP(LOAD_TEMP(0x3) / 2, 0x03)",
             output,
         )
-        self.assertIn("0: ref_7_2;", output)
         self.assertIn("ref_7_2;", output)
 
     def test_maps_switch_var_getbits_expression(self) -> None:
@@ -700,6 +694,105 @@ class ContextualConstantTests(unittest.TestCase):
         )
         output = generate_switch(switch)
         self.assertIn("    1: return 1024;", output)
+
+
+class SwitchRedundantCasesOptimizationTests(unittest.TestCase):
+    """Optymalizacja usuwania zbędnych przypadków switcha gdy wszystkie gałęzie zwracają tę samą wartość."""
+
+    def _make_switch(self, ranges: dict, default, code: str = "1", name: str = "sw_1") -> str:
+        ranges_text = ", ".join(f"{k}: {v}" for k, v in ranges.items())
+        source = (
+            f"Switch(feature=INDUSTRY, ref_id=1, related_scope=False, "
+            f"code={code!r}, ranges={{{ranges_text}}}, default={default})"
+        )
+        call = ast.parse(source).body[0].value
+        node = Node("Switch", name, call, 1, source)
+        return generate_switch(node)
+
+    def test_all_branches_same_reference(self) -> None:
+        """Wszystkie gałęzie zwracają tę samą referencję - przypadki usuwane."""
+        output = self._make_switch({0: "ref_child", 1: "ref_child"}, "ref_child")
+        self.assertIn("switch(FEAT_INDUSTRIES, SELF, sw_1", output)
+        self.assertIn("ref_child;", output)
+        self.assertNotIn("0: ref_child;", output)
+        self.assertNotIn("1: ref_child;", output)
+
+    def test_all_branches_same_numeric_value(self) -> None:
+        """Wszystkie gałęzie zwracają tę samą wartość liczbową."""
+        output = self._make_switch({0: "CB(42)", 1: "CB(42)"}, "CB(42)")
+        self.assertIn("switch(FEAT_INDUSTRIES, SELF, sw_1", output)
+        self.assertIn("return 42;", output)
+        self.assertNotIn("0: return 42;", output)
+        self.assertNotIn("1: return 42;", output)
+
+    def test_all_branches_same_expression(self) -> None:
+        """Wszystkie gałęzie zwracają identyczne wyrażenie."""
+        output = self._make_switch(
+            {0: "var(0x03)", 1: "var(0x03)"}, "var(0x03)"
+        )
+        self.assertIn("switch(FEAT_INDUSTRIES, SELF, sw_1", output)
+        self.assertIn("return var(3);", output)
+        self.assertNotIn("0: return var(3);", output)
+        self.assertNotIn("1: return var(3);", output)
+
+    def test_one_branch_different_no_optimization(self) -> None:
+        """Jedna gałąź zwraca inną wartość - switch bez zmian."""
+        output = self._make_switch(
+            {0: "CB(42)", 1: "CB(43)"}, "CB(42)"
+        )
+        self.assertIn("0: return 42;", output)
+        self.assertIn("1: return 43;", output)
+        self.assertIn("return 42;", output)
+
+    def test_no_default_no_optimization(self) -> None:
+        """Brak gałęzi domyślnej - optymalizacja nie zachodzi."""
+        source = (
+            "Switch(feature=INDUSTRY, ref_id=1, related_scope=False, "
+            "code='1', ranges={0: CB(42), 1: CB(42)})"
+        )
+        call = ast.parse(source).body[0].value
+        node = Node("Switch", "sw_1", call, 1, source)
+        output = generate_switch(node)
+        self.assertIn("0: return 42;", output)
+        self.assertIn("1: return 42;", output)
+        self.assertIn("// TODO: Switch has no default value", output)
+
+    def test_multiple_cases_and_default_all_match(self) -> None:
+        """Wiele jawnych przypadków i gałąź domyślna - wszystkie tak samo."""
+        output = self._make_switch(
+            {0: "ref_a", 1: "ref_a", 2: "ref_a", 3: "ref_a"}, "ref_a"
+        )
+        self.assertIn("switch(FEAT_INDUSTRIES, SELF, sw_1", output)
+        self.assertIn("ref_a;", output)
+        self.assertNotIn("0: ref_a;", output)
+        self.assertNotIn("1: ref_a;", output)
+        self.assertNotIn("2: ref_a;", output)
+        self.assertNotIn("3: ref_a;", output)
+
+    def test_callback_qualified_names_preserved(self) -> None:
+        """Nazwy callback-qualified zachowane po optymalizacji."""
+        output = self._make_switch(
+            {0: "cb_location_check_switch_ind_child", 1: "cb_location_check_switch_ind_child"},
+            "cb_location_check_switch_ind_child"
+        )
+        self.assertIn("cb_location_check_switch_ind_child;", output)
+        self.assertNotIn("0: cb_location_check_switch_ind_child;", output)
+        self.assertNotIn("1: cb_location_check_switch_ind_child;", output)
+
+    def test_forward_reference_default(self) -> None:
+        """Forward reference do default zachowana."""
+        output = self._make_switch({0: "ref_later"}, "ref_later")
+        self.assertIn("switch(FEAT_INDUSTRIES, SELF, sw_1", output)
+        self.assertIn("ref_later;", output)
+        self.assertNotIn("0: ref_later;", output)
+
+    def test_partial_match_no_optimization(self) -> None:
+        """Tylko niektóre gałęzie pasują do default - brak optymalizacji."""
+        output = self._make_switch(
+            {0: "CB(42)", 1: "CB(43)"}, "CB(42)"
+        )
+        self.assertIn("0: return 42;", output)
+        self.assertIn("1: return 43;", output)
 
 
 if __name__ == "__main__":

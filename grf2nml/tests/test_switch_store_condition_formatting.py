@@ -27,7 +27,6 @@ def _make_random_switch(source: str) -> str:
 def _expected(condition: str) -> str:
     return (
         "switch(FEAT_INDUSTRIES, SELF, ref_1, " + condition + ") {\n"
-        "    0: return 1;\n"
         "    return 1;\n"
         "}"
     )
