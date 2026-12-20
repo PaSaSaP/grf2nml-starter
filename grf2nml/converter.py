@@ -1,23 +1,79 @@
 """Konwersja pliku wyjścia dekompresora GRF na NML."""
 
+import ast
 import logging
 from collections.abc import Mapping
 from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
 from .logging import get_logger, Progress, setup_logging
-from .parser import parse_file, ParseError
+from .parser import Node, _literal, parse_file, ParseError
 from .generator import (
     _collect_object_callback_names,
     _collect_switch_callback_contexts,
     _collect_switch_callback_names,
     _build_object_new_names,
     generate_node,
+    generate_stub,
 )
 from .generator.references import build_action2_maps
+from .generator.sprites import generate_replace_old_sprites
 from .generator.variable_sizes import resolve_size_override_set
 
 logger = get_logger("converter")
+
+
+def _modify_sprites_replace_pair(
+    modify_node, replace_node, all_nodes: list
+) -> str:
+    """Obsługa pary ModifySprites + ReplaceOldSprites.
+
+    Tylko przypadek offset == 3 jest obsługiwany: modyfikuje pierwszy
+    parametr pierwszego zestawu ReplaceOldSprites na param[0x{num-1:X}].
+    """
+
+    # ModifySprites ma argument pozycyjny (listę słowników), nie keyword
+    modify_args = []
+    for arg in modify_node.call.args:
+        value = _literal(arg)
+        if value is None:
+            value = ast.unparse(arg)
+        modify_args.append(value)
+
+    if not modify_args or not isinstance(modify_args[0], list):
+        return generate_stub(
+            modify_node,
+            reason="ModifySprites has no decodable sprite modifications",
+        )
+
+    modifications = modify_args[0]
+    offset3_entry = None
+    for mod in modifications:
+        if (
+            isinstance(mod, dict)
+            and mod.get("offset") == 3
+            and isinstance(mod.get("num"), int)
+            and not isinstance(mod.get("num"), bool)
+        ):
+            offset3_entry = mod
+            break
+
+    if offset3_entry is None:
+        return generate_stub(
+            modify_node,
+            reason="ModifySprites has no offset==3 entry",
+        )
+
+    num = offset3_entry["num"]
+    param_ref = f"param[0x{num - 1:X}]"
+
+    return generate_replace_old_sprites(
+        replace_node,
+        all_nodes,
+        first_sprite_override=param_ref,
+    )
+
+    return generate_replace_old_sprites(modified_replace_node, all_nodes)
 
 
 def _resolve_cargo_table(
@@ -133,21 +189,36 @@ def convert(
 
     logger.info("Rozpoczynam generowanie NML dla %d węzłów", total)
     progress = Progress(logger, "generating", total=total)
+    consumed: set[int] = set()
     for index, node in enumerate(tree_nodes, start=1):
+        if index in consumed:
+            continue
+
         counts[node.kind] = counts.get(node.kind, 0) + 1
 
-        chunk = generate_node(
-            node,
-            tree_nodes,
-            switch_callback_contexts,
-            declared_items,
-            cargo_labels=cargo_table_obj,
-            action2_nodes_by_name=action2_nodes_by_name,
-            action2_by_ref_id=action2_by_ref_id,
-            size_config=size_overrides,
-            switch_callback_names=switch_callback_names,
-            object_new_names=object_new_names,
-        )
+        # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
+        if (
+            node.kind == "ModifySprites"
+            and index < total
+            and tree_nodes[index].kind == "ReplaceOldSprites"
+        ):
+            consumed.add(index + 1)  # 1-based: next node will be skipped
+            chunk = _modify_sprites_replace_pair(
+                node, tree_nodes[index], tree_nodes
+            )
+        else:
+            chunk = generate_node(
+                node,
+                tree_nodes,
+                switch_callback_contexts,
+                declared_items,
+                cargo_labels=cargo_table_obj,
+                action2_nodes_by_name=action2_nodes_by_name,
+                action2_by_ref_id=action2_by_ref_id,
+                size_config=size_overrides,
+                switch_callback_names=switch_callback_names,
+                object_new_names=object_new_names,
+            )
         if chunk:
             chunks.append(chunk)
 

@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from grf2nml.converter import convert
 from grf2nml.parser import Node, parse_file
 
 from grf2nml.generator import (
@@ -308,3 +309,137 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_node(node, [node])
         self.assertIn("sprite: GROUNDSPRITE_NORMAL;", output)
         self.assertNotIn("sprite: 3981;", output)
+
+
+class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
+    """Obsługa ModifySprites + ReplaceOldSprites dla offset == 3."""
+
+    def _convert(self, source: str) -> str:
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "sprites.py"
+            output_path = Path(directory) / "output.nml"
+            input_path.write_text(source, encoding="utf-8")
+            convert(str(input_path), str(output_path))
+            return output_path.read_text(encoding="utf-8")
+
+    def test_offset_3_replaces_first_param_of_first_set(self) -> None:
+        """offset==3 zastępuje pierwszy parametr pierwszego zestawu param[0x10]."""
+        source = "\n".join(
+            [
+                "ModifySprites(",
+                "    [{'num': 17, 'size': 130, 'offset': 3}]",
+                ")",
+                "ReplaceOldSprites(sets=[(1, 1)])",
+                "sheet = ImageFile('resources/action_a_2.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn(
+            'replace old_sprites_4_0(param[0x10], "resources/action_a_2.png") {',
+            output,
+        )
+        self.assertIn("[0, 0, 16, 16, 0, 0]", output)
+
+    def test_offset_3_preserves_remaining_parameters(self) -> None:
+        """Pozostałe parametry i zawartość ReplaceOldSprites pozostają bez zmian."""
+        source = "\n".join(
+            [
+                "ModifySprites(",
+                "    [{'num': 17, 'size': 130, 'offset': 3}]",
+                ")",
+                "ReplaceOldSprites(sets=[(1, 3), (10, 2)])",
+                "sheet = ImageFile('resources/action_a_2.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 48, 0, 16, 16, zoom=ZOOM_NORMAL))",
+                "g.add(FileSprite(sheet, 64, 0, 16, 16, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn(
+            'replace old_sprites_4_0(param[0x10], "resources/action_a_2.png") {',
+            output,
+        )
+        self.assertIn('replace old_sprites_4_1(10, "resources/action_a_2.png") {',
+                      output)
+
+    def test_offset_not_3_generates_todo(self) -> None:
+        """offset != 3 generuje TODO."""
+        source = "\n".join(
+            [
+                "ModifySprites(",
+                "    [{'num': 17, 'size': 130, 'offset': 5}]",
+                ")",
+                "ReplaceOldSprites(sets=[(1, 1)])",
+                "sheet = ImageFile('resources/action_a_2.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn("TODO", output)
+        self.assertIn("ModifySprites", output)
+
+    def test_modify_sprites_without_replace_old_sprites_generates_todo(self) -> None:
+        """Brak bezpośrednio następującego ReplaceOldSprites generuje TODO."""
+        source = "\n".join(
+            [
+                "ModifySprites(",
+                "    [{'num': 17, 'size': 130, 'offset': 3}]",
+                ")",
+                "Switch(feature=INDUSTRY, ref_id=1, related_scope=False, "
+                "code='1', ranges={0: 1}, default=1)",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn("TODO", output)
+        self.assertIn("ModifySprites", output)
+
+    def test_unexpected_data_structure_generates_todo(self) -> None:
+        """Nieoczekiwana struktura danych ModifySprites generuje TODO."""
+        source = "\n".join(
+            [
+                "ModifySprites(not_a_list)",
+                "ReplaceOldSprites(sets=[(1, 1)])",
+                "sheet = ImageFile('resources/action_a_2.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn("TODO", output)
+        self.assertIn("ModifySprites", output)
+
+    def test_plain_replace_old_sprites_without_modify_sprites(self) -> None:
+        """Zwykły ReplaceOldSprites bez ModifySprites działa jak dotychczas."""
+        source = "\n".join(
+            [
+                "ReplaceOldSprites(sets=[(1, 1)])",
+                "sheet = ImageFile('resources/action_a_2.png')",
+                "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn('replace old_sprites_1_0(1, "resources/action_a_2.png") {', output)
+        self.assertNotIn("param[0x10]", output)
+
+    def test_modify_sprites_offset_3_replaces_zero_first_param(self) -> None:
+        """Regresja: ModifySprites offset=3 zastępuje (0, 18) na (param[0x10], 18)."""
+        source = "\n".join(
+            [
+                "ModifySprites(",
+                "    [{'num': 17, 'size': 130, 'offset': 3}]",
+                ")",
+                "ReplaceOldSprites(sets=[(0, 18)])",
+                "action_a_2_png = ImageFile('resources/action_a_2.png')",
+                "g.add(FileSprite(action_a_2_png, 5, 5, 24, 17, "
+                "xofs=-11, yofs=-5, zoom=ZOOM_NORMAL))",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn(
+            'replace old_sprites_4_0(param[0x10], "resources/action_a_2.png") {',
+            output,
+        )
+        self.assertNotIn("Invalid Action A sprite set", output)
+        self.assertIn("[5, 5, 24, 17, -11, -5]", output)

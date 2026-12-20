@@ -28,6 +28,7 @@ SUPPORTED_KINDS = {
     "RandomSwitch",
     "IndustryProductionCallback",
     "ReplaceOldSprites",
+    "ModifySprites",
     "FileSprite",
     "ImageFile",
 }
@@ -134,7 +135,6 @@ def parse_file(path: str) -> Iterator[Node]:
                 and call.func.attr == "add"
                 and len(call.args) == 1
                 and isinstance(call.args[0], ast.Call)
-                and _call_name(call.args[0]) == "FileSprite"
             ):
                 call = call.args[0]
 
@@ -151,7 +151,14 @@ def parse_file(path: str) -> Iterator[Node]:
 
         kind = _call_name(call)
         if kind not in SUPPORTED_KINDS:
-            progress.tick(index, f"skipping unsupported kind {kind!r}")
+            yield Node(
+                kind=kind,
+                name=name,
+                call=call,
+                line=statement.lineno,
+                source=_source_segment_from_lines(source_lines, statement),
+            )
+            progress.tick(index, f"yielded unsupported {kind} (name={name})")
             continue
 
         yield Node(

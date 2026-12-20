@@ -207,7 +207,7 @@ def _render_file_sprite(
 
 def _generate_old_sprite_set(
     block_name: str,
-    first_sprite: int,
+    first_sprite: str | int,
     sprites: list[FileSpriteInfo],
     zoom: str | None,
     bit_depth: str,
@@ -915,19 +915,34 @@ def generate_sprite_layout(
     )
 
 
-def generate_replace_old_sprites(node: Node, all_nodes: list[Node]) -> str:
+def generate_replace_old_sprites(
+    node: Node,
+    all_nodes: list[Node],
+    first_sprite_override: str | None = None,
+) -> str:
     sets = get_arguments(node).get("sets")
     if not isinstance(sets, (list, tuple)) or not sets:
         return "/// TODO: ReplaceOldSprites has no decodable sprite sets"
 
     valid_sets = []
     lines = ["/// NFO Action A sprite replacements."]
-    for entry in sets:
+    for set_index, entry in enumerate(sets):
+        first_sprite = entry[0]
+        if first_sprite_override is not None and set_index == 0:
+            first_sprite = first_sprite_override
+        entry = (first_sprite, entry[1])
         if (
             not isinstance(entry, (list, tuple))
             or len(entry) != 2
-            or any(not isinstance(value, int) or isinstance(value, bool) for value in entry)
-            or entry[0] <= 0
+            or any(
+                not isinstance(value, (int, str)) or isinstance(value, bool)
+                for value in entry
+            )
+            or (
+                isinstance(entry[0], int)
+                and (entry[0] <= 0 or isinstance(entry[0], bool))
+            )
+            or not isinstance(entry[1], int)
             or entry[1] < 0
         ):
             lines.append(f"/// TODO: Invalid Action A sprite set {entry!r}")

@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from grf2nml.converter import convert
 from grf2nml.parser import Node, parse_file
 
 from grf2nml.generator import (
@@ -20,6 +21,15 @@ def make_node(source: str, line: int = 1) -> Node:
         name = None
         call = statement.value
     return Node(call.func.id, name, call, line, source)
+
+
+def convert_source(source: str) -> str:
+    with TemporaryDirectory() as directory:
+        input_path = Path(directory) / "input.py"
+        output_path = Path(directory) / "output.nml"
+        input_path.write_text(source, encoding="utf-8")
+        convert(str(input_path), str(output_path))
+        return output_path.read_text(encoding="utf-8")
 
 
 class GenerateIndustryTileDefineTests(unittest.TestCase):
@@ -75,3 +85,64 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("line 10", output)
         self.assertNotIn("source name:", output)
         self.assertIn("missing name", output)
+
+
+class UnsupportedConstructTODOTests(unittest.TestCase):
+    """Każda nieobsługiwana konstrukcja musi generować komentarz TODO."""
+
+    def test_compute_parameters_generates_todo(self) -> None:
+        """ComputeParameters(...) nieobsługiwane -> TODO w wyjściu."""
+        output = convert_source("ComputeParameters(param1=1, param2=2)")
+        construct_todos = [line for line in output.splitlines()
+                           if "TODO:" in line and "Review every" not in line]
+        self.assertEqual(len(construct_todos), 1)
+        self.assertIn("ComputeParameters", construct_todos[0])
+
+    def test_unsupported_construct_with_arguments(self) -> None:
+        """Nieobsługiwana konstrukcja z argumentami generuje TODO."""
+        output = convert_source("FooBarConstruct(arg1='test', arg2=42)")
+        construct_todos = [line for line in output.splitlines()
+                           if "TODO:" in line and "Review every" not in line]
+        self.assertEqual(len(construct_todos), 1)
+        self.assertIn("FooBarConstruct", construct_todos[0])
+
+    def test_multiple_unsupported_constructs(self) -> None:
+        """Wiele nieobsługiwanych konstrukcji w jednym wejściu."""
+        output = convert_source(
+            "ComputeParameters(x=1)\n"
+            "BarBaz(y=2)\n"
+            "QuxQux(z=3)"
+        )
+        self.assertIn("ComputeParameters", output)
+        self.assertIn("BarBaz", output)
+        self.assertIn("QuxQux", output)
+        # Każda nieobsługiwana konstrukcja generuje swój propre TODO
+        todo_lines = [line for line in output.splitlines()
+                      if "TODO:" in line and "Review every" not in line]
+        self.assertEqual(len(todo_lines), 3)
+
+    def test_supported_construct_no_todo(self) -> None:
+        """Poprawnie obsługiwana konstrukcja nie generuje construct-specific TODO."""
+        output = convert_source(
+            "Switch(feature=INDUSTRY, ref_id=1, related_scope=False, "
+            "code='1', ranges={0: 1}, default=1)"
+        )
+        # Nagłówek zawiera "TODO", ale nie powinien być TODO dla konstrukcji
+        construct_todos = [line for line in output.splitlines()
+                           if "TODO:" in line and "Review every" not in line]
+        self.assertEqual(len(construct_todos), 0)
+
+    def test_parser_yields_unsupported_as_node(self) -> None:
+        """Parser zwraca nieobsługiwane konstrukcje jako węzły (nie pomija ich)."""
+        source = (
+            "ComputeParameters(x=1)\n"
+            "Switch(feature=INDUSTRY, ref_id=1, related_scope=False, "
+            "code='1', ranges={0: 1}, default=1)"
+        )
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "input.py"
+            input_path.write_text(source, encoding="utf-8")
+            nodes = list(parse_file(str(input_path)))
+        kinds = [node.kind for node in nodes]
+        self.assertIn("ComputeParameters", kinds)
+        self.assertIn("Switch", kinds)
