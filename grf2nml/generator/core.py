@@ -15,6 +15,7 @@ from .sprites import (
     generate_action1,
     generate_replace_old_sprites,
     generate_sprite_layout,
+    generate_spriteset_for_layout,
 )
 from .switches import generate_switch
 
@@ -127,5 +128,11 @@ def generate_node(
 
     if kind == "IndustryProductionCallback":
         return generate_industry_production_callback(node, cargo_labels)
+
+    if kind == "SpriteSet":
+        return ""
+
+    if kind == "GenericSpriteLayout":
+        return generate_spriteset_for_layout(node, all_nodes)
 
     return generate_stub(node, reason=f"no generator for kind '{kind}'")

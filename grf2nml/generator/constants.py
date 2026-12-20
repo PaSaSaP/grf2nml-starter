@@ -424,6 +424,7 @@ CARGO_PROPERTY_MAP = {
     "items_of_cargo": "items_of_cargo",
     "type_abbreviation": "type_abbreviation",
     "sprite": "sprite",
+    "icon_sprite": "sprite",
     "weight": "weight",
     "penalty_lowerbound": "penalty_lowerbound",
     "single_penalty_length": "single_penalty_length",

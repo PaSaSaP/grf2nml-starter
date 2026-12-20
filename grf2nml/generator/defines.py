@@ -853,21 +853,40 @@ def _generate_cargo_define(
         "    property {",
     ]
 
-    has_sprite = False
-    sprite_value = prop_values.get("sprite")
-    if isinstance(sprite_value, int) and not isinstance(sprite_value, bool):
-        has_sprite = sprite_value == 0xFFFF
+    sprite_source = None
+    sprite_value = None
+    for source_name, value in props:
+        if source_name in {"icon_sprite", "sprite"}:
+            sprite_source = source_name
+            sprite_value = value
+            break
+
+    is_new_cargo_sprite = (
+        isinstance(sprite_value, int)
+        and not isinstance(sprite_value, bool)
+        and sprite_value == 0xFFFF
+    )
+    cargo_action3_target = None
+    cargo_action3_error = None
+    if is_new_cargo_sprite and all_nodes is not None:
+        cargo_action3_target, cargo_action3_error = _find_cargo_action3(
+            _ast_integer(cargo_id) if not isinstance(cargo_id, int) else cargo_id,
+            all_nodes,
+        )
 
     for source_name, value in props:
-        if source_name == "sprite":
-            if has_sprite:
-                lines.append("        sprite: NEW_CARGO_SPRITE;")
-            elif isinstance(value, int) and not isinstance(value, bool):
-                lines.append(f"        sprite: {value};")
-            else:
+        if source_name in {"icon_sprite", "sprite"}:
+            if not isinstance(sprite_value, int) or isinstance(sprite_value, bool):
                 lines.append(
-                    f"        // TODO: Cannot decode sprite: {value!r}"
+                    f"        // TODO: Cannot decode {source_name}: {value!r}"
                 )
+                continue
+            if sprite_value == 0xFFFF:
+                if cargo_action3_error is not None:
+                    lines.append(f"        {cargo_action3_error}")
+                lines.append("        sprite: NEW_CARGO_SPRITE;")
+            else:
+                lines.append(f"        sprite: {value};")
             continue
 
         target_name = CARGO_PROPERTY_MAP.get(source_name)
@@ -998,17 +1017,10 @@ def _generate_cargo_define(
 
     lines.append("    }")
 
-    if has_sprite and all_nodes is not None:
-        default_target, error = _find_cargo_action3(
-            _ast_integer(cargo_id) if not isinstance(cargo_id, int) else cargo_id,
-            all_nodes,
-        )
-        if error is not None:
-            lines.append(f"        {error}")
-        elif default_target is not None:
-            lines.append("    graphics {")
-            lines.append(f"        default: {default_target}")
-            lines.append("    }")
+    if is_new_cargo_sprite and cargo_action3_target is not None:
+        lines.append("    graphics {")
+        lines.append(f"        default: {cargo_action3_target}")
+        lines.append("    }")
 
     lines.append("}")
     return _mark_generator_comments("\n".join(lines))
