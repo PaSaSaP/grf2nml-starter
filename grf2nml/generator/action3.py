@@ -24,11 +24,14 @@ def _action3_target(
     value: ast.AST,
     nodes_by_name: dict[str, Node],
     action2_by_ref_id: dict[int, list[str]],
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     target_name = resolve_action2_name(
         value, nodes_by_name, action2_by_ref_id
     )
     if target_name is not None:
+        if object_new_names and target_name in object_new_names:
+            target_name = object_new_names[target_name]
         return f"{target_name};"
 
     if isinstance(value, ast.Name):
@@ -161,6 +164,7 @@ def _generate_feature_action3(
     nodes_by_name: dict[str, Node],
     action2_by_ref_id: dict[int, list[str]],
     declared_items: set[tuple[str, str]] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -171,7 +175,12 @@ def _generate_feature_action3(
         None,
     )
     default_target = (
-        _action3_target(default_node, nodes_by_name, action2_by_ref_id)
+        _action3_target(
+            default_node,
+            nodes_by_name,
+            action2_by_ref_id,
+            object_new_names,
+        )
         if default_node is not None
         else f"// TODO: {feature} Action3 has no default target"
     )
@@ -227,6 +236,7 @@ def _generate_feature_action3(
                     target_node,
                     nodes_by_name,
                     action2_by_ref_id,
+                    object_new_names,
                 )
                 lines.append(f"        {callback_name}: {callback_target}")
             if dispatcher_default is not None:
@@ -234,6 +244,7 @@ def _generate_feature_action3(
                     dispatcher_default,
                     nodes_by_name,
                     action2_by_ref_id,
+                    object_new_names,
                 )
                 lines.append(f"        default: {item_default}")
 
@@ -247,6 +258,7 @@ def generate_action3(
     declared_items: set[tuple[str, str]] | None = None,
     action2_nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     if action2_nodes_by_name is None or action2_by_ref_id is None:
         action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
@@ -276,6 +288,7 @@ def generate_action3(
             nodes_by_name,
             action2_by_ref_id,
             declared_items,
+            object_new_names,
         )
     if feature not in ACTION3_FEATURE_NAMES.values():
         return generate_stub(node)
@@ -300,6 +313,7 @@ def generate_action3(
             nodes_by_name,
             action2_by_ref_id,
             declared_items,
+            object_new_names,
         )
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -362,6 +376,7 @@ def generate_action3(
                     target_node,
                     nodes_by_name,
                     action2_by_ref_id,
+                    object_new_names,
                 )
                 lines.append(f"        {callback_name}: {target}")
 
@@ -370,6 +385,7 @@ def generate_action3(
                     dispatcher_default,
                     nodes_by_name,
                     action2_by_ref_id,
+                    object_new_names,
                 )
                 lines.append(f"        default: {default_target}")
         else:
@@ -378,6 +394,7 @@ def generate_action3(
                     default_node,
                     nodes_by_name,
                     action2_by_ref_id,
+                    object_new_names,
                 )
                 if default_target.startswith("// TODO:"):
                     lines.append(f"        {default_target}")
@@ -620,3 +637,146 @@ def _collect_switch_callback_contexts(
         if first is not None and all(ctx == first for ctx in context_list):
             resolved[action2_name] = first
     return resolved
+
+
+def _extract_names_from_ast(node: ast.AST | None) -> set[str]:
+    """Extract all ast.Name ids from an AST node."""
+    names: set[str] = set()
+    if node is None:
+        return names
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            names.add(child.id)
+    return names
+
+
+def _extract_names_from_code(code: str | None) -> set[str]:
+    """Extract all ast.Name ids from a switch code expression string."""
+    if not code or not isinstance(code, str):
+        return set()
+    try:
+        tree = ast.parse(code.strip(), mode="eval")
+    except (SyntaxError, ValueError):
+        return set()
+    return _extract_names_from_ast(tree.body)
+
+
+def _collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
+    """Return the set of spritelayout node names."""
+    return {
+        node.name
+        for node in all_nodes
+        if node.name is not None
+        and node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}
+    }
+
+
+def _collect_object_callback_names(
+    all_nodes: list[Node],
+) -> dict[str, frozenset[str | None]]:
+    """Build a mapping of object name -> set of callback names.
+
+    Extends :func:`_collect_switch_callback_names` with spritelayouts.
+    A spritelayout inherits the callback name of any switch that references
+    it in its code expression or range/default values.  If multiple callbacks
+    reference the same spritelayout, all names are collected (ambiguity is
+    resolved later by the caller).
+    """
+    switch_names = _collect_switch_callback_names(all_nodes)
+    spritelayout_names = _collect_spritelayout_names(all_nodes)
+
+    names_by_object: dict[str, set[str | None]] = {}
+    for name, names in switch_names.items():
+        names_by_object.setdefault(name, set()).update(names)
+
+    node_by_name = {n.name: n for n in all_nodes if n.name is not None}
+
+    for node in all_nodes:
+        if node.kind not in {"Switch", "RandomSwitch"}:
+            continue
+        obj_names = switch_names.get(node.name)
+        if obj_names is None:
+            continue
+        callback_names = {n for n in obj_names if n is not None}
+        if not callback_names:
+            continue
+
+        referenced: set[str] = set()
+        referenced |= _extract_names_from_code(
+            _code_from_node(node)
+        )
+        args_node = {kw.arg: kw.value for kw in node.call.keywords}
+        ranges_node = args_node.get("ranges")
+        if isinstance(ranges_node, ast.Dict):
+            for value_node in ranges_node.values:
+                referenced |= _extract_names_from_ast(value_node)
+        default_node = args_node.get("default")
+        if default_node is not None:
+            referenced |= _extract_names_from_ast(default_node)
+
+        for ref in referenced & spritelayout_names:
+            for cb in callback_names:
+                names_by_object.setdefault(ref, set()).add(cb)
+
+    return {
+        name: frozenset(names) for name, names in names_by_object.items()
+    }
+
+
+def _code_from_node(node: Node) -> str | None:
+    """Extract the code string from a Switch or RandomSwitch node."""
+    for keyword in node.call.keywords:
+        if keyword.arg == "code":
+            if isinstance(keyword.value, ast.Constant) and isinstance(
+                keyword.value.value, str
+            ):
+                return keyword.value.value
+    return None
+
+
+def _object_type_for_node(node: Node) -> str | None:
+    """Return the object type name used in callback-qualified names."""
+    if node.kind == "Switch":
+        return "switch"
+    if node.kind == "RandomSwitch":
+        return "rswitch"
+    if node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}:
+        return "tilelayout"
+    return None
+
+
+def _feature_abbreviation(feature: str) -> str:
+    """Return the short feature abbreviation for a feature name."""
+    from .constants import FEATURE_ABBREVIATIONS
+
+    return FEATURE_ABBREVIATIONS.get(feature, feature.lower())
+
+
+def _build_object_new_names(
+    all_nodes: list[Node],
+    object_callback_names: dict[str, frozenset[str | None]],
+) -> dict[str, str]:
+    """Build a mapping of original object name -> callback-qualified new name.
+
+    Only objects with exactly one non-None callback name are renamed.
+    Objects with no callback context or ambiguous context keep their original
+    name (i.e. they are not included in the mapping).
+    """
+    node_by_name = {n.name: n for n in all_nodes if n.name is not None}
+    new_names: dict[str, str] = {}
+    for name, names in object_callback_names.items():
+        non_none = {n for n in names if n is not None}
+        if len(non_none) != 1:
+            continue
+        callback_name = non_none.pop()
+        node = node_by_name.get(name)
+        if node is None:
+            continue
+        obj_type = _object_type_for_node(node)
+        if obj_type is None:
+            continue
+        args = get_arguments(node)
+        feature = _feature(args.get("feature", "UNKNOWN"))
+        abbrev = _feature_abbreviation(feature)
+        new_names[name] = f"cb_{callback_name}_{obj_type}_{abbrev}_{name}"
+    return new_names

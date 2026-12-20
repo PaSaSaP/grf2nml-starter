@@ -793,7 +793,11 @@ def _sprite_helper_is_consumed(node: Node, all_nodes: list[Node]) -> bool:
     return False
 
 
-def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
+def generate_sprite_layout(
+    node: Node,
+    all_nodes: list[Node],
+    object_new_names: dict[str, str] | None = None,
+) -> str:
     arguments = _keyword_values(node.call)
     feature_node = arguments.get("feature")
     feature = ast.unparse(feature_node) if feature_node is not None else None
@@ -806,6 +810,9 @@ def generate_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
         layout_name = f"sprite_layout_{safe_suffix}"
         if layout_name[-1].isdigit() and not layout_name[0].isalpha():
             layout_name = f"_{layout_name}"
+
+    if object_new_names and node.name is not None and node.name in object_new_names:
+        layout_name = object_new_names[node.name]
 
     warnings = []
     image_paths = _image_file_paths(all_nodes)

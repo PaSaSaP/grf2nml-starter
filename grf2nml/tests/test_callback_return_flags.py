@@ -21,7 +21,19 @@ def switch_block(
     feature: str = "FEAT_INDUSTRIES",
 ) -> str:
     marker = f"switch({feature}, SELF, {name},"
-    start = output.index(marker)
+    start = output.find(marker)
+    if start == -1:
+        import re
+
+        abbrev = {"FEAT_INDUSTRIES": "ind", "FEAT_INDUSTRYTILES": "it"}.get(
+            feature, feature.lower()
+        )
+        pattern = rf"switch\({feature}, SELF, cb_\w+_\w+_{abbrev}_{re.escape(name)},\s*"
+        match = re.search(pattern, output)
+        if match:
+            start = match.start()
+        else:
+            raise ValueError(f"Switch {name} not found in output")
     end = output.find("\nswitch(", start)
     if end == -1:
         end = len(output)

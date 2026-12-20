@@ -18,7 +18,18 @@ def convert_source(source: str) -> str:
 
 def switch_block(output: str, name: str) -> str:
     marker = f"switch(FEAT_INDUSTRIES, SELF, {name},"
-    start = output.index(marker)
+    start = output.find(marker)
+    if start == -1:
+        import re
+
+        pattern = (
+            rf"switch\(FEAT_INDUSTRIES, SELF, cb_\w+_\w+_ind_{re.escape(name)},\s*"
+        )
+        match = re.search(pattern, output)
+        if match:
+            start = match.start()
+        else:
+            raise ValueError(f"Switch {name} not found in output")
     end = output.find("\nswitch(", start)
     if end == -1:
         end = len(output)
@@ -69,8 +80,14 @@ class CallbackReturnCodeTests(unittest.TestCase):
             "0x400: return CB_RESULT_LOCATION_ALLOW;",
             switch_block(output, "third"),
         )
-        self.assertIn("BUILDTYPE_GAMEPLAY: second;", switch_block(output, "first"))
-        self.assertIn("BUILDTYPE_GAMEPLAY: third;", switch_block(output, "second"))
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: cb_location_check_switch_ind_second;",
+            switch_block(output, "first"),
+        )
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: cb_location_check_switch_ind_third;",
+            switch_block(output, "second"),
+        )
 
     def test_switch_and_randomswitch_chain(self) -> None:
         source = "\n".join(
@@ -87,8 +104,13 @@ class CallbackReturnCodeTests(unittest.TestCase):
             ]
         )
         output = convert_source(source)
-        self.assertIn("random_switch(FEAT_INDUSTRIES, SELF, rand)", output)
-        self.assertIn("1: rand_target;", output)
+        self.assertIn(
+            "random_switch(FEAT_INDUSTRIES, SELF, cb_location_check_rswitch_ind_rand)",
+            output,
+        )
+        self.assertIn(
+            "1: cb_location_check_switch_ind_rand_target;", output
+        )
         self.assertIn(
             "0x400: return CB_RESULT_LOCATION_ALLOW;",
             switch_block(output, "rand_target"),
@@ -244,7 +266,10 @@ class CallbackReturnCodeTests(unittest.TestCase):
             "0x400: return CB_RESULT_LOCATION_ALLOW;",
             switch_block(output, "late"),
         )
-        self.assertIn("BUILDTYPE_GAMEPLAY: late;", switch_block(output, "early"))
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: cb_location_check_switch_ind_late;",
+            switch_block(output, "early"),
+        )
 
     def test_case_labels_and_expressions_are_not_replaced(self) -> None:
         source = "\n".join(

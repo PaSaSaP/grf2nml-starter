@@ -8,8 +8,10 @@ from .cargotable import CargoTable, load_cargotable
 from .logging import get_logger, Progress, setup_logging
 from .parser import parse_file, ParseError
 from .generator import (
+    _collect_object_callback_names,
     _collect_switch_callback_contexts,
     _collect_switch_callback_names,
+    _build_object_new_names,
     generate_node,
 )
 from .generator.references import build_action2_maps
@@ -99,6 +101,8 @@ def convert(
     logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
     switch_callback_contexts = _collect_switch_callback_contexts(tree_nodes)
     switch_callback_names = _collect_switch_callback_names(tree_nodes)
+    object_callback_names = _collect_object_callback_names(tree_nodes)
+    object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
     logger.debug(
         "Rozwiązano %d kontekstów switch dla callbacków",
         len(switch_callback_contexts),
@@ -106,6 +110,10 @@ def convert(
     logger.debug(
         "Rozwiązano %d switchi z kontekstami callbacków",
         len(switch_callback_names),
+    )
+    logger.debug(
+        "Przygotowano %d nowych nazw obiektów z kontekstem callbacku",
+        len(object_new_names),
     )
     action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
 
@@ -138,6 +146,7 @@ def convert(
             action2_by_ref_id=action2_by_ref_id,
             size_config=size_overrides,
             switch_callback_names=switch_callback_names,
+            object_new_names=object_new_names,
         )
         if chunk:
             chunks.append(chunk)

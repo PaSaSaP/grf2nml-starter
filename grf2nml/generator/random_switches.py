@@ -46,10 +46,14 @@ def _random_switch_return_value(
     feature: str | None = None,
     action2_tables=None,
     variable_index=None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     """Convert a random_switch group reference to NML return value."""
     if isinstance(value, ast.Name):
-        return f"{value.id};"
+        name = value.id
+        if object_new_names and name in object_new_names:
+            name = object_new_names[name]
+        return f"{name};"
     if isinstance(value, ast.Constant):
         if isinstance(value.value, int):
             return f"return {value.value};"
@@ -84,6 +88,8 @@ def _random_switch_return_value(
                 value, nodes_by_name, action2_by_ref_id
             )
             if target_name is not None:
+                if object_new_names and target_name in object_new_names:
+                    target_name = object_new_names[target_name]
                 return f"{target_name};"
             try:
                 result = ast.literal_eval(value.args[0])
@@ -95,6 +101,8 @@ def _random_switch_return_value(
                 and 0 <= result <= 0xFF
             ):
                 reference = f"ref_{result}_XX"
+                if object_new_names and reference in object_new_names:
+                    reference = object_new_names[reference]
                 return (
                     f"{reference}; // TODO: Manually find the matching "
                     f"switch with ref_id={result} and replace {reference}."
@@ -114,6 +122,8 @@ def generate_random_switch(
     nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
     size_config=None,
+    switch_callback_names: dict[str, frozenset[str | None]] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     size_overrides = resolve_size_override_set(size_config)
     action2_tables = (
@@ -133,7 +143,12 @@ def generate_random_switch(
     else:
         scope = "SELF"
 
-    switch_name = node.name or f"random_switch_{feature.lower()}_{node.line}"
+    original_switch_name = node.name or f"random_switch_{feature.lower()}_{node.line}"
+    switch_name = (
+        object_new_names.get(original_switch_name, original_switch_name)
+        if object_new_names
+        else original_switch_name
+    )
 
     triggers = args.get("triggers", 0)
     cmp_all = args.get("cmp_all", False)
@@ -156,6 +171,7 @@ def generate_random_switch(
                 feature=feature,
                 action2_tables=action2_tables,
                 variable_index=variable_index,
+                object_new_names=object_new_names,
             )
             group_entries.append(("1", return_value))
 

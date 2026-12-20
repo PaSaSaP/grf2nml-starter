@@ -10,6 +10,8 @@ from ..cargotable import (
 from .action3 import (
     _collect_switch_callback_contexts,
     _collect_switch_callback_names,
+    _collect_object_callback_names,
+    _build_object_new_names,
     generate_action3,
 )
 from .callback_results import (

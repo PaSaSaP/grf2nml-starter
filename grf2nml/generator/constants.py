@@ -58,6 +58,18 @@ ACTION2_FEATURE_PARENTS = {
     "FEAT_ROADSTOPS": "FEAT_TOWNS",
 }
 
+FEATURE_ABBREVIATIONS: dict[str, str] = {
+    "FEAT_INDUSTRYTILES": "it",
+    "FEAT_INDUSTRIES": "ind",
+    "FEAT_TRAINS": "veh",
+    "FEAT_ROADVEHS": "veh",
+    "FEAT_SHIPS": "veh",
+    "FEAT_AIRCRAFT": "veh",
+    "FEAT_STATIONS": "sta",
+    "FEAT_HOUSES": "obj",
+    "FEAT_OBJECTS": "obj",
+}
+
 GLOBAL_SPRITE_NAMES = {
     4061: "GROUNDSPRITE_WATER",
 }

@@ -31,6 +31,7 @@ def _switch_return_value(
     value: object,
     nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     if value is None:
         return "return;"
@@ -40,6 +41,8 @@ def _switch_return_value(
                 value, nodes_by_name, action2_by_ref_id
             )
             if target_name is not None:
+                if object_new_names and target_name in object_new_names:
+                    target_name = object_new_names[target_name]
                 return f"{target_name};"
             try:
                 result = ast.literal_eval(value.args[0])
@@ -51,6 +54,8 @@ def _switch_return_value(
                 and 0 <= result <= 0xFF
             ):
                 reference = f"ref_{result}_XX"
+                if object_new_names and reference in object_new_names:
+                    reference = object_new_names[reference]
                 return (
                     f"{reference}; // TODO: Manually find the matching "
                     f"switch with ref_id={result} and replace {reference}."
@@ -58,7 +63,10 @@ def _switch_return_value(
             return f"// TODO: Cannot decode Ref target {result!r}"
 
     if isinstance(value, ast.Name):
-        return f"{value.id};"
+        name = value.id
+        if object_new_names and name in object_new_names:
+            name = object_new_names[name]
+        return f"{name};"
     if isinstance(value, ast.Constant):
         if value.value is None:
             return "return;"
@@ -146,6 +154,7 @@ def _optimize_comparison_switch(
     default_node: ast.AST | None,
     nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> tuple[str, list[tuple[str, str]], str | None] | None:
     parsed = _parse_comparison_call(code)
     if parsed is None:
@@ -156,7 +165,10 @@ def _optimize_comparison_switch(
     _, left, right = parsed
     default_target = (
         _switch_return_value(
-            default_node, nodes_by_name, action2_by_ref_id
+            default_node,
+            nodes_by_name,
+            action2_by_ref_id,
+            object_new_names,
         )
         if default_node is not None
         else None
@@ -361,6 +373,7 @@ def generate_switch(
     action2_by_ref_id: dict[int, list[str]] | None = None,
     size_config=None,
     callback_names: frozenset[str] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     size_overrides = resolve_size_override_set(size_config)
     action2_tables = (
@@ -380,7 +393,12 @@ def generate_switch(
     feature = _feature(args.get("feature", "UNKNOWN"))
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
     variable_feature = _action2_variable_feature(feature, scope)
-    switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
+    original_switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
+    switch_name = (
+        object_new_names.get(original_switch_name, original_switch_name)
+        if object_new_names
+        else original_switch_name
+    )
     code = args.get("code", "")
     store_condition = _is_store_condition(code)
 
@@ -420,6 +438,7 @@ def generate_switch(
                         value_node,
                         action2_nodes_by_name,
                         action2_by_ref_id,
+                        object_new_names,
                     )
                 )
             )
@@ -498,6 +517,7 @@ def generate_switch(
                     value_node,
                     action2_nodes_by_name,
                     action2_by_ref_id,
+                    object_new_names,
                 )
                 range_values[value_node] = return_value
                 range_entries.append(
@@ -531,6 +551,7 @@ def generate_switch(
         default_node,
         action2_nodes_by_name,
         action2_by_ref_id,
+        object_new_names,
     )
     if optimized is not None:
         expression, optimized_range_entries, optimized_default = optimized
@@ -572,6 +593,12 @@ def generate_switch(
             optimized_default, callback_names
         )
 
+    if object_new_names:
+        for old_name, new_name in object_new_names.items():
+            expression = re.sub(
+                r"\b" + re.escape(old_name) + r"\b", new_name, expression
+            )
+
     lines = [
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
     ]
@@ -598,6 +625,7 @@ def generate_switch(
                 default_node,
                 action2_nodes_by_name,
                 action2_by_ref_id,
+                object_new_names,
             )
             return_value = apply_callback_return_codes(
                 return_value, callback_names

@@ -29,6 +29,7 @@ def generate_node(
     action2_by_ref_id: dict[int, list[str]] | None = None,
     size_config=None,
     switch_callback_names: dict[str, frozenset[str | None]] | None = None,
+    object_new_names: dict[str, str] | None = None,
 ) -> str:
     kind = node.kind
     size_overrides = resolve_size_override_set(size_config)
@@ -60,6 +61,7 @@ def generate_node(
             item_set,
             action2_nodes_by_name,
             action2_by_ref_id,
+            object_new_names=object_new_names,
         )
 
     if kind == "Switch":
@@ -89,6 +91,7 @@ def generate_node(
             action2_by_ref_id,
             size_config=size_overrides,
             callback_names=callback_names,
+            object_new_names=object_new_names,
         )
 
     if kind == "RandomSwitch":
@@ -97,6 +100,8 @@ def generate_node(
             action2_nodes_by_name,
             action2_by_ref_id,
             size_config=size_overrides,
+            switch_callback_names=switch_callback_names,
+            object_new_names=object_new_names,
         )
 
     if kind == "Action1":
@@ -106,7 +111,9 @@ def generate_node(
         return ""
 
     if kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}:
-        return generate_sprite_layout(node, all_nodes)
+        return generate_sprite_layout(
+            node, all_nodes, object_new_names=object_new_names
+        )
 
     if kind == "ReplaceOldSprites":
         return generate_replace_old_sprites(node, all_nodes)
