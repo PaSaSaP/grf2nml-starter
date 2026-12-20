@@ -209,6 +209,8 @@ def _generate_feature_action3(
         if dispatcher is None:
             if default_target.startswith("// TODO:"):
                 lines.append(f"        {default_target}")
+            elif feature == "FEAT_INDUSTRIES":
+                lines.append(f"        produce_256_ticks: {default_target}")
             else:
                 lines.append(f"        default: {default_target}")
         else:
@@ -246,7 +248,16 @@ def _generate_feature_action3(
                     action2_by_ref_id,
                     object_new_names,
                 )
-                lines.append(f"        default: {item_default}")
+                if (
+                    feature == "FEAT_INDUSTRIES"
+                    and not any(
+                        _ast_integer(key_node) == 0
+                        for key_node, _ in callback_ranges
+                    )
+                ):
+                    lines.append(f"        produce_256_ticks: {item_default}")
+                else:
+                    lines.append(f"        default: {item_default}")
 
         lines.extend(["    }", "}"])
     return _mark_generator_comments("\n".join(lines))
@@ -387,7 +398,16 @@ def generate_action3(
                     action2_by_ref_id,
                     object_new_names,
                 )
-                lines.append(f"        default: {default_target}")
+                if (
+                    feature == "FEAT_INDUSTRIES"
+                    and not any(
+                        _ast_integer(key_node) == 0
+                        for key_node, _ in callback_ranges
+                    )
+                ):
+                    lines.append(f"        produce_256_ticks: {default_target}")
+                else:
+                    lines.append(f"        default: {default_target}")
         else:
             if default_node is not None:
                 default_target = _action3_target(
@@ -509,58 +529,88 @@ def _collect_switch_callback_names(
         args = get_arguments(node)
         feature = _feature(args.get("feature", "UNKNOWN"))
         dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
-        if dispatcher is None:
-            continue
-        _, callback_ranges, dispatcher_default = dispatcher
-        default_target = resolve_action2_name(
-            dispatcher_default, nodes_by_name, action2_by_ref_id
-        )
-        if default_target is not None:
-            _walk_action2_callback_names(
-                default_target,
-                nodes_by_name,
-                action2_by_ref_id,
-                names_by_action2,
+        if dispatcher is not None:
+            _, callback_ranges, dispatcher_default = dispatcher
+            default_target = resolve_action2_name(
+                dispatcher_default, nodes_by_name, action2_by_ref_id
+            )
+            if default_target is not None:
+                default_callback_name = "default"
+                if feature == "FEAT_INDUSTRIES":
+                    # Sprawdź czy istnieje zakres dla produce_256_ticks (callback_id 0x00)
+                    has_produce_256_ticks = any(
+                        _ast_integer(key_node) == 0
+                        for key_node, _ in callback_ranges
+                    )
+                    if not has_produce_256_ticks:
+                        default_callback_name = "produce_256_ticks"
+                _walk_action2_callback_names(
+                    default_target,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    names_by_action2,
+                    default_callback_name,
+                )
+            for key_node, target_node in callback_ranges:
+                target_name = resolve_action2_name(
+                    target_node, nodes_by_name, action2_by_ref_id
+                )
+                if target_name is None:
+                    continue
+                bounds = _switch_range_bounds(key_node)
+                if bounds is None:
+                    _walk_action2_callback_names(
+                        target_name,
+                        nodes_by_name,
+                        action2_by_ref_id,
+                        names_by_action2,
+                        None,
+                    )
+                    continue
+                low, high = bounds
+                if high - low > 0xFFFF:
+                    _walk_action2_callback_names(
+                        target_name,
+                        nodes_by_name,
+                        action2_by_ref_id,
+                        names_by_action2,
+                        None,
+                    )
+                    continue
+                callback_names = {
+                    _callback_name_for_feature(feature, callback_id)
+                    for callback_id in range(low, high + 1)
+                }
+                for callback_name in callback_names:
+                    _walk_action2_callback_names(
+                        target_name,
+                        nodes_by_name,
+                        action2_by_ref_id,
+                        names_by_action2,
+                        callback_name,
+                    )
+        else:
+            # Action3 bez dyspozytora - obsłuż własny keyword 'default'
+            default_node = next(
+                (
+                    keyword.value
+                    for keyword in node.call.keywords
+                    if keyword.arg == "default"
+                ),
                 None,
             )
-        for key_node, target_node in callback_ranges:
-            target_name = resolve_action2_name(
-                target_node, nodes_by_name, action2_by_ref_id
-            )
-            if target_name is None:
-                continue
-            bounds = _switch_range_bounds(key_node)
-            if bounds is None:
-                _walk_action2_callback_names(
-                    target_name,
-                    nodes_by_name,
-                    action2_by_ref_id,
-                    names_by_action2,
-                    None,
+            if default_node is not None:
+                default_target = resolve_action2_name(
+                    default_node, nodes_by_name, action2_by_ref_id
                 )
-                continue
-            low, high = bounds
-            if high - low > 0xFFFF:
-                _walk_action2_callback_names(
-                    target_name,
-                    nodes_by_name,
-                    action2_by_ref_id,
-                    names_by_action2,
-                    None,
-                )
-                continue
-            callback_names = {
-                _callback_name_for_feature(feature, callback_id)
-                for callback_id in range(low, high + 1)
-            }
-            for callback_name in callback_names:
-                _walk_action2_callback_names(
-                    target_name,
-                    nodes_by_name,
-                    action2_by_ref_id,
-                    names_by_action2,
-                    callback_name,
-                )
+                if default_target is not None:
+                    _walk_action2_callback_names(
+                        default_target,
+                        nodes_by_name,
+                        action2_by_ref_id,
+                        names_by_action2,
+                        "default",
+                    )
 
     return {
         name: frozenset(contexts)

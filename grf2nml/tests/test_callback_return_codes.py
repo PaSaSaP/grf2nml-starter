@@ -336,7 +336,7 @@ class CallbackContextCollectorTests(unittest.TestCase):
             {"location_check", "cargo_subtype_display"},
         )
         self.assertNotIn("plain", names)
-        self.assertEqual(set(names["noncb_child"]), {None, "location_check"})
+        self.assertEqual(set(names["noncb_child"]), {"produce_256_ticks", "location_check"})
 
 
 class TileCheckLocationCheckTests(unittest.TestCase):
@@ -681,6 +681,72 @@ class LocationCheckCompleteMappingTests(unittest.TestCase):
 
                 self.assertIn(f"return {constant};", loc_block)
                 self.assertIn(f"return {constant};", tile_block)
+
+
+class ItemGraphicsDefaultTests(unittest.TestCase):
+    """Obsługa wpisu default w sekcji graphics item()."""
+
+    def test_industry_default_becomes_produce_256_ticks(self) -> None:
+        """Industry z samym default (bez zakresu 0x00) otrzymuje produce_256_ticks."""
+        source = "\n".join(
+            [
+                "ref_100_2 = Switch(feature=INDUSTRY, ref_id=2, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(1)}, default=CB(0))",
+                "disp = Switch(feature=INDUSTRY, ref_id=1, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_100_2}, default=ref_100_2)",
+                "Action3(feature=INDUSTRY, ids=[1], default=disp)",
+            ]
+        )
+        output = convert_source(source)
+        self.assertIn(
+            "produce_256_ticks: ref_100_2;", output
+        )
+        self.assertNotIn("default:", output)
+
+    def test_industry_default_stays_default_with_0x00_range(self) -> None:
+        """Industry z zakresem 0x00 nie zamienia default na produce_256_ticks."""
+        source = "\n".join(
+            [
+                "ref_100_2 = Switch(feature=INDUSTRY, ref_id=2, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(1)}, default=CB(0))",
+                "ref_200_3 = Switch(feature=INDUSTRY, ref_id=3, "
+                "related_scope=False, code='build_type', "
+                "ranges={2: CB(2)}, default=CB(0))",
+                "disp = Switch(feature=INDUSTRY, ref_id=1, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_100_2, 0x00: ref_200_3}, "
+                "default=ref_100_2)",
+                "Action3(feature=INDUSTRY, ids=[1], default=disp)",
+            ]
+        )
+        output = convert_source(source)
+        # Zakres 0x00 jest obecny, więc default zostaje default
+        self.assertIn(
+            "default: ref_100_2;", output
+        )
+        self.assertNotIn("produce_256_ticks", output)
+
+    def test_other_feature_default_not_produce_256_ticks(self) -> None:
+        """default dla innych feature nie jest automatycznie produce_256_ticks."""
+        source = "\n".join(
+            [
+                "ref_300_4 = Switch(feature=STATION, ref_id=4, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(1)}, default=CB(0))",
+                "disp = Switch(feature=STATION, ref_id=5, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_300_4}, default=ref_300_4)",
+                "Action3(feature=STATION, ids=[1], default=disp)",
+            ]
+        )
+        output = convert_source(source)
+        self.assertIn(
+            "default: cb_default_switch_sta_ref_300_4;", output
+        )
+        self.assertNotIn("produce_256_ticks", output)
 
 
 if __name__ == "__main__":

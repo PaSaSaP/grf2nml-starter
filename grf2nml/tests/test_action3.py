@@ -72,7 +72,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output,
         )
         self.assertIn("colour: return 12;", output)
-        self.assertIn("default: ref_255_1;", output)
+        self.assertIn("produce_256_ticks: ref_255_1;", output)
         self.assertIn("expanded from Action2 dispatcher ref_255_2", output)
         self.assertIn(
             "/// This item maps callback bindings from the original Action3.",
@@ -187,7 +187,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertIn("location_check: random_target;", output)
         self.assertIn("random_prod_change: switch_target;", output)
-        self.assertIn("default: random_default;", output)
+        self.assertIn("produce_256_ticks: random_default;", output)
         self.assertNotIn("TODO", output)
 
     def test_action3_default_random_switch_with_cross_type_groups(self) -> None:
@@ -264,7 +264,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertIn("location_check: switch_target;", output)
         self.assertIn("random_prod_change: random_target;", output)
-        self.assertIn("default: random_default;", output)
+        self.assertIn("produce_256_ticks: random_default;", output)
         self.assertNotIn("TODO", output)
 
     def test_collects_callback_contexts_through_random_switch(self) -> None:
