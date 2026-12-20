@@ -49,10 +49,13 @@ def generate_node(
     if kind == "Comment":
         return generate_comment(node)
 
-    if kind in {"GLOBAL_VAR", "DefineStrings"}:
+    if kind == "GLOBAL_VAR":
         return generate_stub(
             node, reason=f"{kind} does not generate an NML item"
         )
+
+    if kind == "DefineStrings":
+        return ""
 
     if kind == "Define":
         return generate_define(node, declared_items, cargo_labels, all_nodes)
