@@ -14,7 +14,7 @@ from .references import (
     is_action2_node,
     resolve_action2_name,
 )
-from ..logging import get_logger, Progress
+from ..project_logging import get_logger, Progress
 from ..parser import Node, get_arguments
 from .switches import _switch_range_bounds
 

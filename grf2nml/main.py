@@ -5,7 +5,7 @@ import sys
 from .cargotable import CargoTableError
 from .converter import convert
 from .generator.variable_sizes import SizeOverrideError
-from .logging import setup_logging
+from .project_logging import setup_logging
 from .parser import ParseError
 
 

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from grf2nml.logging import Progress, get_logger, setup_logging
+from grf2nml.project_logging import Progress, get_logger, setup_logging
 
 
 class LoggingSetupTests(unittest.TestCase):

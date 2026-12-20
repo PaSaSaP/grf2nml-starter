@@ -20,7 +20,7 @@ from .callback_results import apply_callback_return_codes
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
 from .variable_sizes import resolve_size_override_set
-from ..logging import get_logger
+from ..project_logging import get_logger
 from ..parser import Node, _literal
 from .variables import _parse_var_spec
 

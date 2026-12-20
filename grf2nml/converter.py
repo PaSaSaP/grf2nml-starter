@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
-from .logging import get_logger, Progress, setup_logging
+from .project_logging import get_logger, Progress, setup_logging
 from .parser import Node, _literal, parse_file, ParseError
 from .generator import (
     _collect_object_callback_names,
@@ -243,7 +243,7 @@ def convert(
         "",
     ]
     output = "\n".join(header + chunks) + "\n"
-    Path(output_path).write_text(output, encoding="utf-8")
+    Path(output_path).write_bytes(output.encode("utf-8"))
 
     logger.info("Zapisano wynik do: %s", output_path)
     print(f"Saved: {output_path}")

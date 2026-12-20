@@ -3,7 +3,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Iterator
 
-from .logging import get_logger, Progress
+from .project_logging import get_logger, Progress
 
 logger = get_logger("parser")
 

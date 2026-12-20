@@ -11,7 +11,7 @@ from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _
 from .comments import _mark_generator_comments
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 from .expressions import _format_contextual_constant
-from ..logging import get_logger
+from ..project_logging import get_logger
 from ..parser import get_arguments
 
 logger = get_logger("sprites")
