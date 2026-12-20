@@ -294,6 +294,18 @@ class GlobalVarDefineStringsTests(unittest.TestCase):
         self.assertIn("TODO", output)
         self.assertIn("GLOBAL_VAR", output)
 
+    def test_define_global_var_generates_single_todo_no_item(self) -> None:
+        node = make_define(
+            "Define(feature='GLOBAL_VAR', id=36, props={'lang_cases': {1: b't'}})"
+        )
+        output = generate_define(node)
+        self.assertIn(
+            "// TODO: GLOBAL_VAR definition (id=36) is not supported", output
+        )
+        self.assertNotIn("item(", output)
+        self.assertNotIn("property {", output)
+        self.assertNotIn("lang_cases", output)
+
     def test_define_strings_generates_stub(self) -> None:
         node = make_define_strings("DefineStrings(id=0)")
         output = generate_node(node, [node])

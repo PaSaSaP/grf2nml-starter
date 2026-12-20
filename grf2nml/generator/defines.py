@@ -1079,6 +1079,11 @@ def generate_define(
             )
         )
 
+    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+        return _mark_generator_comments(
+            f"// TODO: GLOBAL_VAR definition (id={item_id}) is not supported"
+        )
+
     # The source name is not an NML identifier. Generate a predictable one.
     if feature == "FEAT_INDUSTRYTILES":
         item_name = f"industry_tile_{item_id}"
