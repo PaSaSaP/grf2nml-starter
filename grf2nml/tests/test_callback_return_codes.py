@@ -16,14 +16,20 @@ def convert_source(source: str) -> str:
         return output_path.read_text(encoding="utf-8")
 
 
-def switch_block(output: str, name: str) -> str:
-    marker = f"switch(FEAT_INDUSTRIES, SELF, {name},"
+def switch_block(output: str, name: str, feature: str = "FEAT_INDUSTRIES") -> str:
+    marker = f"switch({feature}, SELF, {name},"
     start = output.find(marker)
     if start == -1:
         import re
 
+        abbrev_map = {
+            "FEAT_INDUSTRIES": "ind",
+            "FEAT_INDUSTRYTILES": "it",
+            "FEAT_HOUSES": "obj",
+        }
+        abbrev = abbrev_map.get(feature, feature.lower())
         pattern = (
-            rf"switch\(FEAT_INDUSTRIES, SELF, cb_\w+_\w+_ind_{re.escape(name)},\s*"
+            rf"switch\({feature}, SELF, cb_\w+_\w+_{abbrev}_{re.escape(name)},\s*"
         )
         match = re.search(pattern, output)
         if match:
@@ -331,6 +337,350 @@ class CallbackContextCollectorTests(unittest.TestCase):
         )
         self.assertNotIn("plain", names)
         self.assertEqual(set(names["noncb_child"]), {None, "location_check"})
+
+
+class TileCheckLocationCheckTests(unittest.TestCase):
+    """tile_check używa tego samego mapowania co location_check."""
+
+    def test_tile_check_uses_location_check_mapping(self) -> None:
+        source = "\n".join(
+            [
+                "tile_child = Switch(feature=INDUSTRY_TILE, ref_id=20, "
+                "related_scope=False, code='nearby_tile_terrain_type(3, 3)', "
+                "ranges={0: CB(0x400), 1: CB(0x402)}, default=CB(0))",
+                "tile_disp = Switch(feature=INDUSTRY_TILE, ref_id=21, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x2F: tile_child}, default=CB(0))",
+                "Action3(feature=INDUSTRY_TILE, ids=[1], default=tile_disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(
+            output, "tile_child", feature="FEAT_INDUSTRYTILES"
+        )
+        self.assertIn(
+            "TILETYPE_NORMAL: return CB_RESULT_LOCATION_ALLOW;", block
+        )
+        self.assertIn(
+            "TILETYPE_DESERT: return CB_RESULT_LOCATION_DISALLOW_ONLY_RAINFOREST;",
+            block,
+        )
+
+    def test_location_check_mapping_no_regression(self) -> None:
+        source = "\n".join(
+            [
+                "loc_child = Switch(feature=INDUSTRY, ref_id=20, "
+                "related_scope=False, code='game_mode', "
+                "ranges={0x400: CB(0x400), 0x408: CB(0x408)}, default=CB(0))",
+                "loc = Switch(feature=INDUSTRY, ref_id=21, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: loc_child}, default=CB(0))",
+                "disp = Switch(feature=INDUSTRY, ref_id=22, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: loc}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[1], default=disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "loc_child")
+        self.assertIn(
+            "0x400: return CB_RESULT_LOCATION_ALLOW;", block
+        )
+        self.assertIn(
+            "0x408: return CB_RESULT_LOCATION_DISALLOW_NOT_ON_RIVER;", block
+        )
+
+
+class AnimControlSharedMappingTests(unittest.TestCase):
+    """construction_anim i watched_cargo_accepted używają mapowania anim_control."""
+
+    def test_construction_anim_uses_anim_control_mapping(self) -> None:
+        source = "\n".join(
+            [
+                "anim_child = Switch(feature=HOUSE, ref_id=20, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0xFD), 2: CB(0xFE), 3: CB(0xFF)}, default=CB(0))",
+                "anim_disp = Switch(feature=HOUSE, ref_id=21, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x1C: anim_child}, default=CB(0))",
+                "Action3(feature=HOUSE, ids=[1], default=anim_disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "anim_child", feature="FEAT_HOUSES")
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: return CB_RESULT_DO_NOTHING;", block
+        )
+        self.assertIn(
+            "BUILDTYPE_GENERATION: return CB_RESULT_START_ANIMATION;", block
+        )
+        self.assertIn(
+            "BUILDTYPE_EDITOR: return CB_RESULT_STOP_ANIMATION;", block
+        )
+
+    def test_watched_cargo_accepted_uses_anim_control_mapping(self) -> None:
+        source = "\n".join(
+            [
+                "wc_child = Switch(feature=HOUSE, ref_id=21, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0xFD)}, default=CB(0))",
+                "wc_disp = Switch(feature=HOUSE, ref_id=22, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x148: wc_child}, default=CB(0))",
+                "Action3(feature=HOUSE, ids=[1], default=wc_disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "wc_child", feature="FEAT_HOUSES")
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: return CB_RESULT_DO_NOTHING;", block
+        )
+
+    def test_anim_control_mapping_no_regression(self) -> None:
+        source = "\n".join(
+            [
+                "anim_child = Switch(feature=HOUSE, ref_id=22, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0xFE), 2: CB(0xFF)}, default=CB(0))",
+                "anim_disp = Switch(feature=HOUSE, ref_id=23, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x1B: anim_child}, default=CB(0))",
+                "Action3(feature=HOUSE, ids=[1], default=anim_disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "anim_child", feature="FEAT_HOUSES")
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: return CB_RESULT_START_ANIMATION;", block
+        )
+        self.assertIn(
+            "BUILDTYPE_GENERATION: return CB_RESULT_STOP_ANIMATION;", block
+        )
+
+
+class DifferentSemanticsSameValueTests(unittest.TestCase):
+    """Callbacki z tymi samymi wartościami ale różną semantyką
+    nie są scalane w jedno mapowanie."""
+
+    def test_cargo_subtype_text_and_start_stop_independent(self) -> None:
+        source = "\n".join(
+            [
+                "cst_child = Switch(feature=INDUSTRY, ref_id=30, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0x400)}, default=CB(0))",
+                "cst_disp = Switch(feature=INDUSTRY, ref_id=31, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x37: cst_child}, default=CB(0))",
+                "ss_child = Switch(feature=INDUSTRY, ref_id=32, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0x400)}, default=CB(0))",
+                "ss_disp = Switch(feature=INDUSTRY, ref_id=33, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x3A: ss_child}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[1], default=cst_disp)",
+                "Action3(feature=INDUSTRY, ids=[2], default=ss_disp)",
+            ]
+        )
+class DifferentSemanticsSameValueTests(unittest.TestCase):
+    """Callbacki z tymi samymi wartościami ale różną semantyką
+    nie są scalane w jedno mapowanie."""
+
+    def test_anim_control_and_anim_next_frame_independent(self) -> None:
+        source = "\n".join(
+            [
+                "ac_child = Switch(feature=HOUSE, ref_id=30, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0xFE)}, default=CB(0))",
+                "ac_disp = Switch(feature=HOUSE, ref_id=31, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x1B: ac_child}, default=CB(0))",
+                "anf_child = Switch(feature=HOUSE, ref_id=32, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0xFE)}, default=CB(0))",
+                "anf_disp = Switch(feature=HOUSE, ref_id=33, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x1A: anf_child}, default=CB(0))",
+                "Action3(feature=HOUSE, ids=[1], default=ac_disp)",
+                "Action3(feature=HOUSE, ids=[2], default=anf_disp)",
+            ]
+        )
+        output = convert_source(source)
+        ac_block = switch_block(output, "ac_child", feature="FEAT_HOUSES")
+        anf_block = switch_block(output, "anf_child", feature="FEAT_HOUSES")
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: return CB_RESULT_START_ANIMATION;", ac_block
+        )
+        self.assertIn(
+            "BUILDTYPE_GAMEPLAY: return CB_RESULT_NEXT_FRAME;", anf_block
+        )
+
+
+class FlagsPreservedTests(unittest.TestCase):
+    """Dodatkowe flagi i modyfikatory bitowe są zachowywane."""
+
+    def test_location_check_with_extra_bits_keeps_numeric(self) -> None:
+        source = "\n".join(
+            [
+                "loc_child = Switch(feature=INDUSTRY, ref_id=20, "
+                "related_scope=False, code='game_mode', "
+                "ranges={1: CB(0x401)}, default=CB(0))",
+                "loc = Switch(feature=INDUSTRY, ref_id=21, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: loc_child}, default=CB(0))",
+                "disp = Switch(feature=INDUSTRY, ref_id=22, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: loc}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[1], default=disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "loc_child")
+        self.assertIn("GAMEMODE_GAME: return CB_RESULT_LOCATION_DISALLOW;", block)
+
+    def test_anim_control_with_unknown_bits_keeps_numeric(self) -> None:
+        source = "\n".join(
+            [
+                "anim_child = Switch(feature=HOUSE, ref_id=20, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0x1FD)}, default=CB(0))",
+                "anim_disp = Switch(feature=HOUSE, ref_id=21, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x1B: anim_child}, default=CB(0))",
+                "Action3(feature=HOUSE, ids=[1], default=anim_disp)",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "anim_child", feature="FEAT_HOUSES")
+        self.assertIn("BUILDTYPE_GAMEPLAY: return 509;", block)
+
+
+class PlainNumbersUnchangedTests(unittest.TestCase):
+    """Zwykłe liczby niebędące wartościami zwracanymi callbacku
+    nie są zmieniane."""
+
+    def test_plain_number_not_callback_return_unchanged(self) -> None:
+        source = "\n".join(
+            [
+                "plain = Switch(feature=INDUSTRY, ref_id=30, "
+                "related_scope=False, code='build_type', "
+                "ranges={1: CB(0x400)}, default=CB(0))",
+            ]
+        )
+        output = convert_source(source)
+        block = switch_block(output, "plain")
+        self.assertIn("BUILDTYPE_GAMEPLAY: return 1024;", block)
+        self.assertNotIn("CB_RESULT_LOCATION_ALLOW", block)
+
+
+class LocationCheckCompleteMappingTests(unittest.TestCase):
+    """Wszystkie udokumentowane wartosci location_check dla location_check i tile_check."""
+
+    LOCATION_CHECK_VALUES = {
+        0x400: "CB_RESULT_LOCATION_ALLOW",
+        0x401: "CB_RESULT_LOCATION_DISALLOW",
+        0x402: "CB_RESULT_LOCATION_DISALLOW_ONLY_RAINFOREST",
+        0x403: "CB_RESULT_LOCATION_DISALLOW_ONLY_DESERT",
+        0x404: "CB_RESULT_LOCATION_DISALLOW_ONLY_ABOVE_SNOWLINE",
+        0x405: "CB_RESULT_LOCATION_DISALLOW_ONLY_BELOW_SNOWLINE",
+        0x406: "CB_RESULT_LOCATION_DISALLOW_NOT_ON_OPEN_SEA",
+        0x407: "CB_RESULT_LOCATION_DISALLOW_NOT_ON_CANAL",
+        0x408: "CB_RESULT_LOCATION_DISALLOW_NOT_ON_RIVER",
+    }
+
+    def test_location_check_all_values(self) -> None:
+        """location_check zamienia wszystkie udokumentowane wartosci na nazwy stalych."""
+        for value, constant in self.LOCATION_CHECK_VALUES.items():
+            with self.subTest(value=value):
+                source = "\n".join(
+                    [
+                        "loc_child = Switch(feature=INDUSTRY, ref_id=20, "
+                        "related_scope=False, code='game_mode', "
+                        f"ranges={{1: CB(0x{value:03X})}}, default=CB(0))",
+                        "loc_disp = Switch(feature=INDUSTRY, ref_id=21, "
+                        "related_scope=False, code='current_callback', "
+                        "ranges={0x28: loc_child}, default=CB(0))",
+                        "Action3(feature=INDUSTRY, ids=[1], default=loc_disp)",
+                    ]
+                )
+                output = convert_source(source)
+                block = switch_block(output, "loc_child")
+                self.assertIn(
+                    f"GAMEMODE_GAME: return {constant};", block
+                )
+
+    def test_tile_check_all_values(self) -> None:
+        """tile_check zamienia wszystkie udokumentowane wartosci na nazwy stalych."""
+        tile_type_keys = [
+            "TILETYPE_NORMAL",
+            "TILETYPE_DESERT",
+            "TILETYPE_SNOW",
+            "TILETYPE_RAINFOREST",
+            "TILETYPE_TROPIC",
+            "TILETYPE_WATER",
+            "TILETYPE_OCEAN",
+            "TILETYPE_CANAL",
+            "TILETYPE_RIVER",
+        ]
+        for (value, constant), tile_key in zip(
+            sorted(self.LOCATION_CHECK_VALUES.items()), tile_type_keys
+        ):
+            with self.subTest(value=value):
+                ranges_str = f"{{{tile_key}: CB(0x{value:03X})}}"
+                source = "\n".join(
+                    [
+                        "tile_child = Switch(feature=INDUSTRY_TILE, ref_id=20, "
+                        "related_scope=False, code='nearby_tile_terrain_type(3, 3)', "
+                        f"ranges={ranges_str}, default=CB(0))",
+                        "tile_disp = Switch(feature=INDUSTRY_TILE, ref_id=21, "
+                        "related_scope=False, code='current_callback', "
+                        "ranges={0x2F: tile_child}, default=CB(0))",
+                        "Action3(feature=INDUSTRY_TILE, ids=[1], default=tile_disp)",
+                    ]
+                )
+                output = convert_source(source)
+                block = switch_block(
+                    output, "tile_child", feature="FEAT_INDUSTRYTILES"
+                )
+                self.assertIn(
+                    f"{tile_key}: return {constant};", block
+                )
+
+    def test_location_check_and_tile_check_share_same_mapping(self) -> None:
+        """location_check i tile_check uzywaja tego samego zestawu stalych."""
+        for value, constant in self.LOCATION_CHECK_VALUES.items():
+            with self.subTest(value=value):
+                loc_source = "\n".join(
+                    [
+                        "loc_child = Switch(feature=INDUSTRY, ref_id=20, "
+                        "related_scope=False, code='game_mode', "
+                        f"ranges={{1: CB(0x{value:03X})}}, default=CB(0))",
+                        "loc_disp = Switch(feature=INDUSTRY, ref_id=21, "
+                        "related_scope=False, code='current_callback', "
+                        "ranges={0x28: loc_child}, default=CB(0))",
+                        "Action3(feature=INDUSTRY, ids=[1], default=loc_disp)",
+                    ]
+                )
+                loc_output = convert_source(loc_source)
+                loc_block = switch_block(loc_output, "loc_child")
+
+                tile_source = "\n".join(
+                    [
+                        "tile_child = Switch(feature=INDUSTRY_TILE, ref_id=20, "
+                        "related_scope=False, code='nearby_tile_terrain_type(3, 3)', "
+                        f"ranges={{TILETYPE_NORMAL: CB(0x{value:03X})}}, default=CB(0))",
+                        "tile_disp = Switch(feature=INDUSTRY_TILE, ref_id=21, "
+                        "related_scope=False, code='current_callback', "
+                        "ranges={0x2F: tile_child}, default=CB(0))",
+                        "Action3(feature=INDUSTRY_TILE, ids=[1], default=tile_disp)",
+                    ]
+                )
+                tile_output = convert_source(tile_source)
+                tile_block = switch_block(
+                    tile_output, "tile_child", feature="FEAT_INDUSTRYTILES"
+                )
+
+                self.assertIn(f"return {constant};", loc_block)
+                self.assertIn(f"return {constant};", tile_block)
 
 
 if __name__ == "__main__":

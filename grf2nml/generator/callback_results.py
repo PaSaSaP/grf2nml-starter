@@ -4,6 +4,19 @@ The mappings are derived exclusively from the local documentation in
 ``external_doc``.  Exact numeric return values are replaced by their named
 constant when every callback associated with the switch agrees on the mapping.
 
+Shared return-value sets (multiple callbacks share one mapping):
+
+* ``location_check`` and ``tile_check`` (industry tiles, objects, stations)
+  share ``_LOCATION_CODES`` — documented in
+  ``external_doc/GRFSpecs/NML_LocationCheckResults.txt`` and
+  ``external_doc/GRFSpecs/NML_IndustryTiles.txt``.
+* ``random_prod_change`` and ``monthly_prod_change`` share
+  ``_PRODUCTION_CHANGE_CODES`` — documented in
+  ``external_doc/GRFSpecs/NML_Industries.txt``.
+* ``anim_control``, ``construction_anim`` and ``watched_cargo_accepted``
+  (houses) share ``_ANIM_CONTROL_CODES`` — documented in
+  ``external_doc/GRFSpecs/NML_Houses.txt``.
+
 Production change callbacks are the documented exception for flag bits: bit 7
 suppresses the news message and bit 8 replaces it with a custom message read
 from register 0x100.  Such values are formatted as the base production
@@ -69,7 +82,13 @@ _PRODUCTION_CONSTANT_NAMES = {
     constant: code for code, constant in _PRODUCTION_CHANGE_CODES.items()
 }
 
-CALLBACK_RESULT_CODES: dict[str, dict[int, str]] = {
+_ANIM_CONTROL_CODES = {
+    0xFD: "CB_RESULT_DO_NOTHING",
+    0xFE: "CB_RESULT_START_ANIMATION",
+    0xFF: "CB_RESULT_STOP_ANIMATION",
+}
+
+_CALLBACK_RESULT_CODES_BASE: dict[str, dict[int, str]] = {
     "location_check": _LOCATION_CODES,
     "tile_check": _LOCATION_CODES,
     "construction_probability": {
@@ -82,11 +101,9 @@ CALLBACK_RESULT_CODES: dict[str, dict[int, str]] = {
         0x400: "CB_RESULT_NO_TEXT",
         0x401: "CB_RESULT_IND_NO_TEXT_NO_AMOUNT",
     },
-    "anim_control": {
-        0xFD: "CB_RESULT_DO_NOTHING",
-        0xFE: "CB_RESULT_START_ANIMATION",
-        0xFF: "CB_RESULT_STOP_ANIMATION",
-    },
+    "anim_control": _ANIM_CONTROL_CODES,
+    "construction_anim": _ANIM_CONTROL_CODES,
+    "watched_cargo_accepted": _ANIM_CONTROL_CODES,
     "anim_next_frame": {
         0xFE: "CB_RESULT_NEXT_FRAME",
         0xFF: "CB_RESULT_STOP_ANIMATION",
@@ -122,6 +139,8 @@ CALLBACK_RESULT_CODES: dict[str, dict[int, str]] = {
         0x4000: "CB_RESULT_CREATE_EFFECT_NO_ROTATION",
     },
 }
+
+CALLBACK_RESULT_CODES = _CALLBACK_RESULT_CODES_BASE
 
 _RETURN_STATEMENT = re.compile(r"return\s+(?P<expression>[^;]+);")
 
