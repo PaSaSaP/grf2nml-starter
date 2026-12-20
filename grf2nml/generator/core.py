@@ -31,6 +31,8 @@ def generate_node(
     switch_callback_names: dict[str, frozenset[str | None]] | None = None,
     object_new_names: dict[str, str] | None = None,
 ) -> str:
+    from .comments import generate_stub
+
     kind = node.kind
     size_overrides = resolve_size_override_set(size_config)
 
@@ -46,8 +48,13 @@ def generate_node(
     if kind == "Comment":
         return generate_comment(node)
 
+    if kind in {"GLOBAL_VAR", "DefineStrings"}:
+        return generate_stub(
+            node, reason=f"{kind} does not generate an NML item"
+        )
+
     if kind == "Define":
-        return generate_define(node, declared_items, cargo_labels)
+        return generate_define(node, declared_items, cargo_labels, all_nodes)
 
     if kind == "Action3":
         item_set = (
