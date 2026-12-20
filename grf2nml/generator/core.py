@@ -7,6 +7,7 @@ from .action3 import (
 )
 from .comments import generate_comment, generate_stub
 from .defines import _prior_declared_items, generate_define, generate_industry_production_callback
+from .error_messages import generate_error_message
 from ..parser import Node
 from .random_switches import generate_random_switch
 from .references import build_action2_maps
@@ -56,6 +57,9 @@ def generate_node(
 
     if kind == "DefineStrings":
         return ""
+
+    if kind == "ErrorMessage":
+        return generate_error_message(node, all_nodes)
 
     if kind == "Define":
         return generate_define(node, declared_items, cargo_labels, all_nodes)

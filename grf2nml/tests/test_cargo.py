@@ -6,6 +6,7 @@ from grf2nml.parser import Node
 from grf2nml.generator import (
     generate_action3,
     generate_define,
+    generate_error_message,
     generate_node,
 )
 from grf2nml.main import convert
@@ -399,3 +400,228 @@ class CargoConvertIntegrationTests(unittest.TestCase):
             "\n",
         )
         self.assertNotIn("DefineStrings", output)
+
+
+def make_error_message(source: str) -> Node:
+    call = ast.parse(source).body[0].value
+    return Node("ErrorMessage", None, call, 1, source)
+
+
+class ErrorMessageTests(unittest.TestCase):
+
+    def test_custom_message_fatal(self) -> None:
+        """message=0xFF z poziomem FATAL."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, "
+            "text_param=b'Test message', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+
+    def test_custom_message_notice(self) -> None:
+        """message=0xFF z poziomem NOTICE."""
+        node = make_error_message(
+            "ErrorMessage(severity=0, lang=127, message=255, "
+            "text_param=b'Notice text', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(NOTICE, string(STR_ERROR_MESSAGE));")
+
+    def test_custom_message_warning(self) -> None:
+        """message=0xFF z poziomem WARNING."""
+        node = make_error_message(
+            "ErrorMessage(severity=1, lang=127, message=255, "
+            "text_param=b'Warning text', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(WARNING, string(STR_ERROR_MESSAGE));")
+
+    def test_custom_message_error(self) -> None:
+        """message=0xFF z poziomem ERROR."""
+        node = make_error_message(
+            "ErrorMessage(severity=2, lang=127, message=255, "
+            "text_param=b'Error text', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(ERROR, string(STR_ERROR_MESSAGE));")
+
+    def test_severity_bit_0x80(self) -> None:
+        """severity=131 (0x83) = FATAL z bitem inicjalizacji."""
+        node = make_error_message(
+            "ErrorMessage(severity=131, lang=127, message=255, "
+            "text_param=b'Fatal during init', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+
+    def test_lang_0x7f(self) -> None:
+        """lang=127 (0x7F) - wszystkie jezyki."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, "
+            "text_param=b'Test', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+
+    def test_builtin_message_requires_ttdpatch(self) -> None:
+        """message-id=0x00 -> REQUIRES_TTDPATCH."""
+        node = make_error_message(
+            "ErrorMessage(severity=0, lang=127, message=0, "
+            "text_param='2.5', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(NOTICE, REQUIRES_TTDPATCH, "2.5");'
+        )
+
+    def test_builtin_message_requires_dos_windows(self) -> None:
+        """message-id=0x01 -> REQUIRES_DOS_WINDOWS."""
+        node = make_error_message(
+            "ErrorMessage(severity=1, lang=127, message=1, "
+            "text_param='DOS', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(WARNING, REQUIRES_DOS_WINDOWS, "DOS");'
+        )
+
+    def test_builtin_message_used_with(self) -> None:
+        """message-id=0x02 -> USED_WITH."""
+        node = make_error_message(
+            "ErrorMessage(severity=2, lang=127, message=2, "
+            "text_param='multihead 0', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(ERROR, USED_WITH, "multihead 0");'
+        )
+
+    def test_builtin_message_invalid_parameter(self) -> None:
+        """message-id=0x03 -> INVALID_PARAMETER z extra_text i parameter1."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=3, "
+            "text_param='5', params=[5])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(FATAL, INVALID_PARAMETER, "5", 5);'
+        )
+
+    def test_builtin_message_must_load_before(self) -> None:
+        """message-id=0x04 -> MUST_LOAD_BEFORE."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=4, "
+            "text_param='Other GRF', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(FATAL, MUST_LOAD_BEFORE, "Other GRF");'
+        )
+
+    def test_builtin_message_must_load_after(self) -> None:
+        """message-id=0x05 -> MUST_LOAD_AFTER."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=5, "
+            "text_param='Other GRF', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(FATAL, MUST_LOAD_AFTER, "Other GRF");'
+        )
+
+    def test_builtin_message_requires_openttd(self) -> None:
+        """message-id=0x06 -> REQUIRES_OPENTTD."""
+        node = make_error_message(
+            "ErrorMessage(severity=0, lang=127, message=6, "
+            "text_param='1.5', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(NOTICE, REQUIRES_OPENTTD, "1.5");'
+        )
+
+    def test_with_one_parameter(self) -> None:
+        """Jeden parametr GRF jako parameter1."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, "
+            "text_param=b'Test', params=[42])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+
+    def test_with_two_parameters(self) -> None:
+        """Dwa parametry GRF jako parameter1 i parameter2."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=3, "
+            "text_param='5', params=[5, 10])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(FATAL, INVALID_PARAMETER, "5", 5, 10);'
+        )
+
+    def test_without_text_param(self) -> None:
+        """Komunikat wbudowany bez text_param."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=4, params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output, 'error(FATAL, MUST_LOAD_BEFORE);'
+        )
+
+    def test_unsupported_message_id(self) -> None:
+        """Niewspierany message-id generuje TODO."""
+        node = make_error_message(
+            "ErrorMessage(severity=0, lang=127, message=99, "
+            "text_param=b'Test', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertIn("TODO", output)
+        self.assertIn("Unsupported error message ID: 99", output)
+
+
+class ErrorMessageConvertTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        with TemporaryDirectory() as directory:
+            input_path = Path(directory) / "error.py"
+            output_path = Path(directory) / "output.nml"
+            input_path.write_text(source, encoding="utf-8")
+            convert(str(input_path), str(output_path))
+            return output_path.read_text(encoding="utf-8")
+
+    def test_convert_custom_error_message(self) -> None:
+        source = (
+            "ErrorMessage(severity=131, lang=127, message=255, "
+            "text_param=b'This file is for OpenTTD only. "
+            "Please download the version of the file for TTDP.', params=[])"
+        )
+        output = self._convert(source)
+        self.assertIn("error(FATAL, string(STR_ERROR_MESSAGE));", output)
+        self.assertNotIn("TODO: Unsupported error message", output)
+
+    def test_convert_builtin_error_message(self) -> None:
+        source = (
+            "ErrorMessage(severity=0, lang=127, message=6, "
+            "text_param='1.5', params=[])"
+        )
+        output = self._convert(source)
+        self.assertIn('error(NOTICE, REQUIRES_OPENTTD, "1.5");', output)
+        self.assertNotIn("TODO: Unsupported error message", output)
+
+    def test_error_message_between_other_elements(self) -> None:
+        """Obecność ErrorMessage nie wpływa na inne elementy."""
+        source = "\n".join(
+            [
+                "ErrorMessage(severity=3, lang=127, message=255, "
+                "text_param=b'Error', params=[])",
+                "Define(feature='CARGO', id=5, props={'weight': 32})",
+            ]
+        )
+        output = self._convert(source)
+        self.assertIn("error(FATAL, string(STR_ERROR_MESSAGE));", output)
+        self.assertIn("item(FEAT_CARGOS, cargo_5, 5) {", output)

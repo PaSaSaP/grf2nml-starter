@@ -87,6 +87,7 @@ from .defines import (
     _industry_cargo_types,
     _prior_declared_items,
 )
+from .error_messages import generate_error_message
 from .expressions import (
     _variable_constant_context,
     _global_constant_name,
