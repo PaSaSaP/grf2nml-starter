@@ -250,6 +250,7 @@ BITMASK_PROPERTIES = {
     "land_shape_flags",
     "cb25_triggers",
     "flags",
+    "cargo_classes",
 }
 
 INDUSTRY_VARIABLE_ALIASES = {
@@ -379,4 +380,68 @@ SOURCE_ZOOM_LEVELS = {
     "ZOOM_LEVEL_IN_2X": "ZOOM_LEVEL_IN_2X",
     "ZOOM_IN_4X": "ZOOM_LEVEL_IN_4X",
     "ZOOM_LEVEL_IN_4X": "ZOOM_LEVEL_IN_4X",
+}
+
+CARGO_CLASS_FLAGS = (
+    (0x0001, "CC_PASSENGERS"),
+    (0x0002, "CC_MAIL"),
+    (0x0004, "CC_EXPRESS"),
+    (0x0008, "CC_ARMOURED"),
+    (0x0010, "CC_BULK"),
+    (0x0020, "CC_PIECE_GOODS"),
+    (0x0040, "CC_LIQUID"),
+    (0x0080, "CC_REFRIGERATED"),
+    (0x0100, "CC_HAZARDOUS"),
+    (0x0200, "CC_COVERED"),
+    (0x0400, "CC_OVERSIZED"),
+    (0x0800, "CC_POWDERIZED"),
+    (0x1000, "CC_NON_POURABLE"),
+    (0x2000, "CC_POTABLE"),
+    (0x4000, "CC_NON_POTABLE"),
+    (0x8000, "CC_SPECIAL"),
+)
+
+CARGO_TOWN_GROWTH_EFFECTS = {
+    0x00: "TOWNGROWTH_PASSENGERS",
+    0x02: "TOWNGROWTH_MAIL",
+    0x05: "TOWNGROWTH_GOODS",
+    0x09: "TOWNGROWTH_WATER",
+    0x0B: "TOWNGROWTH_FOOD",
+    0xFF: "TOWNGROWTH_NONE",
+}
+
+CARGO_TOWN_PRODUCTION_EFFECTS = {
+    0x00: "TOWNPRODUCTION_PASSENGERS",
+    0x02: "TOWNPRODUCTION_MAIL",
+    0xFF: "TOWNPRODUCTION_NONE",
+}
+
+CARGO_PROPERTY_MAP = {
+    "bit_number": "number",
+    "label": "cargo_label",
+    "number": "number",
+    "one_text": "units_of_cargo",
+    "many_text": "items_of_cargo",
+    "type_name": "type_name",
+    "unit_name": "unit_name",
+    "units_of_cargo": "units_of_cargo",
+    "items_of_cargo": "items_of_cargo",
+    "type_abbreviation": "type_abbreviation",
+    "sprite": "sprite",
+    "icon_sprite": "sprite",
+    "weight": "weight",
+    "penalty_lowerbound": "penalty_lowerbound",
+    "single_penalty_length": "single_penalty_length",
+    "base_price": "price_factor",
+    "station_list_colour": "station_list_colour",
+    "cargo_payment_list_colour": "cargo_payment_list_colour",
+    "is_freight": "is_freight",
+    "cargo_classes": "cargo_classes",
+    "cargo_label": "cargo_label",
+    "town_growth_effect": "town_growth_effect",
+    "town_growth_multiplier": "town_growth_multiplier",
+    "callback_flags": "callback_flags",
+    "capacity_multiplier": "capacity_multiplier",
+    "town_production_effect": "town_production_effect",
+    "town_production_multiplier": "town_production_multiplier",
 }

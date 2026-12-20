@@ -267,6 +267,78 @@ def _generate_feature_action3(
     return _mark_generator_comments("\n".join(lines))
 
 
+def _generate_cargo_action3(
+    node: Node,
+    args: dict[str, object],
+    feature: str,
+    nodes_by_name: dict[str, Node],
+    action2_by_ref_id: dict[int, list[str]],
+    declared_items: set[tuple[str, str]] | None = None,
+    object_new_names: dict[str, str] | None = None,
+) -> str:
+    dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+    if dispatcher is not None:
+        return _generate_feature_action3(
+            node,
+            args,
+            feature,
+            dispatcher,
+            ACTION3_CALLBACK_NAMES.get(feature, {}),
+            nodes_by_name,
+            action2_by_ref_id,
+            declared_items,
+            object_new_names,
+        )
+
+    ids = args.get("ids", [])
+    if not isinstance(ids, (list, tuple)) or not ids:
+        return f"/// TODO: {feature} Action3 has no decodable IDs"
+
+    default_node = next(
+        (
+            keyword.value
+            for keyword in node.call.keywords
+            if keyword.arg == "default"
+        ),
+        None,
+    )
+    default_target = (
+        _action3_target(
+            default_node,
+            nodes_by_name,
+            action2_by_ref_id,
+            object_new_names,
+        )
+        if default_node is not None
+        else f"// TODO: {feature} Action3 has no default target"
+    )
+
+    lines: list[str] = []
+    for item_id in ids:
+        if not isinstance(item_id, int) or isinstance(item_id, bool):
+            lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
+            continue
+        if declared_items is not None and (feature, str(item_id)) in declared_items:
+            continue
+        item_name = f"cargo_{item_id}"
+        lines.extend(
+            [
+                _format_item_header(feature, item_name, item_id, declared_items),
+                "    graphics {",
+            ]
+        )
+        if default_target.startswith("// TODO:"):
+            lines.append(f"        {default_target}")
+        else:
+            lines.append(f"        default: {default_target}")
+        lines.extend(["    }", "}"])
+
+    if not lines:
+        return ""
+
+    return _mark_generator_comments("\n".join(lines))
+
+
 def generate_action3(
     node: Node,
     all_nodes: list[Node],
@@ -300,6 +372,16 @@ def generate_action3(
             feature,
             dispatcher,
             ACTION3_CALLBACK_NAMES.get(feature, {}),
+            nodes_by_name,
+            action2_by_ref_id,
+            declared_items,
+            object_new_names,
+        )
+    if feature == "FEAT_CARGOS":
+        return _generate_cargo_action3(
+            node,
+            args,
+            feature,
             nodes_by_name,
             action2_by_ref_id,
             declared_items,

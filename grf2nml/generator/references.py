@@ -6,7 +6,7 @@ from typing import Mapping
 from ..parser import Node
 from .ast_helpers import _ast_integer
 
-ACTION2_KINDS = frozenset({"Switch", "RandomSwitch"})
+ACTION2_KINDS = frozenset({"Switch", "RandomSwitch", "GenericSpriteLayout"})
 
 
 def is_action2_node(node: Node) -> bool:

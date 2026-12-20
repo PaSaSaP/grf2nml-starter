@@ -1,6 +1,7 @@
 """Generowanie bloków item/property dla konstrukcji Define (NML)."""
 
 import ast
+import json
 import logging
 from typing import Mapping
 
@@ -11,6 +12,10 @@ from .comments import _mark_generator_comments, _feature
 from .constants import (
     BITMASK_PROPERTIES,
     CARGO_ACCEPTANCE_PROPERTIES,
+    CARGO_CLASS_FLAGS,
+    CARGO_PROPERTY_MAP,
+    CARGO_TOWN_GROWTH_EFFECTS,
+    CARGO_TOWN_PRODUCTION_EFFECTS,
     DEFINE_PROPERTY_MAP,
     INDUSTRY_CALLBACK_FLAGS,
     INDUSTRY_CARGO_PROPERTIES,
@@ -735,10 +740,311 @@ def _generate_industry_define(
     return prefix + item if prefix else item
 
 
+def _format_cargo_factor(value: int, divisor: int) -> str:
+    result = value / divisor
+    if result == int(result):
+        return str(int(result))
+    return f"{result:.4f}".rstrip("0").rstrip(".")
+
+
+def _format_price_factor(base_price: int) -> str:
+    return _format_cargo_factor(base_price * 25500, 1048576)
+
+
+def _format_cargo_weight(weight: int) -> str:
+    return _format_cargo_factor(weight, 16)
+
+
+def _format_cargo_classes(value: object) -> tuple[str | None, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None, f"// TODO: Cannot decode cargo_classes: {value!r}"
+    flags = []
+    missing = []
+    for bit, name in CARGO_CLASS_FLAGS:
+        if value & bit:
+            flags.append(name)
+    remaining = value
+    for bit, _ in CARGO_CLASS_FLAGS:
+        remaining &= ~bit
+    if remaining:
+        missing.append(f"0x{remaining:X}")
+    if not flags:
+        return "bitmask(NO_CARGO_CLASS)", None
+    formatted = ", ".join(flags)
+    if missing:
+        formatted += f" | 0x{remaining:X}"
+        todo = f"// TODO: Unmapped cargo class bits: {', '.join(missing)}"
+    else:
+        todo = None
+    return f"bitmask({formatted})", todo
+
+
+def _format_town_growth_effect(value: object) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    return CARGO_TOWN_GROWTH_EFFECTS.get(value)
+
+
+def _format_town_production_effect(value: object) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    return CARGO_TOWN_PRODUCTION_EFFECTS.get(value)
+
+
+def _find_cargo_action3(
+    cargo_id: int, all_nodes: list[Node]
+) -> tuple[str | None, str | None]:
+    """Find an Action3 node for FEAT_CARGOS that references this cargo ID.
+
+    Returns (default_target, error) where default_target is the resolved
+    Action2 target name or None.
+    """
+    from .action3 import _action3_target
+    from .references import build_action2_maps
+
+    action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
+    nodes_by_name = action2_nodes_by_name
+
+    for candidate in all_nodes:
+        if candidate.kind != "Action3":
+            continue
+        args = get_arguments(candidate)
+        feature = _feature(args.get("feature", "UNKNOWN"))
+        if feature != "FEAT_CARGOS":
+            continue
+        ids = args.get("ids", [])
+        if not isinstance(ids, (list, tuple)) or cargo_id not in ids:
+            continue
+        default_node = next(
+            (
+                keyword.value
+                for keyword in candidate.call.keywords
+                if keyword.arg == "default"
+            ),
+            None,
+        )
+        if default_node is None:
+            return None, "// TODO: Cargo Action3 has no default target"
+        target = _action3_target(
+            default_node, nodes_by_name, action2_by_ref_id
+        )
+        if target.startswith("// TODO:"):
+            return None, target
+        return target, None
+    return None, None
+
+
+def _generate_cargo_define(
+    cargo_id: object,
+    props: list[tuple[str, object]],
+    declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels: object = None,
+    all_nodes: list[Node] | None = None,
+) -> str:
+    prop_values = dict(props)
+
+    lines = [
+        _format_item_header(
+            "FEAT_CARGOS",
+            f"cargo_{cargo_id}",
+            cargo_id,
+            declared_items,
+        ),
+        "    property {",
+    ]
+
+    sprite_source = None
+    sprite_value = None
+    for source_name, value in props:
+        if source_name in {"icon_sprite", "sprite"}:
+            sprite_source = source_name
+            sprite_value = value
+            break
+
+    is_new_cargo_sprite = (
+        isinstance(sprite_value, int)
+        and not isinstance(sprite_value, bool)
+        and sprite_value == 0xFFFF
+    )
+    cargo_action3_target = None
+    cargo_action3_error = None
+    if is_new_cargo_sprite and all_nodes is not None:
+        cargo_action3_target, cargo_action3_error = _find_cargo_action3(
+            _ast_integer(cargo_id) if not isinstance(cargo_id, int) else cargo_id,
+            all_nodes,
+        )
+
+    for source_name, value in props:
+        if source_name in {"icon_sprite", "sprite"}:
+            if not isinstance(sprite_value, int) or isinstance(sprite_value, bool):
+                lines.append(
+                    f"        // TODO: Cannot decode {source_name}: {value!r}"
+                )
+                continue
+            if sprite_value == 0xFFFF:
+                if cargo_action3_error is not None:
+                    lines.append(f"        {cargo_action3_error}")
+                lines.append("        sprite: NEW_CARGO_SPRITE;")
+            else:
+                lines.append(f"        sprite: {value};")
+            continue
+
+        if source_name == "label":
+            if isinstance(value, bytes):
+                lines.append(
+                    f'        cargo_label: "{value.decode("latin-1")}";'
+                )
+            elif isinstance(value, str):
+                lines.append(f'        cargo_label: "{value}";')
+            else:
+                lines.append(f"        cargo_label: {value};")
+            continue
+
+        target_name = CARGO_PROPERTY_MAP.get(source_name)
+        if target_name is None:
+            lines.append(
+                f"        // TODO: Unsupported cargo property "
+                f"{source_name!r}: {value!r}"
+            )
+            continue
+
+        if source_name == "weight":
+            if isinstance(value, int) and not isinstance(value, bool):
+                lines.append(f"        weight: {_format_cargo_weight(value)};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode weight: {value!r}"
+                )
+            continue
+
+        if source_name == "base_price":
+            if isinstance(value, int) and not isinstance(value, bool):
+                lines.append(
+                    f"        price_factor: {_format_price_factor(value)};"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode base_price: {value!r}"
+                )
+            continue
+
+        if source_name == "cargo_classes":
+            formatted, todo = _format_cargo_classes(value)
+            if todo is not None:
+                lines.append(f"        {todo}")
+            lines.append(f"        cargo_classes: {formatted};")
+            continue
+
+        if source_name == "town_growth_effect":
+            effect = _format_town_growth_effect(value)
+            if effect is not None:
+                lines.append(f"        town_growth_effect: {effect};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode town_growth_effect: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "town_growth_multiplier":
+            if isinstance(value, int) and not isinstance(value, bool):
+                lines.append(
+                    f"        town_growth_multiplier: "
+                    f"{_format_cargo_factor(value, 256)};"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode town_growth_multiplier: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "town_production_effect":
+            effect = _format_town_production_effect(value)
+            if effect is not None:
+                lines.append(f"        town_production_effect: {effect};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode town_production_effect: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name == "town_production_multiplier":
+            if isinstance(value, int) and not isinstance(value, bool):
+                lines.append(
+                    f"        town_production_multiplier: "
+                    f"{_format_cargo_factor(value, 256)};"
+                )
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode town_production_multiplier: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name in {
+            "type_name",
+            "unit_name",
+            "one_text",
+            "many_text",
+            "units_of_cargo",
+            "items_of_cargo",
+            "type_abbreviation",
+            "cargo_label",
+        }:
+            if isinstance(value, int) and not isinstance(value, bool):
+                text_constant = _format_contextual_constant(
+                    value, "text_string", f"0x{value:04X}"
+                )
+                lines.append(f"        {target_name}: {text_constant};")
+            elif isinstance(value, str):
+                lines.append(f"        {target_name}: {json.dumps(value)};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode {source_name}: "
+                    f"{value!r}"
+                )
+            continue
+
+        if source_name in {
+            "bit_number",
+            "number",
+            "penalty_lowerbound",
+            "single_penalty_length",
+            "station_list_colour",
+            "cargo_payment_list_colour",
+            "is_freight",
+            "callback_flags",
+            "capacity_multiplier",
+        }:
+            if isinstance(value, int) and not isinstance(value, bool):
+                lines.append(f"        {target_name}: {value};")
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode {source_name}: "
+                    f"{value!r}"
+                )
+            continue
+
+        lines.append(f"        {target_name}: {value};")
+
+    lines.append("    }")
+
+    if is_new_cargo_sprite and cargo_action3_target is not None:
+        lines.append("    graphics {")
+        lines.append(f"        default: {cargo_action3_target}")
+        lines.append("    }")
+
+    lines.append("}")
+    return _mark_generator_comments("\n".join(lines))
+
+
 def generate_define(
     node: Node,
     declared_items: set[tuple[str, str]] | None = None,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    all_nodes: list[Node] | None = None,
 ) -> str:
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
@@ -763,6 +1069,13 @@ def generate_define(
         return _mark_generator_comments(
             _generate_industry_define(
                 item_id, props, declared_items, table
+            )
+        )
+
+    if feature == "FEAT_CARGOS":
+        return _mark_generator_comments(
+            _generate_cargo_define(
+                item_id, props, declared_items, table, all_nodes
             )
         )
 

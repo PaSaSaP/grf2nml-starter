@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _signed_byte
-from .comments import _mark_generator_comments
+from .comments import _mark_generator_comments, _feature
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 from .expressions import _format_contextual_constant
 from ..project_logging import get_logger
-from ..parser import get_arguments
+from ..parser import Node, get_arguments
 
 logger = get_logger("sprites")
 
@@ -1034,4 +1034,100 @@ def generate_replace_old_sprites(
                 lines,
             )
 
+    return _mark_generator_comments("\n".join(lines))
+
+
+def _build_spriteset_index(
+    all_nodes: list[Node],
+    before_index: int | None = None,
+) -> dict[tuple[str, int], list[FileSpriteInfo]]:
+    """Buduje indeks sprite'ów z poprzednich definicji SpriteSet.
+
+    Zwraca mapowanie (feature, count) -> lista FileSpriteInfo.
+    Domyślnie używa wszystkich węzłów, ale można ograniczyć do
+    węzłów przed wskazanym indeksem.
+    """
+    if before_index is None:
+        before_index = len(all_nodes)
+
+    index: dict[tuple[str, int], list[FileSpriteInfo]] = {}
+    image_paths = _image_file_paths(all_nodes)
+    for position, node in enumerate(all_nodes[:before_index]):
+        if node.kind != "SpriteSet":
+            continue
+        args = get_arguments(node)
+        feature_node = args.get("feature", "UNKNOWN")
+        feature = _feature(feature_node) if feature_node is not None else "UNKNOWN"
+        count = args.get("count", 0)
+        key = (feature, count)
+        index[key] = []
+        helpers = _sprite_helpers(node, all_nodes)
+        for helper in helpers:
+            if helper.kind != "FileSprite":
+                continue
+            sprite, _ = _file_sprite_info(helper, image_paths)
+            if sprite is not None:
+                index[key].append(sprite)
+    return index
+
+
+def generate_spriteset_for_layout(
+    node: Node,
+    all_nodes: list[Node],
+    position: int | None = None,
+) -> str:
+    """Generuje blok spriteset dla GenericSpriteLayout na podstawie
+    poprzedniej definicji SpriteSet dla tego samego feature."""
+    args = get_arguments(node)
+    feature_node = args.get("feature")
+    feature = _feature(feature_node) if feature_node is not None else None
+    ref_id = args.get("ref_id", 0)
+
+    if feature is None:
+        return "// TODO: GenericSpriteLayout has no decodable feature"
+
+    if position is None:
+        try:
+            position = all_nodes.index(node)
+        except ValueError:
+            position = len(all_nodes)
+
+    index = _build_spriteset_index(all_nodes, before_index=position)
+
+    # Szukamy ostatniego SpriteSet dla tego feature.
+    matching_key = None
+    for key in index:
+        if key[0] == feature:
+            matching_key = key
+
+    if matching_key is None:
+        return f"/// TODO: No preceding SpriteSet for feature {feature}"
+
+    sprites = index[matching_key]
+    if not sprites:
+        return f"/// TODO: SpriteSet for feature {feature} has no FileSprite entries"
+
+    filenames = {sprite.filename for sprite in sprites}
+    default_filename = next(iter(filenames)) if len(filenames) == 1 else None
+    layout_name = node.name or f"spriteset_{ref_id}"
+
+    x_width = max(len(sprite.coordinates[0]) for sprite in sprites)
+    offset_width = max(
+        max(len(sprite.xofs), len(sprite.yofs)) for sprite in sprites
+    )
+    lines = [f'spriteset({layout_name}) {{']
+    if default_filename is not None:
+        lines[0] = f'spriteset({layout_name}, {json.dumps(default_filename)}) {{'
+
+    for sprite in sprites:
+        lines.append(
+            "    "
+            + _render_spriteset_sprite(
+                sprite,
+                default_filename,
+                x_width,
+                offset_width,
+            )
+        )
+    lines.append("}")
     return _mark_generator_comments("\n".join(lines))

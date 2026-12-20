@@ -15,6 +15,7 @@ from .sprites import (
     generate_action1,
     generate_replace_old_sprites,
     generate_sprite_layout,
+    generate_spriteset_for_layout,
 )
 from .switches import generate_switch
 
@@ -31,6 +32,8 @@ def generate_node(
     switch_callback_names: dict[str, frozenset[str | None]] | None = None,
     object_new_names: dict[str, str] | None = None,
 ) -> str:
+    from .comments import generate_stub
+
     kind = node.kind
     size_overrides = resolve_size_override_set(size_config)
 
@@ -46,8 +49,13 @@ def generate_node(
     if kind == "Comment":
         return generate_comment(node)
 
+    if kind in {"GLOBAL_VAR", "DefineStrings"}:
+        return generate_stub(
+            node, reason=f"{kind} does not generate an NML item"
+        )
+
     if kind == "Define":
-        return generate_define(node, declared_items, cargo_labels)
+        return generate_define(node, declared_items, cargo_labels, all_nodes)
 
     if kind == "Action3":
         item_set = (
@@ -120,5 +128,11 @@ def generate_node(
 
     if kind == "IndustryProductionCallback":
         return generate_industry_production_callback(node, cargo_labels)
+
+    if kind == "SpriteSet":
+        return ""
+
+    if kind == "GenericSpriteLayout":
+        return generate_spriteset_for_layout(node, all_nodes)
 
     return generate_stub(node, reason=f"no generator for kind '{kind}'")
