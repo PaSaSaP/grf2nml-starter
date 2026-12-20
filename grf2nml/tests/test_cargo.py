@@ -416,7 +416,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Test message', params=[])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Test message"\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_custom_message_notice(self) -> None:
         """message=0xFF z poziomem NOTICE."""
@@ -425,7 +429,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Notice text', params=[])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(NOTICE, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Notice text"\n'
+            "error(NOTICE, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_custom_message_warning(self) -> None:
         """message=0xFF z poziomem WARNING."""
@@ -434,7 +442,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Warning text', params=[])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(WARNING, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Warning text"\n'
+            "error(WARNING, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_custom_message_error(self) -> None:
         """message=0xFF z poziomem ERROR."""
@@ -443,7 +455,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Error text', params=[])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(ERROR, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Error text"\n'
+            "error(ERROR, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_severity_bit_0x80(self) -> None:
         """severity=131 (0x83) = FATAL z bitem inicjalizacji."""
@@ -452,7 +468,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Fatal during init', params=[])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Fatal during init"\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_lang_0x7f(self) -> None:
         """lang=127 (0x7F) - wszystkie jezyki."""
@@ -461,7 +481,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Test', params=[])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Test"\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_builtin_message_requires_ttdpatch(self) -> None:
         """message-id=0x00 -> REQUIRES_TTDPATCH."""
@@ -471,7 +495,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(NOTICE, REQUIRES_TTDPATCH, "2.5");'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "2.5"\n'
+            'error(NOTICE, REQUIRES_TTDPATCH, "2.5");',
         )
 
     def test_builtin_message_requires_dos_windows(self) -> None:
@@ -482,7 +508,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(WARNING, REQUIRES_DOS_WINDOWS, "DOS");'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "DOS"\n'
+            'error(WARNING, REQUIRES_DOS_WINDOWS, "DOS");',
         )
 
     def test_builtin_message_used_with(self) -> None:
@@ -493,7 +521,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(ERROR, USED_WITH, "multihead 0");'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "multihead 0"\n'
+            'error(ERROR, USED_WITH, "multihead 0");',
         )
 
     def test_builtin_message_invalid_parameter(self) -> None:
@@ -504,7 +534,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(FATAL, INVALID_PARAMETER, "5", 5);'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "5"\n'
+            'error(FATAL, INVALID_PARAMETER, "5", 5);',
         )
 
     def test_builtin_message_must_load_before(self) -> None:
@@ -515,7 +547,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(FATAL, MUST_LOAD_BEFORE, "Other GRF");'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Other GRF"\n'
+            'error(FATAL, MUST_LOAD_BEFORE, "Other GRF");',
         )
 
     def test_builtin_message_must_load_after(self) -> None:
@@ -526,7 +560,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(FATAL, MUST_LOAD_AFTER, "Other GRF");'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Other GRF"\n'
+            'error(FATAL, MUST_LOAD_AFTER, "Other GRF");',
         )
 
     def test_builtin_message_requires_openttd(self) -> None:
@@ -537,7 +573,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(NOTICE, REQUIRES_OPENTTD, "1.5");'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "1.5"\n'
+            'error(NOTICE, REQUIRES_OPENTTD, "1.5");',
         )
 
     def test_with_one_parameter(self) -> None:
@@ -547,7 +585,11 @@ class ErrorMessageTests(unittest.TestCase):
             "text_param=b'Test', params=[42])"
         )
         output = generate_error_message(node, [node])
-        self.assertEqual(output, "error(FATAL, string(STR_ERROR_MESSAGE));")
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "Test"\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
 
     def test_with_two_parameters(self) -> None:
         """Dwa parametry GRF jako parameter1 i parameter2."""
@@ -557,7 +599,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(FATAL, INVALID_PARAMETER, "5", 5, 10);'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "5"\n'
+            'error(FATAL, INVALID_PARAMETER, "5", 5, 10);',
         )
 
     def test_without_text_param(self) -> None:
@@ -567,7 +611,9 @@ class ErrorMessageTests(unittest.TestCase):
         )
         output = generate_error_message(node, [node])
         self.assertEqual(
-            output, 'error(FATAL, MUST_LOAD_BEFORE);'
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: ""\n'
+            'error(FATAL, MUST_LOAD_BEFORE);',
         )
 
     def test_unsupported_message_id(self) -> None:
@@ -601,6 +647,12 @@ class ErrorMessageConvertTests(unittest.TestCase):
             "Please download the version of the file for TTDP.', params=[])"
         )
         output = self._convert(source)
+        self.assertIn(
+            '/// ErrorMessage: lang-id: 0x7F, text: "'
+            "This file is for OpenTTD only. "
+            "Please download the version of the file for TTDP.\"",
+            output,
+        )
         self.assertIn("error(FATAL, string(STR_ERROR_MESSAGE));", output)
         self.assertNotIn("TODO: Unsupported error message", output)
 
@@ -610,6 +662,9 @@ class ErrorMessageConvertTests(unittest.TestCase):
             "text_param='1.5', params=[])"
         )
         output = self._convert(source)
+        self.assertIn(
+            '/// ErrorMessage: lang-id: 0x7F, text: "1.5"', output
+        )
         self.assertIn('error(NOTICE, REQUIRES_OPENTTD, "1.5");', output)
         self.assertNotIn("TODO: Unsupported error message", output)
 
@@ -623,5 +678,84 @@ class ErrorMessageConvertTests(unittest.TestCase):
             ]
         )
         output = self._convert(source)
+        self.assertIn('/// ErrorMessage: lang-id: 0x7F, text: "Error"', output)
         self.assertIn("error(FATAL, string(STR_ERROR_MESSAGE));", output)
         self.assertIn("item(FEAT_CARGOS, cargo_5, 5) {", output)
+
+    def test_empty_text(self) -> None:
+        """Pusty text_param generuje komentarz z pustym tekstem."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=0, message=255, "
+            "text_param=b'', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x00, text: ""\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
+
+    def test_text_with_quotes(self) -> None:
+        """Cudzysłowy w tekście są poprawnie escapowane."""
+        node = make_error_message(
+            "ErrorMessage(severity=2, lang=3, message=255, "
+            'text_param=b"He said \\"hello\\"", params=[])'
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x03, text: "He said \\"hello\\""\n'
+            "error(ERROR, string(STR_ERROR_MESSAGE));",
+        )
+
+    def test_text_with_backslash(self) -> None:
+        """Backslash w tekście jest poprawnie escapowany."""
+        node = make_error_message(
+            "ErrorMessage(severity=1, lang=0, message=255, "
+            "text_param=b'path\\\\to\\\\file', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x00, text: "path\\\\to\\\\file"\n'
+            "error(WARNING, string(STR_ERROR_MESSAGE));",
+        )
+
+    def test_text_with_newline(self) -> None:
+        """Znak nowej linii w tekście jest escapowany do \\n."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, "
+            "text_param=b'line1\\nline2', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: "line1\\nline2"\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
+
+    def test_lang_0x00(self) -> None:
+        """lang=0 (0x00) jest poprawnie formatowane w komentarzu."""
+        node = make_error_message(
+            "ErrorMessage(severity=0, lang=0, message=255, "
+            "text_param=b'Zero language', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x00, text: "Zero language"\n'
+            "error(NOTICE, string(STR_ERROR_MESSAGE));",
+        )
+
+    def test_lang_0x03(self) -> None:
+        """lang=3 (0x03) jest poprawnie formatowane w komentarzu."""
+        node = make_error_message(
+            "ErrorMessage(severity=2, lang=3, message=255, "
+            "text_param=b'Language 3', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x03, text: "Language 3"\n'
+            "error(ERROR, string(STR_ERROR_MESSAGE));",
+        )

@@ -32,6 +32,16 @@ def _decode_text_param(value: object) -> str | None:
     return None
 
 
+def _escape_comment_text(text: str) -> str:
+    """Eskapuje tekst do bezpiecznego umieszczenia w komentarzu NML."""
+    text = text.replace("\\", "\\\\")
+    text = text.replace('"', '\\"')
+    text = text.replace("\n", "\\n")
+    text = text.replace("\r", "\\r")
+    text = text.replace("\t", "\\t")
+    return text
+
+
 def generate_error_message(node: Node, all_nodes: list[Node]) -> str:
     """Generuje instrukcję NML error() dla węzła ErrorMessage (Action 0B).
 
@@ -94,4 +104,13 @@ def generate_error_message(node: Node, all_nodes: list[Node]) -> str:
             node, reason=f"Unsupported error message ID: {message_id}"
         )
 
-    return _mark_generator_comments(f"error({', '.join(error_args)});")
+    # Komentarz z oryginalnymi danymi z ErrorMessage
+    lang_hex = f"0x{lang:02X}" if isinstance(lang, int) else str(lang)
+    text_value = _decode_text_param(text_param)
+    text_str = text_value if text_value is not None else ""
+    escaped_text = _escape_comment_text(text_str)
+    comment = f'// ErrorMessage: lang-id: {lang_hex}, text: "{escaped_text}"'
+
+    return _mark_generator_comments(
+        f"{comment}\nerror({', '.join(error_args)});"
+    )
