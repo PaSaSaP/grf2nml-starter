@@ -3,11 +3,52 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from grf2nml.converter import convert
 from grf2nml.parser import Node, parse_file
 
 from grf2nml.generator import (
     generate_node
 )
+from grf2nml.generator.callback_results import callback_return_constant
+
+
+def convert_source(source: str) -> str:
+    with TemporaryDirectory() as tmp:
+        input_path = Path(tmp) / "input.py"
+        output_path = Path(tmp) / "out.nml"
+        input_path.write_text(source, encoding="utf-8")
+        convert(str(input_path), str(output_path))
+        return output_path.read_text(encoding="utf-8")
+
+
+def switch_block(
+    output: str, name: str, feature: str = "FEAT_INDUSTRIES"
+) -> str:
+    marker = f"switch({feature}, SELF, {name},"
+    start = output.find(marker)
+    if start == -1:
+        import re
+
+        abbrev_map = {
+            "FEAT_INDUSTRIES": "ind",
+            "FEAT_INDUSTRYTILES": "it",
+            "FEAT_HOUSES": "obj",
+            "FEAT_OBJECTS": "obj",
+        }
+        abbrev = abbrev_map.get(feature, feature.lower())
+        pattern = (
+            rf"switch\({feature}, SELF, cb_\w+_\w+_{abbrev}_"
+            rf"{re.escape(name)},\s*"
+        )
+        match = re.search(pattern, output)
+        if match:
+            start = match.start()
+        else:
+            raise ValueError(f"Switch {name} not found in output")
+    end = output.find("\nswitch(", start)
+    if end == -1:
+        end = len(output)
+    return output[start:end]
 
 
 def make_define(source: str) -> Node:
@@ -64,7 +105,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output,
         )
         self.assertIn(
-            "random_prod_change: return 0;",
+            "random_prod_change: return CB_RESULT_IND_PROD_NO_CHANGE;",
             output,
         )
         self.assertIn(
@@ -334,7 +375,11 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
                 output = generate_node(action3, [dispatcher, action3])
 
-                self.assertIn(f"{callback_name}: return 1;", output)
+                expected_return = "return 1"
+                constant = callback_return_constant(1, {callback_name})
+                if constant is not None:
+                    expected_return = f"return {constant}"
+                self.assertIn(f"{callback_name}: {expected_return};", output)
                 self.assertIn("default: return 0;", output)
 
     def test_keeps_cargo_mapped_action3_features_unsupported(self) -> None:
@@ -445,3 +490,329 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_def_out)
         self.assertIn("item(FEAT_INDUSTRIES, industry_29) {", ind_a3_out)
         self.assertNotIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_a3_out)
+
+
+class DirectReturnValueConversionTests(unittest.TestCase):
+    """Bezpośrednie return <liczba> w Action3 są konwertowane na nazwane stałe."""
+
+    def test_anim_next_frame_converted_from_direct_return(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x26: CB(0xFE)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("anim_next_frame: return CB_RESULT_NEXT_FRAME;", output)
+
+    def test_animation_stopped_from_direct_return(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x26: CB(0xFF)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "anim_next_frame: return CB_RESULT_STOP_ANIMATION;", output
+        )
+
+    def test_anim_control_converted_from_direct_return(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x25: CB(0xFE)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "anim_control: return CB_RESULT_START_ANIMATION;", output
+        )
+
+    def test_tile_check_converted_from_direct_return(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x2F: CB(0x400)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("tile_check: return CB_RESULT_LOCATION_ALLOW;", output)
+
+    def test_location_check_converted_from_direct_return(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x28: CB(0x401)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "location_check: return CB_RESULT_LOCATION_DISALLOW;", output
+        )
+
+    def test_random_prod_change_converted_from_direct_return(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x29: CB(0x02)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "random_prod_change: return CB_RESULT_IND_PROD_DOUBLE;", output
+        )
+
+    def test_monthly_prod_change_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x35: CB(0x0D)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "monthly_prod_change: return CB_RESULT_IND_PROD_DECREMENT_BY_1;",
+            output,
+        )
+
+    def test_cargo_subtype_display_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x37: CB(0x400)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("cargo_subtype_display: return CB_RESULT_NO_TEXT;", output)
+
+    def test_unmapped_value_preserved(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x38: CB(226)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("extra_text_fund: return 226;", output)
+
+    def test_unmapped_anim_speed_preserved(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x27: CB(100)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("anim_speed: return 100;", output)
+
+    def test_stations_anim_next_frame_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=STATION, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x141: CB(0xFE)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=STATION, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("anim_next_frame: return CB_RESULT_NEXT_FRAME;", output)
+
+    def test_stations_tile_check_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=STATION, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x149: CB(0x408)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=STATION, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "tile_check: return CB_RESULT_LOCATION_DISALLOW_NOT_ON_RIVER;",
+            output,
+        )
+
+    def test_houses_foundations_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=HOUSE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x14E: CB(0x01)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=HOUSE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("foundations: return CB_RESULT_FOUNDATIONS;", output)
+
+    def test_houses_autoslope_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=HOUSE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x14F: CB(0x00)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=HOUSE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("autoslope: return CB_RESULT_AUTOSLOPE;", output)
+
+    def test_objects_tile_check_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=OBJECT, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x157: CB(0x402)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=OBJECT, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "tile_check: return CB_RESULT_LOCATION_DISALLOW_ONLY_RAINFOREST;",
+            output,
+        )
+
+    def test_airport_tiles_foundations_converted(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=AIRPORT_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x150: CB(0x01)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=AIRPORT_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("foundations: return CB_RESULT_FOUNDATIONS;", output)
+
+    def test_production_flag_with_bitmask(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x29: CB(0x02 | 0x80)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(
+            "random_prod_change: return CB_RESULT_IND_PROD_DOUBLE | bitmask(7);",
+            output,
+        )
+
+    def test_switch_reference_still_converted(self) -> None:
+        source = "\n".join(
+            [
+                "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x26: ref_child}, default=CB(0))",
+                "ref_child = Switch(feature=INDUSTRY_TILE, ref_id=241, "
+                "related_scope=False, code='1', "
+                "ranges={0xFE: CB(0xFE)}, default=CB(0))",
+                "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+                "maps={}, default=ref_240_1)",
+            ]
+        )
+        output = convert_source(source)
+        self.assertIn(
+            "anim_next_frame: cb_anim_next_frame_switch_it_ref_child;",
+            output,
+        )
+        self.assertIn(
+            "0xFE: return CB_RESULT_NEXT_FRAME;",
+            switch_block(output, "ref_child", "FEAT_INDUSTRYTILES"),
+        )
+
+    def test_plain_return_outside_callback_unchanged(self) -> None:
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=CB(254))",
+            1,
+        )
+        output = generate_node(action3, [action3])
+        self.assertIn("default: return 254;", output)
+
+    def test_direct_return_with_expression(self) -> None:
+        dispatcher = make_node(
+            "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
+            "related_scope=False, code='current_callback', "
+            "ranges={0x26: CB(0xFE)}, default=CB(0))",
+            1,
+        )
+        action3 = make_node(
+            "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], "
+            "maps={}, default=ref_240_1)",
+            2,
+        )
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn("anim_next_frame: return CB_RESULT_NEXT_FRAME;", output)

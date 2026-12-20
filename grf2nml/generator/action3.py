@@ -4,6 +4,7 @@ import ast
 import logging
 
 from .ast_helpers import _ast_integer
+from .callback_results import apply_callback_return_codes
 from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _format_item_header
@@ -240,6 +241,9 @@ def _generate_feature_action3(
                     action2_by_ref_id,
                     object_new_names,
                 )
+                callback_target = apply_callback_return_codes(
+                    callback_target, {callback_name}
+                )
                 lines.append(f"        {callback_name}: {callback_target}")
             if dispatcher_default is not None:
                 item_default = _action3_target(
@@ -389,6 +393,7 @@ def generate_action3(
                     action2_by_ref_id,
                     object_new_names,
                 )
+                target = apply_callback_return_codes(target, {callback_name})
                 lines.append(f"        {callback_name}: {target}")
 
             if dispatcher_default is not None:
