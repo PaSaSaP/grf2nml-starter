@@ -24,6 +24,7 @@ class Node:
 
 SUPPORTED_KINDS = {
     "Comment",
+    "ComputeParameters",
     "Define",
     "DefineMultiple",
     "Action1",

@@ -87,17 +87,294 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("missing name", output)
 
 
-class UnsupportedConstructTODOTests(unittest.TestCase):
-    """Każda nieobsługiwana konstrukcja musi generować komentarz TODO."""
+class ComputeParametersTests(unittest.TestCase):
+    """Obsługa ComputeParameters (Action 0D) generuje poprawny kod NML."""
 
-    def test_compute_parameters_generates_todo(self) -> None:
-        """ComputeParameters(...) nieobsługiwane -> TODO w wyjściu."""
+    def test_example_assignment_from_value(self) -> None:
+        """target=17, operation=0, source1=255(value), source2=0, value=0 → param[0x11] = 0;"""
+        output = convert_source(
+            "ComputeParameters(target=17, operation=0, if_undefined=False, "
+            "source1=255, source2=0, value=0)"
+        )
+        self.assertIn("param[0x11] = 0;", output)
+
+    def test_assignment_from_parameter(self) -> None:
+        """operation=0, source1=10 → param[0x05] = param[0x0A];"""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=10, source2=3)"
+        )
+        self.assertIn("param[0x05] = param[0x0A];", output)
+
+    def test_all_operations_generate_nml(self) -> None:
+        """Wszystkie operacje 0x00-0x0C generują kod NML (z wyjątkiem if_undefined)."""
+        expected = {
+            0x00: "param[0x05] = param[0x0A];",
+            0x01: "param[0x05] = param[0x0A] + param[0x03];",
+            0x02: "param[0x05] = param[0x0A] - param[0x03];",
+            0x03: "param[0x05] = param[0x0A] * param[0x03];",
+            0x04: "param[0x05] = param[0x0A] * param[0x03];",
+            0x05: "param[0x05] = param[0x0A] << param[0x03];",
+            0x06: "param[0x05] = param[0x0A] >> param[0x03];",
+            0x07: "param[0x05] = param[0x0A] & param[0x03];",
+            0x08: "param[0x05] = param[0x0A] | param[0x03];",
+            0x09: "param[0x05] = param[0x0A] / param[0x03];",
+            0x0A: "param[0x05] = param[0x0A] / param[0x03];",
+            0x0B: "param[0x05] = param[0x0A] % param[0x03];",
+            0x0C: "param[0x05] = param[0x0A] % param[0x03];",
+        }
+        for op_code, expected_nml in expected.items():
+            with self.subTest(op=op_code):
+                output = convert_source(
+                    f"ComputeParameters(target=5, operation=0x{op_code:02X}, "
+                    f"source1=10, source2=3)"
+                )
+                self.assertIn(expected_nml, output)
+
+    def test_if_undefined_via_operation_bit_generates_todo(self) -> None:
+        """Bit 0x80 w operacji → TODO (brak warunkowego zapisu w NML)."""
+        output = convert_source("ComputeParameters(target=5, operation=0x80, source1=10, source2=3)")
+        self.assertIn("TODO:", output)
+        self.assertIn("if_conditional=True", output)
+
+    def test_if_undefined_via_field_generates_todo(self) -> None:
+        """if_undefined=True → TODO."""
+        output = convert_source("ComputeParameters(target=5, operation=0, source1=10, source2=3, if_undefined=True)")
+        self.assertIn("TODO:", output)
+        self.assertIn("if_conditional=True", output)
+
+    def test_source1_ff_uses_value_int(self) -> None:
+        """source1=255 z value=42 → używa wartości 42."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=255, source2=0, value=42)"
+        )
+        self.assertIn("param[0x05] = 42;", output)
+
+    def test_source1_ff_uses_value_bytes(self) -> None:
+        """source1=255 z value=b'\\x00\\x00\\x00\\x01' → LE uint32 = 16777216."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=255, source2=0, "
+            "value=b'\\x00\\x00\\x00\\x01')"
+        )
+        self.assertIn("param[0x05] = 16777216;", output)
+
+    def test_source2_ff_uses_value(self) -> None:
+        """source2=255 z value=10 → dodaje 10."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=1, source1=3, source2=255, value=10)"
+        )
+        self.assertIn("param[0x05] = param[0x03] + 10;", output)
+
+    def test_source2_fe_special_access_generates_todo(self) -> None:
+        """source2=254 (specjalny dostęp) z danymi patch variable → TODO."""
+        output = convert_source("ComputeParameters(target=5, operation=0, source1=10, source2=254, value=b'\\xff\\xff\\x00\\x00')")
+        self.assertIn("TODO:", output)
+        self.assertIn("param[0x05] = <TTDPatch variable:", output)
+
+    def test_shift_by_zero_is_noop(self) -> None:
+        """Przesunięcie o 0 → bez zmian (tylko source1)."""
+        output = convert_source("ComputeParameters(target=5, operation=5, source1=10, source2=0)")
+        self.assertIn("param[0x05] = param[0x0A];", output)
+
+    def test_missing_target_generates_todo(self) -> None:
+        output = convert_source("ComputeParameters(operation=0, source1=10, source2=3)")
+        self.assertIn("TODO:", output)
+        self.assertIn("missing required fields: target", output)
+
+    def test_missing_operation_generates_todo(self) -> None:
+        output = convert_source("ComputeParameters(target=5, source1=10, source2=3)")
+        self.assertIn("TODO:", output)
+        self.assertIn("missing required fields: operation", output)
+
+    def test_unknown_fields_generates_todo(self) -> None:
         output = convert_source("ComputeParameters(param1=1, param2=2)")
-        construct_todos = [line for line in output.splitlines()
-                           if "TODO:" in line and "Review every" not in line]
-        self.assertEqual(len(construct_todos), 1)
-        self.assertIn("ComputeParameters", construct_todos[0])
+        self.assertIn("TODO:", output)
+        self.assertIn("missing required fields: target, operation", output)
 
+    def test_other_grf_parameter_read(self) -> None:
+        """Reading parameter from another GRF → param["GRFID", N]."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=3, source2=254, value=b'ABCD')"
+        )
+        self.assertIn('param[0x05] = param["ABCD", 3];', output)
+
+    def test_other_grf_parameter_read_newgrf_version(self) -> None:
+        """source1=254 (NewGRF version) → param["GRFID", 254]."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=254, source2=254, value=b'ABCD')"
+        )
+        self.assertIn('param[0x10] = param["ABCD", 254];', output)
+
+    def test_patch_variable_read_generates_todo(self) -> None:
+        """TTDPatch variable read without NML equivalent → TODO."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=0, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("TODO:", output)
+        self.assertIn("miscmods", output)
+        self.assertIn("var=0x00", output)
+
+    def test_patch_variable_read_map_size(self) -> None:
+        """TTDPatch var 0x13 (map size) → NML map_size."""
+        output = convert_source(
+            "ComputeParameters(target=10, operation=0, source1=19, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x0A] = map_size;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_starting_year(self) -> None:
+        """TTDPatch var 0x0B (startyear) → NML starting_year."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=11, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = starting_year;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_freight_trains(self) -> None:
+        """TTDPatch var 0x0E (freighttrains) → NML freight_trains."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=14, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = freight_trains;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_plane_speed(self) -> None:
+        """TTDPatch var 0x10 (planespeed) → NML plane_speed."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=16, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = plane_speed;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_base_sprite_2cc(self) -> None:
+        """TTDPatch var 0x11 (dual company colors) → NML base_sprite_2cc."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=17, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = base_sprite_2cc;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_max_height_level(self) -> None:
+        """TTDPatch var 0x14 (maximum height level) → NML max_height_level."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=20, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = max_height_level;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_base_sprite_foundations(self) -> None:
+        """TTDPatch var 0x15 (extra foundations) → NML base_sprite_foundations."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=21, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = base_sprite_foundations;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_base_sprite_shores(self) -> None:
+        """TTDPatch var 0x16 (coast sprites) → NML base_sprite_shores."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=22, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = base_sprite_shores;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_patch_variable_read_map_seed(self) -> None:
+        """TTDPatch var 0x17 (map seed) → NML map_seed."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=23, source2=254, "
+            "value=b'\\xff\\xff\\x00\\x00')"
+        )
+        self.assertIn("param[0x05] = map_seed;", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_grm_reserve_general_sprites(self) -> None:
+        """GRM Reserve on feature 0x08 → param[target] = reserve_sprites(count)."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=0, source2=254, "
+            "value=b'\\xff\\x08\\x12\\x00')"
+        )
+        self.assertIn("param[0x10] = reserve_sprites(18);", output)
+        self.assertNotIn("TODO:", output)
+
+    def test_grm_find_general_sprites_generates_todo(self) -> None:
+        """GRM Find on feature 0x08 → TODO (no NML equivalent)."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=1, source2=254, "
+            "value=b'\\xff\\x08\\x05\\x00')"
+        )
+        self.assertIn("TODO:", output)
+        self.assertIn("Find", output)
+        self.assertIn("feature=0x08", output)
+
+    def test_grm_check_trains_generates_todo(self) -> None:
+        """GRM Check on feature 0x00 → TODO."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=2, source2=254, "
+            "value=b'\\xff\\x00\\x0a\\x00')"
+        )
+        self.assertIn("TODO:", output)
+        self.assertIn("Check", output)
+        self.assertIn("feature=0x00", output)
+
+    def test_grm_get_owner_cargos_generates_todo(self) -> None:
+        """GRM Get Owner on feature 0x0B → TODO."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=6, source2=254, "
+            "value=b'\\xff\\x0b\\x01\\x00')"
+        )
+        self.assertIn("TODO:", output)
+        self.assertIn("Get Owner", output)
+        self.assertIn("feature=0x0B", output)
+
+    def test_special_access_if_undefined_generates_todo(self) -> None:
+        """if_undefined=True with special access → TODO."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0x80, source1=3, source2=254, value=b'ABCD', if_undefined=True)"
+        )
+        self.assertIn("TODO:", output)
+        self.assertIn("if_conditional=True", output)
+
+    def test_byte_order_grm_reserve_from_integer(self) -> None:
+        """value=1181951 (0x001208FF) as int → little-endian bytes FF 08 12 00 → GRM Reserve."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=0, source2=254, value=1181951)"
+        )
+        self.assertIn("param[0x10] = reserve_sprites(18);", output)
+        self.assertNotIn("\nreserve_sprites(18);\n", output)
+        self.assertNotIn("reserve_sprites return value", output)
+
+    def test_byte_order_grm_reserve_from_bytes(self) -> None:
+        """value=b'\\xff\\x08\\x12\\x00' → same GRM Reserve as integer equivalent."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=0, source2=254, "
+            "value=b'\\xff\\x08\\x12\\x00')"
+        )
+        self.assertIn("param[0x10] = reserve_sprites(18);", output)
+        self.assertNotIn("\nreserve_sprites(18);\n", output)
+        self.assertNotIn("reserve_sprites return value", output)
+
+    def test_other_grf_parameter_read_bytes_value(self) -> None:
+        """Regular other-GRF read with bytes value → param[\"GRFID\", N]."""
+        output = convert_source(
+            "ComputeParameters(target=5, operation=0, source1=3, source2=254, value=b'ABCD')"
+        )
+        self.assertIn('param[0x05] = param["ABCD", 3];', output)
+
+    def test_value_none_special_access_generates_todo(self) -> None:
+        """value=None with source2=0xFE → TODO (cannot determine mechanism)."""
+        output = convert_source(
+            "ComputeParameters(target=16, operation=0, source1=0, source2=254, value=None)"
+        )
+        self.assertIn("TODO:", output)
+        self.assertIn("param[0x10] = <uninterpretable value field:", output)
     def test_unsupported_construct_with_arguments(self) -> None:
         """Nieobsługiwana konstrukcja z argumentami generuje TODO."""
         output = convert_source("FooBarConstruct(arg1='test', arg2=42)")
