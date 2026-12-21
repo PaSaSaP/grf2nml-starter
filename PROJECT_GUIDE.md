@@ -401,36 +401,3 @@ No lint/typecheck tooling is configured in the repo (`.gitignore` only ignores `
 8. **Do not present planned functionality as implemented.** Describe only what is actually supported by the code.
 9. **Update `PROJECT_GUIDE.md` after significant changes** if the architecture, data flow, mappings, or assumptions have changed.
 
-## 9. Git Workflow Rules
-
-1. **Protected branch `copilot-generated`:**
-   - Do not make any changes on this branch.
-   - Do not commit, merge, rebase, reset, or perform any other operation that modifies its history or contents.
-   - Treat this branch as the reference point and the base for creating your own branches.
-
-2. **Agent-owned branches:**
-   - You may create as many branches as needed, provided their names start with `agent_`.
-   - Create each new branch directly from the current `copilot-generated` branch, unless the user explicitly specifies a different base.
-   - Do not overwrite or delete existing `agent_*` branches. If you need a fresh approach, create another branch.
-   - Perform all changes exclusively on your own `agent_*` branches.
-
-3. **Commits:**
-   - You may create commits on your own `agent_*` branches without asking for permission.
-   - Prefer committing logical, completed stages of work rather than creating one large commit at the very end.
-   - Before each commit, check `git status`, `git diff`, and `git diff --check`.
-   - Use clear commit messages that describe the scope of the changes.
-   - Never commit secrets, temporary files, or unrelated changes.
-
-4. **Safety and history preservation:**
-   - Do not push unless explicitly requested by the user.
-   - Do not merge or rebase your branches into `copilot-generated`.
-   - Do not delete existing branches or commits.
-   - Never reset or overwrite someone else's changes.
-   - Before starting work, check the current branch, `git status`, and any existing working-tree changes.
-   - If you encounter uncommitted changes whose origin is unclear, do not overwrite or discard them.
-
-5. **Reporting:**
-   - At the end of the task, report the branch used, the commits created, and a brief description of each commit.
-   - List the modified files and report the results of tests and other verification steps.
-   - Do not merge your changes into any other branch. The decision to integrate your work belongs exclusively to the user.
-
