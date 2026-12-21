@@ -5,6 +5,13 @@ from .action3 import (
     _collect_switch_callback_names,
     generate_action3,
 )
+from .action79 import (
+    build_label_sprite_map,
+    build_sprite_index,
+    generate_if_action,
+    generate_label_action,
+    sorted_sprite_numbers,
+)
 from .comments import generate_comment, generate_stub
 from .defines import _prior_declared_items, generate_define, generate_industry_production_callback
 from .error_messages import generate_error_message
@@ -32,11 +39,24 @@ def generate_node(
     size_config=None,
     switch_callback_names: dict[str, frozenset[str | None]] | None = None,
     object_new_names: dict[str, str] | None = None,
+    sprite_index: dict[int, int] | None = None,
+    sorted_sprites: list[int] | None = None,
+    label_sprite_map: dict[int, int] | None = None,
+    consumed_sprites: set[int] | None = None,
+    node_index: int | None = None,
+    consumed_node_indices: set[int] | None = None,
 ) -> str:
     from .comments import generate_stub
 
     kind = node.kind
     size_overrides = resolve_size_override_set(size_config)
+
+    if (
+        consumed_node_indices is not None
+        and node_index is not None
+        and node_index in consumed_node_indices
+    ):
+        return ""
 
     if action2_nodes_by_name is None or action2_by_ref_id is None:
         if all_nodes is not None:
@@ -46,6 +66,8 @@ def generate_node(
         else:
             action2_nodes_by_name = None
             action2_by_ref_id = None
+
+    node_sprite = node.sprite_number
 
     if kind == "Comment":
         return generate_comment(node)
@@ -59,6 +81,9 @@ def generate_node(
         return ""
 
     if kind == "ErrorMessage":
+        if consumed_sprites is not None and node_sprite is not None:
+            if node_sprite in consumed_sprites:
+                return ""
         return generate_error_message(node, all_nodes)
 
     if kind == "Define":
@@ -135,6 +160,44 @@ def generate_node(
 
     if kind == "IndustryProductionCallback":
         return generate_industry_production_callback(node, cargo_labels)
+
+    if kind == "If":
+        if consumed_sprites is not None and node_sprite is not None:
+            if node_sprite in consumed_sprites:
+                return ""
+        if sprite_index is None:
+            sprite_index = build_sprite_index(all_nodes) if all_nodes else {}
+        if sorted_sprites is None:
+            sorted_sprites = sorted_sprite_numbers(all_nodes) if all_nodes else []
+        if label_sprite_map is None:
+            label_sprite_map = build_label_sprite_map(all_nodes) if all_nodes else {}
+        if consumed_sprites is None:
+            consumed_sprites = set()
+        return generate_if_action(
+            node,
+            all_nodes,
+            sprite_index,
+            sorted_sprites,
+            label_sprite_map,
+            consumed_sprites,
+            node_sprite,
+            node_index=node_index,
+            consumed_node_indices=consumed_node_indices,
+            switch_callback_contexts=switch_callback_contexts,
+            declared_items=declared_items,
+            cargo_labels=cargo_labels,
+            action2_nodes_by_name=action2_nodes_by_name,
+            action2_by_ref_id=action2_by_ref_id,
+            size_config=size_overrides,
+            switch_callback_names=switch_callback_names,
+            object_new_names=object_new_names,
+        )
+
+    if kind == "Label":
+        if consumed_sprites is not None and node_sprite is not None:
+            if node_sprite in consumed_sprites:
+                return ""
+        return generate_label_action(node)
 
     if kind == "SpriteSet":
         return ""

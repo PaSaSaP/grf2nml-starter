@@ -14,6 +14,13 @@ from .action3 import (
     _build_object_new_names,
     generate_action3,
 )
+from .action79 import (
+    build_label_sprite_map,
+    build_sprite_index,
+    generate_if_action,
+    generate_label_action,
+    sorted_sprite_numbers,
+)
 from .callback_results import (
     CALLBACK_RESULT_CODES,
     apply_callback_return_codes,

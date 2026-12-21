@@ -13,8 +13,11 @@ from .generator import (
     _collect_switch_callback_contexts,
     _collect_switch_callback_names,
     _build_object_new_names,
+    build_label_sprite_map,
+    build_sprite_index,
     generate_node,
     generate_stub,
+    sorted_sprite_numbers,
 )
 from .generator.references import build_action2_maps
 from .generator.sprites import generate_replace_old_sprites
@@ -173,6 +176,11 @@ def convert(
     )
     action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
 
+    # Etap 3.5: budowa indeksów numerów sprite'ów dla Action 7/9/10.
+    sprite_index = build_sprite_index(tree_nodes)
+    sorted_sprites = sorted_sprite_numbers(tree_nodes)
+    label_sprite_map = build_label_sprite_map(tree_nodes)
+
     # Etap 3: generowanie NML dla każdego węzła
     sprite_kinds = {
         "Action1",
@@ -189,9 +197,16 @@ def convert(
 
     logger.info("Rozpoczynam generowanie NML dla %d węzłów", total)
     progress = Progress(logger, "generating", total=total)
-    consumed: set[int] = set()
-    for index, node in enumerate(tree_nodes, start=1):
-        if index in consumed:
+    consumed_node_indices: set[int] = set()
+    consumed_sprites: set[int] = set()
+
+    index = 1
+    while index <= total:
+        node = tree_nodes[index - 1]
+        node_index = index - 1
+
+        if node_index in consumed_node_indices:
+            index += 1
             continue
 
         counts[node.kind] = counts.get(node.kind, 0) + 1
@@ -202,7 +217,7 @@ def convert(
             and index < total
             and tree_nodes[index].kind == "ReplaceOldSprites"
         ):
-            consumed.add(index + 1)  # 1-based: next node will be skipped
+            consumed_node_indices.add(index)  # 0-based: skip the paired node
             chunk = _modify_sprites_replace_pair(
                 node, tree_nodes[index], tree_nodes
             )
@@ -218,6 +233,12 @@ def convert(
                 size_config=size_overrides,
                 switch_callback_names=switch_callback_names,
                 object_new_names=object_new_names,
+                sprite_index=sprite_index,
+                sorted_sprites=sorted_sprites,
+                label_sprite_map=label_sprite_map,
+                consumed_sprites=consumed_sprites,
+                node_index=node_index,
+                consumed_node_indices=consumed_node_indices,
             )
         if chunk:
             chunks.append(chunk)
@@ -231,8 +252,11 @@ def convert(
         if index % 50 == 0 or index == total:
             progress.tick(
                 index,
-                f"{node.kind} (name={node.name}) sprites: ok={sprite_ok} failed={sprite_fail}",
+                f"{node.kind} (name={node.name}) "
+                f"sprites: ok={sprite_ok} failed={sprite_fail}",
             )
+
+        index += 1
 
     logger.info("Wygenerowano %d fragmentów NML", len(chunks))
 

@@ -1,11 +1,15 @@
 import ast
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Iterator
 
 from .project_logging import get_logger, Progress
 
 logger = get_logger("parser")
+
+# Matches GRF decompiler sprite-number comments like "# 1362: Sprite(...)".
+_SPRITE_COMMENT_RE = re.compile(r"^\s*#\s*(\d+)\s*:")
 
 
 @dataclass
@@ -15,6 +19,7 @@ class Node:
     call: ast.Call
     line: int
     source: str
+    sprite_number: int | None = None
 
 
 SUPPORTED_KINDS = {
@@ -105,6 +110,22 @@ def _call_name(node: ast.Call) -> str | None:
     return None
 
 
+def _extract_sprite_number_from_comments(
+    source_lines: list[str], start_line_1: int, end_line_1: int
+) -> int | None:
+    """Look for a sprite-number comment in 1-based lines [start_line_1, end_line_1).
+
+    GRF decompiler output places comments like ``# 1362: Sprite(...)`` before
+    the statement that produces the sprite. Returns the sprite number or None.
+    """
+    for i in range(start_line_1, end_line_1):
+        if 0 <= i < len(source_lines):
+            match = _SPRITE_COMMENT_RE.match(source_lines[i])
+            if match:
+                return int(match.group(1))
+    return None
+
+
 def parse_file(path: str) -> Iterator[Node]:
     logger.debug("Reading source file: %s", path)
     with open(path, "r", encoding="utf-8") as source_file:
@@ -122,8 +143,24 @@ def parse_file(path: str) -> Iterator[Node]:
 
     source_lines = _prepare_source_lines(source)
 
+    # Sprite number tracking: explicit numbers from comments take precedence;
+    # nodes without a preceding comment get an auto-incremented fallback that
+    # continues from the last explicitly seen sprite number.
+    pending_sprite: int | None = None
+    last_sprite_number = 0
+    prev_end_line_1 = 0  # 1-based line after the previous statement
+
     progress = Progress(logger, "parsing", total=total)
     for index, statement in enumerate(statements, start=1):
+        stmt_line = statement.lineno
+
+        # Scan comment lines between the previous statement and this one.
+        sprite_from_comment = _extract_sprite_number_from_comments(
+            source_lines, prev_end_line_1, stmt_line - 1
+        )
+        if sprite_from_comment is not None:
+            pending_sprite = sprite_from_comment
+
         name = None
         call = None
 
@@ -146,29 +183,48 @@ def parse_file(path: str) -> Iterator[Node]:
                 call = statement.value
 
         if call is None:
+            prev_end_line_1 = getattr(statement, "end_lineno", stmt_line)
             progress.tick(index, f"skipping statement at line {statement.lineno}")
             continue
 
         kind = _call_name(call)
+
+        # Determine sprite number: ImageFile does not consume a number;
+        # the pending number carries over to the next sprite-producing node.
+        sprite_number: int | None = None
+        if kind != "ImageFile":
+            if pending_sprite is not None:
+                sprite_number = pending_sprite
+                pending_sprite = None
+                last_sprite_number = sprite_number
+            else:
+                last_sprite_number += 1
+                sprite_number = last_sprite_number
+
+        source_segment = _source_segment_from_lines(source_lines, statement)
+
         if kind not in SUPPORTED_KINDS:
             yield Node(
                 kind=kind,
                 name=name,
                 call=call,
                 line=statement.lineno,
-                source=_source_segment_from_lines(source_lines, statement),
+                source=source_segment,
+                sprite_number=sprite_number,
             )
             progress.tick(index, f"yielded unsupported {kind} (name={name})")
-            continue
+        else:
+            yield Node(
+                kind=kind,
+                name=name,
+                call=call,
+                line=statement.lineno,
+                source=source_segment,
+                sprite_number=sprite_number,
+            )
+            progress.tick(index, f"yielded {kind} (name={name})")
 
-        yield Node(
-            kind=kind,
-            name=name,
-            call=call,
-            line=statement.lineno,
-            source=_source_segment_from_lines(source_lines, statement),
-        )
-        progress.tick(index, f"yielded {kind} (name={name})")
+        prev_end_line_1 = getattr(statement, "end_lineno", stmt_line)
 
 
 def get_arguments(node: Node) -> dict[str, Any]:

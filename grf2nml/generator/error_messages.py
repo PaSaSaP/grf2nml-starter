@@ -42,17 +42,16 @@ def _escape_comment_text(text: str) -> str:
     return text
 
 
-def generate_error_message(node: Node, all_nodes: list[Node]) -> str:
-    """Generuje instrukcję NML error() dla węzła ErrorMessage (Action 0B).
+def _escape_nml_string(text: str) -> str:
+    """Eskapuje tekst do bezpiecznego umieszczenia w stringu NML."""
+    return _escape_comment_text(text)
 
-    Mapuje pola Action 0B na składnię NML:
-      error(level, message[, extra_text[, parameter1[, parameter2]]]);
 
-    severity (bits 0-1) -> level: NOTICE, WARNING, ERROR, FATAL
-    severity bit 0x80 -> fatal podczas inicjalizacji (nieobsługiwane w NML)
-    message-id -> wbudowana nazwa lub string(STR_ERROR_MESSAGE)
-    text_param -> extra_text dla wbudowanych, lub tekst komunikatu własnego
-    params -> parameter1, parameter2
+def build_error_statement(node: Node) -> str:
+    """Build the full error() NML statement (comment + call) for an ErrorMessage.
+
+    Single shared formatter: standalone ``generate_error_message`` and the
+    version-check idiom inside ``If`` blocks both produce identical output.
     """
     args = get_arguments(node)
 
@@ -67,50 +66,69 @@ def generate_error_message(node: Node, all_nodes: list[Node]) -> str:
             node, reason=f"Unsupported severity value: {severity!r}"
         )
 
-    # Mapuj dolne 2 bity severity na poziom NML
+    # Map lower 2 bits of severity to the NML level.
     severity_level = severity & 0x03
     level = SEVERITY_MAP.get(severity_level, "NOTICE")
 
-    # Bit 0x80 oznacza fatal podczas inicjalizacji - NML nie wspiera tego bezpośrednio
+    # Bit 0x80 means fatal during initialisation; NML has no direct equivalent.
 
-    # Sprawdź typ message_id
+    # Special case: FATAL + lang-id 0x7F + message-id 0xFF → direct text,
+    # without the ErrorMessage comment.
+    if (
+        severity_level == 0x03
+        and isinstance(lang, int)
+        and not isinstance(lang, bool)
+        and lang == 0x7F
+        and message_id == 0xFF
+    ):
+        text_value = _decode_text_param(text_param)
+        if text_value is not None:
+            escaped_text = _escape_nml_string(text_value)
+            return f'error(FATAL, "{escaped_text}");\n'
+
+    # If the message id is not an int (e.g. a bytes custom string) treat it
+    # as the built-in fallback 0xFF, matching the historical behaviour.
     if not isinstance(message_id, int) or isinstance(message_id, bool):
-        return generate_stub(
-            node, reason=f"Unsupported message ID value: {message_id!r}"
-        )
+        if isinstance(message_id, bytes):
+            message_id = 0xFF
+        else:
+            return generate_stub(
+                node, reason=f"Unsupported message ID value: {message_id!r}"
+            )
 
-    # Buduj argumenty dla error()
     error_args: list[str] = [level]
 
     if message_id in BUILTIN_MESSAGE_MAP:
-        # Komunikat wbudowany
         error_args.append(BUILTIN_MESSAGE_MAP[message_id])
-
-        # text_param jako extra_text
         text_value = _decode_text_param(text_param)
         if text_value is not None:
             error_args.append(f'"{text_value}"')
-
-        # Parametry GRF
         for i in range(min(2, len(params))):
             error_args.append(str(params[i]))
-
     elif message_id == 0xFF:
-        # Komunikat własny - odwołanie do zasobu językowego
-        # Definicja STRING powinna znajdować się w pliku językowym (.lng)
         error_args.append("string(STR_ERROR_MESSAGE)")
     else:
         return generate_stub(
             node, reason=f"Unsupported error message ID: {message_id}"
         )
 
-    # Komentarz z oryginalnymi danymi z ErrorMessage
+    # Comment carrying the original ErrorMessage data.
     lang_hex = f"0x{lang:02X}" if isinstance(lang, int) else str(lang)
     text_value = _decode_text_param(text_param)
     text_str = text_value if text_value is not None else ""
     escaped_text = _escape_comment_text(text_str)
     comment = f'// ErrorMessage: lang-id: {lang_hex}, text: "{escaped_text}"'
 
-    return _mark_generator_comments(
-        f"{comment}\nerror({', '.join(error_args)});"
-    )
+    return _mark_generator_comments(f"{comment}\nerror({', '.join(error_args)});")
+
+
+def generate_error_message(node: Node, all_nodes: list[Node]) -> str:
+    """Generuje instrukcję NML error() dla węzła ErrorMessage (Action 0B).
+
+    Maps Action 0B fields to NML syntax:
+      error(level, message[, extra_text[, parameter1[, parameter2]]]);
+
+    Delegates to :func:`build_error_statement` so the comment format is shared
+    with the version-check idiom generated inside ``If`` blocks.
+    """
+    return build_error_statement(node)
