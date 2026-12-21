@@ -25,6 +25,7 @@ class Node:
 SUPPORTED_KINDS = {
     "Comment",
     "Define",
+    "DefineMultiple",
     "Action1",
     "Action3",
     "BasicSpriteLayout",

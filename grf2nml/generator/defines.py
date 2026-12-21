@@ -1350,6 +1350,71 @@ def _format_produce_call(
     return _mark_generator_comments("\n".join(lines))
 
 
+def generate_define_multiple(
+    node: Node,
+    declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    all_nodes: list[Node] | None = None,
+) -> str:
+    """Generate NML for DefineMultiple (Action 0 with multiple items).
+
+    Currently only supports feature=GLOBAL_VAR with a cargo_table property,
+    which generates a ``cargotable { ... }`` block.  Other combinations fall
+    back to a TODO stub.
+    """
+    args = get_arguments(node)
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    props = _define_properties(node, args.get("props", {}))
+
+    if feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+        return _mark_generator_comments(
+            f"// TODO: DefineMultiple feature={feature} is not supported\n"
+            f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+        )
+
+    if props is None:
+        return _mark_generator_comments(
+            f"// TODO: Cannot parse DefineMultiple properties (line {node.line})\n"
+            f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+        )
+
+    # Look for cargo_table property.
+    cargo_table_entries = None
+    for key, value in props:
+        if key == "cargo_table":
+            cargo_table_entries = value
+            break
+
+    if cargo_table_entries is None:
+        return _mark_generator_comments(
+            f"// TODO: DefineMultiple GLOBAL_VAR without cargo_table "
+            f"(line {node.line})\n"
+            f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+        )
+
+    if not isinstance(cargo_table_entries, list):
+        return _mark_generator_comments(
+            f"// TODO: DefineMultiple cargo_table is not a list "
+            f"(line {node.line})\n"
+            f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+        )
+
+    lines = ["cargotable {"]
+    for entry in cargo_table_entries:
+        if isinstance(entry, bytes):
+            text = entry.decode("latin-1")
+        elif isinstance(entry, str):
+            text = entry
+        else:
+            text = str(entry)
+        lines.append(f'    "{text}",')
+    # Remove the trailing comma from the last entry.
+    if lines[-1].endswith(","):
+        lines[-1] = lines[-1][:-1]
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def generate_industry_production_callback(
     node: Node,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
