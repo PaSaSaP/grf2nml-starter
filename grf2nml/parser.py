@@ -27,6 +27,7 @@ SUPPORTED_KINDS = {
     "ComputeParameters",
     "Define",
     "DefineMultiple",
+    "SetDescription",
     "Action1",
     "Action3",
     "BasicSpriteLayout",

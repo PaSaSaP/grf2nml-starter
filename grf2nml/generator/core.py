@@ -13,7 +13,7 @@ from .action79 import (
     sorted_sprite_numbers,
 )
 from .comments import generate_comment, generate_stub
-from .defines import _prior_declared_items, generate_define, generate_define_multiple, generate_compute_parameters, generate_industry_production_callback
+from .defines import _prior_declared_items, generate_define, generate_define_multiple, generate_compute_parameters, generate_industry_production_callback, generate_set_description
 from .error_messages import generate_error_message
 from ..parser import Node
 from .random_switches import generate_random_switch
@@ -94,6 +94,9 @@ def generate_node(
 
     if kind == "ComputeParameters":
         return generate_compute_parameters(node)
+
+    if kind == "SetDescription":
+        return generate_set_description(node)
 
     if kind == "Action3":
         item_set = (

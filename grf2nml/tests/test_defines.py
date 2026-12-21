@@ -7,7 +7,8 @@ from grf2nml.parser import Node, parse_file
 
 from grf2nml.generator import (
     generate_switch,
-    generate_define
+    generate_define,
+    generate_set_description,
 )
 from grf2nml.main import convert
 
@@ -15,6 +16,11 @@ from grf2nml.main import convert
 def make_define(source: str) -> Node:
     call = ast.parse(source).body[0].value
     return Node("Define", None, call, 1, source)
+
+
+def make_set_description(source: str) -> Node:
+    call = ast.parse(source).body[0].value
+    return Node("SetDescription", None, call, 1, source)
 
 def make_node(source: str, line: int = 1) -> Node:
     statement = ast.parse(source).body[0]
@@ -330,3 +336,114 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertIn("0, 0: industry_tile_175;", output)
         self.assertIn("127, -128: clear;", output)
         self.assertIn("layouts: [industry_layout_29_0];", output)
+
+
+class SetDescriptionTests(unittest.TestCase):
+
+    def test_generates_complete_grf_block(self) -> None:
+        """SetDescription generates a complete grf block with direct text fields."""
+        node = make_set_description(
+            "SetDescription("
+            "format_version=7, "
+            "grfid=b'\\x12\\x09\\x08', "
+            "name=b'test name', "
+            "description=b'test desc', "
+            ")"
+        )
+        output = generate_set_description(node)
+        expected = (
+            "grf {\n"
+            '    grfid: "\\12\\09\\08";\n'
+            '    name: "test name";\n'
+            '    desc: "test desc";\n'
+            "    version: 1;\n"
+            "    min_compatible_version: 1;\n"
+            "}\n"
+        )
+        self.assertEqual(output, expected)
+
+    def test_grfid_character_representation(self) -> None:
+        """GRFID ASCII bytes are kept as characters; non-ASCII as \\XX escape."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'Meo\\x97')"
+        )
+        output = generate_set_description(node)
+        self.assertIn('grfid: "Meo\\97";', output)
+
+    def test_grfid_preserves_case(self) -> None:
+        """GRFID preserves original letter case."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'AbCd')"
+        )
+        output = generate_set_description(node)
+        self.assertIn('grfid: "AbCd";', output)
+
+    def test_grfid_non_ascii_escape(self) -> None:
+        """Non-ASCII GRFID bytes are escaped as \\XX uppercase hex."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'\\x00\\x1f\\xab\\xcd')"
+        )
+        output = generate_set_description(node)
+        self.assertIn('grfid: "\\00\\1F\\AB\\CD";', output)
+
+    def test_name_and_desc_as_direct_text(self) -> None:
+        """name and description are emitted as direct text literals."""
+        node = make_set_description(
+            "SetDescription("
+            "format_version=7, grfid=b'ABCD', "
+            "name=b'Some Name', "
+            "description=b'Some Description', "
+            ")"
+        )
+        output = generate_set_description(node)
+        self.assertIn('name: "Some Name";', output)
+        self.assertIn('desc: "Some Description";', output)
+        self.assertNotIn("string(STR_GRF_NAME)", output)
+        self.assertNotIn("string(STR_GRF_DESCRIPTION)", output)
+
+    def test_description_decodes_non_ascii(self) -> None:
+        """Description decodes non-ASCII bytes (e.g. copyright sign)."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'ABCD', "
+            "description=b'Copyright \\xa9 2005', )"
+        )
+        output = generate_set_description(node)
+        self.assertIn("©", output)
+
+    def test_description_converts_cr_to_lf(self) -> None:
+        """Carriage returns in description are converted to newlines."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'ABCD', "
+            "description=b'line1\\rline2', )"
+        )
+        output = generate_set_description(node)
+        self.assertIn('desc: "line1\\nline2";', output)
+
+    def test_description_escapes_quotes_and_backslashes(self) -> None:
+        """Quotes and backslashes in description are escaped."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'ABCD', "
+            "description=b'say \\\"hi\\\" and \\\\bye\\\\', )"
+        )
+        output = generate_set_description(node)
+        self.assertIn('desc: "say \\"hi\\" and \\\\bye\\\\";', output)
+
+    def test_ignores_format_version(self) -> None:
+        """format_version is ignored; version fields are hardcoded to 1."""
+        node = make_set_description(
+            "SetDescription(format_version=8, grfid=b'TEST')"
+        )
+        output = generate_set_description(node)
+        self.assertIn("version: 1;", output)
+        self.assertIn("min_compatible_version: 1;", output)
+        self.assertNotIn("format_version", output)
+
+    def test_no_extra_declarations_or_todos(self) -> None:
+        """No extra string declarations or TODO comments are generated."""
+        node = make_set_description(
+            "SetDescription(format_version=7, grfid=b'ABCD')"
+        )
+        output = generate_set_description(node)
+        self.assertNotIn("TODO", output)
+        self.assertNotIn("string(STR_GRF_NAME)", output)
+        self.assertNotIn("string(STR_GRF_DESCRIPTION)", output)

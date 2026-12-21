@@ -78,6 +78,7 @@ from .constants import (
 from .core import generate_node
 from .defines import (
     generate_define,
+    generate_set_description,
     generate_industry_production_callback,
     _format_item_header,
     _generate_industry_define,

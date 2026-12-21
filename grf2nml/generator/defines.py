@@ -1809,6 +1809,73 @@ def generate_compute_parameters(node: Node) -> str:
     return f"{target_str} = {src1_expr} {operator} {src2_expr};\n"
 
 
+def _format_grfid(grfid: bytes) -> str:
+    """Format GRFID bytes as NML string literal.
+
+    ASCII bytes are kept as characters; non-ASCII bytes are escaped as
+    ``\\XX`` (uppercase hex, no ``x`` prefix).
+    """
+    chars = []
+    for b in grfid:
+        if 32 <= b < 127:
+            chars.append(chr(b))
+        else:
+            chars.append(f"\\{b:02X}")
+    return '"' + "".join(chars) + '"'
+
+
+def _format_nml_text(text: str | bytes) -> str:
+    """Format text as NML string literal.
+
+    Backslashes and double quotes are escaped; carriage returns are
+    converted to newlines; non-ASCII characters are kept as-is.
+    """
+    if isinstance(text, bytes):
+        text = text.decode("latin-1")
+    text = text.replace("\\", "\\\\")
+    text = text.replace('"', '\\"')
+    text = text.replace("\r", "\\n")
+    text = text.replace("\n", "\\n")
+    return '"' + text + '"'
+
+
+def generate_set_description(node: Node) -> str:
+    """Generate NML grf block for SetDescription.
+
+    Emits grfid, name, desc, version and min_compatible_version.
+    Name and description are emitted as direct text literals.
+    """
+    args = get_arguments(node)
+
+    grfid = args.get("grfid")
+    name = args.get("name")
+    description = args.get("description")
+
+    if grfid is None:
+        return ""
+
+    if isinstance(grfid, bytes):
+        grfid_text = _format_grfid(grfid)
+    elif isinstance(grfid, str):
+        grfid_text = _format_nml_text(grfid)
+    else:
+        return ""
+
+    name_text = _format_nml_text(name) if isinstance(name, (str, bytes)) else '""'
+    desc_text = _format_nml_text(description) if isinstance(description, (str, bytes)) else '""'
+
+    lines = [
+        "grf {",
+        f"    grfid: {grfid_text};",
+        f"    name: {name_text};",
+        f"    desc: {desc_text};",
+        "    version: 1;",
+        "    min_compatible_version: 1;",
+        "}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def generate_industry_production_callback(
     node: Node,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
