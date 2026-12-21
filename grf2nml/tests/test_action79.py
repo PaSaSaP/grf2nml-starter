@@ -489,6 +489,86 @@ class IfGenerationTests(unittest.TestCase):
         self.assertIn("Unsupported condition type 0xFF", output)
         self.assertIn("skip 1", output)
 
+    def test_openttd_version_just_before_stable_greater_than(self):
+        """0x1057FFFF (just before stable 1.0.5) with '>' → '>= version_openttd(1, 0, 5)'."""
+        nodes = [make_if(sprite_number=100, condition=5, value=274202623)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output,
+            'if (openttd_version >= version_openttd(1, 0, 5)) { /* skip=1 sprites */ }\n',
+        )
+
+    def test_openttd_version_just_before_stable_less_than(self):
+        """0x1057FFFF with '<' → '< version_openttd(1, 0, 5)'."""
+        nodes = [make_if(sprite_number=100, condition=4, value=274202623)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output,
+            'if (openttd_version < version_openttd(1, 0, 5)) { /* skip=1 sprites */ }\n',
+        )
+
+    def test_openttd_version_just_before_stable_ge_not_convertible(self):
+        """0x1057FFFF with '>=' is not convertible (would include the unstable build)."""
+        nodes = [make_if(sprite_number=100, condition=3, value=274202623)]
+        output = _generate_if(nodes)
+        self.assertIn("openttd_version != 274202623", output)
+
+    def test_openttd_version_stable_release(self):
+        """0x10580000 (stable 1.0.5) keeps operator with version_openttd()."""
+        nodes = [make_if(sprite_number=100, condition=5, value=0x10580000)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output,
+            'if (openttd_version > version_openttd(1, 0, 5)) { /* skip=1 sprites */ }\n',
+        )
+
+    def test_openttd_version_stable_release_equal(self):
+        """0x10580000 (stable 1.0.5) with '==' → '== version_openttd(1, 0, 5)'."""
+        nodes = [make_if(sprite_number=100, condition=2, value=0x10580000)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output,
+            'if (openttd_version == version_openttd(1, 0, 5)) { /* skip=1 sprites */ }\n',
+        )
+
+    def test_openttd_version_stable_release_less_than(self):
+        """0x10580000 with '<' → '< version_openttd(1, 0, 5)'."""
+        nodes = [make_if(sprite_number=100, condition=4, value=0x10580000)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output,
+            'if (openttd_version < version_openttd(1, 0, 5)) { /* skip=1 sprites */ }\n',
+        )
+
+    def test_openttd_version_0_6_0_release(self):
+        """0x06080000 (stable 0.6.0) → version_openttd(0, 6, 0)."""
+        nodes = [make_if(sprite_number=100, condition=5, value=0x06080000)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output,
+            'if (openttd_version > version_openttd(0, 6, 0)) { /* skip=1 sprites */ }\n',
+        )
+
+    def test_openttd_version_nightly_not_convertible(self):
+        """0x06002C42 (0.6.0 nightly r11330) stays numeric."""
+        nodes = [make_if(sprite_number=100, condition=5, value=0x06002C42)]
+        output = _generate_if(nodes)
+        self.assertIn("openttd_version > 100674626", output)
+
+    def test_openttd_version_just_before_stable_build_not_max(self):
+        """0x1057FFFE (build != 0xFFFF) stays numeric."""
+        nodes = [make_if(sprite_number=100, condition=5, value=0x1057FFFE)]
+        output = _generate_if(nodes)
+        self.assertIn("openttd_version > 274202622", output)
+
+    def test_openttd_version_value_zero_stays_numeric(self):
+        """Value 0 stays numeric (not a valid version encoding)."""
+        nodes = [make_if(sprite_number=100, condition=5, value=0)]
+        output = _generate_if(nodes)
+        self.assertEqual(
+            output, 'if (openttd_version > 0) { /* skip=1 sprites */ }\n'
+        )
+
 
 class ActionTypeTests(unittest.TestCase):
 

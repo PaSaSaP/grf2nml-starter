@@ -54,6 +54,87 @@ GRFID_VAR = 88
 # Condition type for "greater than"
 CONDITION_GREATER_THAN = 0x05
 
+# Stable release flag value in the rS byte of openttd_version encoding.
+_OPENTTD_STABLE_FLAG = 8
+
+
+def _decode_openttd_version(value: int) -> dict[str, int] | None:
+    """Decode an openttd_version integer into its component fields.
+
+    The variable A1 (0xA1) stores the OpenTTD version as MmrSbbbb, encoded
+    in little-endian as bb bb rS Mm.  When read as a 32-bit integer:
+
+        value = (Mm << 24) | (rS << 16) | bbbb
+
+    Where:
+    - Mm byte: M (major) in high nibble, m (minor) in low nibble
+    - rS byte: r (revision) in high nibble, S (stable flag: 8 = release) in low nibble
+    - bbbb: 16-bit build value
+
+    Returns a dict with major, minor, revision, stable, build, or None if
+    the value cannot be decoded.
+    """
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not 0 <= value <= 0xFFFFFFFF:
+        return None
+
+    mm = (value >> 24) & 0xFF
+    rs = (value >> 16) & 0xFF
+    bbbb = value & 0xFFFF
+
+    return {
+        "major": mm >> 4,
+        "minor": mm & 0x0F,
+        "revision": rs >> 4,
+        "stable": rs & 0x0F,
+        "build": bbbb,
+    }
+
+
+def _format_openttd_version_comparison(
+    var_name: str, value: int, op: str
+) -> str | None:
+    """Try to format an openttd_version comparison using version_openttd().
+
+    Returns the full NML comparison expression, or None if the value cannot
+    be converted to a version_openttd() call.
+
+    Conversion rules:
+    - Stable release (S==8, build==0): keep operator, use version_openttd()
+    - Just before stable release (S!=8, build==0xFFFF):
+        * '>' becomes '>= version_openttd()' (operator changes)
+        * '<' stays '< version_openttd()'
+        * '>=' and '<=' not convertible
+    """
+    decoded = _decode_openttd_version(value)
+    if decoded is None:
+        return None
+
+    major = decoded["major"]
+    minor = decoded["minor"]
+    revision = decoded["revision"]
+    stable = decoded["stable"]
+    build = decoded["build"]
+
+    version_expr = f"version_openttd({major}, {minor}, {revision})"
+
+    # Case 1: Stable release (S==8, build==0) — direct equivalent.
+    if stable == _OPENTTD_STABLE_FLAG and build == 0:
+        return f"({var_name} {op} {version_expr})"
+
+    # Case 2: Just before a stable release (S!=8, build==0xFFFF).
+    # The next integer value is the stable release, so '>' becomes '>='.
+    if stable != _OPENTTD_STABLE_FLAG and build == 0xFFFF:
+        if op == ">":
+            return f"({var_name} >= {version_expr})"
+        if op == "<":
+            return f"({var_name} < {version_expr})"
+        # '>=' and '<=' are not convertible without changing semantics.
+        return None
+
+    return None
+
 
 # ---------------------------------------------------------------------------
 # Symbolic constant mapping for numeric comparison values
@@ -307,6 +388,14 @@ def format_condition(
         op = CONDITION_OPERATORS.get(condition_type)
         if op is None:
             return None
+
+        # Special handling for openttd_version: convert numeric thresholds
+        # to version_openttd() calls where possible.
+        if variable_id == OPENTTD_VERSION_VAR:
+            result = _format_openttd_version_comparison(var_name, value, op)
+            if result is not None:
+                return result
+
         value_expr = _format_value_with_constant(var_name, value)
         return f"({var_name} {op} {value_expr})"
 
