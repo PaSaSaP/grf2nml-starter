@@ -59,7 +59,17 @@ def build_error_statement(node: Node) -> str:
     lang = args.get("lang", 0x7F)
     message_id = args.get("message", 0xFF)
     text_param = args.get("text_param")
+    # Variant 2: if text_param is None/"None" but message contains raw bytes,
+    # use message as the text source (Action 0B: message field holds custom
+    # text when message-id==FF).
+    if text_param is None or text_param == "None":
+        message_raw = args.get("message")
+        if isinstance(message_raw, bytes):
+            text_param = message_raw
     params = args.get("params", [])
+
+    # Track if message_id arrived as raw bytes (variant 2: text in message field).
+    message_id_was_bytes = isinstance(message_id, bytes)
 
     if not isinstance(severity, int) or isinstance(severity, bool):
         return generate_stub(
@@ -71,6 +81,15 @@ def build_error_statement(node: Node) -> str:
     level = SEVERITY_MAP.get(severity_level, "NOTICE")
 
     # Bit 0x80 means fatal during initialisation; NML has no direct equivalent.
+
+    # Convert message_id bytes to 0xFF for downstream handling.
+    if not isinstance(message_id, int) or isinstance(message_id, bool):
+        if isinstance(message_id, bytes):
+            message_id = 0xFF
+        else:
+            return generate_stub(
+                node, reason=f"Unsupported message ID value: {message_id!r}"
+            )
 
     # Special case: FATAL + lang-id 0x7F + message-id 0xFF → direct text,
     # without the ErrorMessage comment.
@@ -84,17 +103,13 @@ def build_error_statement(node: Node) -> str:
         text_value = _decode_text_param(text_param)
         if text_value is not None:
             escaped_text = _escape_nml_string(text_value)
+            if message_id_was_bytes:
+                # Variant 2: message came as raw bytes — include params.
+                args_list = [f'"{escaped_text}"']
+                for i in range(min(2, len(params))):
+                    args_list.append(str(params[i]))
+                return f'error(FATAL, {", ".join(args_list)});\n'
             return f'error(FATAL, "{escaped_text}");\n'
-
-    # If the message id is not an int (e.g. a bytes custom string) treat it
-    # as the built-in fallback 0xFF, matching the historical behaviour.
-    if not isinstance(message_id, int) or isinstance(message_id, bool):
-        if isinstance(message_id, bytes):
-            message_id = 0xFF
-        else:
-            return generate_stub(
-                node, reason=f"Unsupported message ID value: {message_id!r}"
-            )
 
     error_args: list[str] = [level]
 
@@ -107,6 +122,13 @@ def build_error_statement(node: Node) -> str:
             error_args.append(str(params[i]))
     elif message_id == 0xFF:
         error_args.append("string(STR_ERROR_MESSAGE)")
+        # Variant 2: message came as raw bytes — use text_param directly.
+        if message_id_was_bytes:
+            text_value = _decode_text_param(text_param)
+            if text_value is not None:
+                error_args.append(f'"{text_value}"')
+            for i in range(min(2, len(params))):
+                error_args.append(str(params[i]))
     else:
         return generate_stub(
             node, reason=f"Unsupported error message ID: {message_id}"

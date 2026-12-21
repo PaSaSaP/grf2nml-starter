@@ -789,3 +789,75 @@ class ErrorMessageConvertTests(unittest.TestCase):
             '/// ErrorMessage: lang-id: 0x03, text: "Language 3"\n'
             "error(ERROR, string(STR_ERROR_MESSAGE));",
         )
+
+    def test_empty_bytes_text_fatal(self) -> None:
+        """Pusty text_param (b'') z FATAL → error(FATAL, ""), bez komentarza."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, "
+            "text_param=b'', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            'error(FATAL, "");\n',
+        )
+
+    def test_empty_string_text_fatal(self) -> None:
+        """Pusty text_param ("") z FATAL → error(FATAL, ""), bez komentarza."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, "
+            'text_param="", params=[])'
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            'error(FATAL, "");\n',
+        )
+
+    def test_none_text_param_not_empty(self) -> None:
+        """text_param=None nie jest traktowane jako pusty tekst — zachowuje komentarz i string(STR_ERROR_MESSAGE)."""
+        node = make_error_message(
+            "ErrorMessage(severity=3, lang=127, message=255, params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            '/// ErrorMessage: lang-id: 0x7F, text: ""\n'
+            "error(FATAL, string(STR_ERROR_MESSAGE));",
+        )
+
+    def test_text_in_message_field_fatal(self) -> None:
+        """Tekst w polu message (bytes), text_param=None → używa message jako tekstu."""
+        node = make_error_message(
+            "ErrorMessage(severity=131, lang=127, message=b'1.0.5', "
+            "text_param=None, params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            'error(FATAL, "1.0.5");\n',
+        )
+
+    def test_text_in_text_param_field_fatal(self) -> None:
+        """Tekst w polu text_param (bajty) z FATAL → używa text_param jako tekstu."""
+        node = make_error_message(
+            "ErrorMessage(severity=131, lang=127, message=255, "
+            "text_param=b'Test message', params=[])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            'error(FATAL, "Test message");\n',
+        )
+
+    def test_text_in_message_field_with_params(self) -> None:
+        """Tekst w message z parametrami → text z message, params dołączone."""
+        node = make_error_message(
+            "ErrorMessage(severity=131, lang=127, message=b'1.0.5', "
+            "text_param=None, params=[1, 2])"
+        )
+        output = generate_error_message(node, [node])
+        self.assertEqual(
+            output,
+            'error(FATAL, "1.0.5", 1, 2);\n',
+        )
