@@ -55,6 +55,7 @@ def make_define(source: str) -> Node:
     call = ast.parse(source).body[0].value
     return Node("Define", None, call, 1, source)
 
+
 def make_node(source: str, line: int = 1) -> Node:
     statement = ast.parse(source).body[0]
     if isinstance(statement, ast.Assign):
@@ -64,7 +65,6 @@ def make_node(source: str, line: int = 1) -> Node:
         name = None
         call = statement.value
     return Node(call.func.id, name, call, line, source)
-
 class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     def test_expands_industry_action3_dispatcher_into_graphics_callbacks(self) -> None:
@@ -391,7 +391,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         output = generate_node(action3, [action3])
 
-        self.assertIn("TODO: Action3", output)
+        self.assertIn("item(FEAT_RAILTYPES, item_1, 1) {", output)
+        self.assertIn("/// TODO: Unresolved Action2 switch reference", output)
+        self.assertNotIn("generate_stub", output)
 
     def test_maps_extra_callback_info_from_action3_callbacks(self) -> None:
         source = "\n".join(
@@ -816,3 +818,223 @@ class DirectReturnValueConversionTests(unittest.TestCase):
         )
         output = generate_node(action3, [dispatcher, action3])
         self.assertIn("anim_next_frame: return CB_RESULT_NEXT_FRAME;", output)
+
+
+class ConvertDispatcherAction3Tests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_train_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_TRAINS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("random_trigger: cb_random_trigger_switch_veh_ref_241_1;", output)
+        self.assertIn("default: return 0;", output)
+        self.assertIn("item(FEAT_TRAINS, item_1, 1) {", output)
+
+    def test_convert_rv_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=RV, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=RV, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=RV, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_ROADVEHS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("random_trigger: cb_random_trigger_switch_veh_ref_241_1;", output)
+        self.assertIn("item(FEAT_ROADVEHS, item_1, 1) {", output)
+
+    def test_convert_ship_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=SHIP, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=SHIP, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=SHIP, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_SHIPS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("random_trigger: cb_random_trigger_switch_veh_ref_241_1;", output)
+        self.assertIn("item(FEAT_SHIPS, item_1, 1) {", output)
+
+    def test_convert_aircraft_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=AIRCRAFT, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=AIRCRAFT, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=AIRCRAFT, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_AIRCRAFT, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("random_trigger: cb_random_trigger_switch_veh_ref_241_1;", output)
+        self.assertIn("item(FEAT_AIRCRAFT, item_1, 1) {", output)
+
+    def test_convert_station_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=STATION, ref_id=240, related_scope=False, code='current_callback', ranges={19: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=STATION, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=STATION, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_STATIONS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("availability: cb_availability_switch_sta_ref_241_1;", output)
+        self.assertIn("item(FEAT_STATIONS, item_1, 1) {", output)
+
+    def test_convert_house_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=HOUSE, ref_id=240, related_scope=False, code='current_callback', ranges={23: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=HOUSE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_HOUSES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("construction_check: cb_construction_check_switch_obj_ref_241_1;", output)
+        self.assertIn("item(FEAT_HOUSES, item_1, 1) {", output)
+
+    def test_convert_object_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=OBJECT, ref_id=240, related_scope=False, code='current_callback', ranges={0x157: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=OBJECT, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=OBJECT, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_OBJECTS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("tile_check: cb_tile_check_switch_obj_ref_241_1;", output)
+        self.assertIn("item(FEAT_OBJECTS, item_1, 1) {", output)
+
+    def test_convert_airport_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=AIRPORT, ref_id=240, related_scope=False, code='current_callback', ranges={341: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=AIRPORT, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=AIRPORT, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_AIRPORTS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("additional_text: cb_additional_text_switch_feat_airports_ref_241_1;", output)
+        self.assertIn("item(FEAT_AIRPORTS, item_1, 1) {", output)
+
+    def test_convert_canal_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=CANAL, ref_id=240, related_scope=False, code='current_callback', ranges={327: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=CANAL, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=CANAL, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_CANALS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("sprite_offset: cb_sprite_offset_switch_feat_canals_ref_241_1;", output)
+        self.assertIn("item(FEAT_CANALS, item_1, 1) {", output)
+
+    def test_convert_road_stop_dispatcher(self) -> None:
+        source = """ref_240_1 = Switch(feature=ROAD_STOP, ref_id=240, related_scope=False, code='current_callback', ranges={19: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=ROAD_STOP, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=ROAD_STOP, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_ROADSTOPS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("availability: cb_availability_switch_feat_roadstops_ref_241_1;", output)
+        self.assertIn("item(FEAT_ROADSTOPS, item_1, 1) {", output)
+
+    def test_convert_industry_dispatcher_still_works(self) -> None:
+        source = """ref_240_1 = Switch(feature=INDUSTRY, ref_id=240, related_scope=False, code='current_callback', ranges={40: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=INDUSTRY, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=INDUSTRY, wagon_override=False, ids=[29], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_INDUSTRIES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("location_check: cb_location_check_switch_ind_ref_241_1;", output)
+        self.assertIn("item(FEAT_INDUSTRIES, industry_29, 29) {", output)
+
+    def test_convert_industry_tile_dispatcher_still_works(self) -> None:
+        source = """ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, related_scope=False, code='current_callback', ranges={0x27: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=INDUSTRY_TILE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[175], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_INDUSTRYTILES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("anim_speed: cb_anim_speed_switch_it_ref_241_1;", output)
+        self.assertIn("item(FEAT_INDUSTRYTILES, industry_tile_175, 175) {", output)
+
+
+class ConvertDispatcherNoCallbackNamesTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_railtype_dispatcher_with_todo_comments(self) -> None:
+        source = """ref_240_1 = Switch(feature=RAILTYPE, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=RAILTYPE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=RAILTYPE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_RAILTYPES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("/// TODO: No unique NML callback name for FEAT_RAILTYPES callback ID 0x1", output)
+        self.assertIn("item(FEAT_RAILTYPES, item_1, 1) {", output)
+
+    def test_convert_roadtype_dispatcher_with_todo_comments(self) -> None:
+        source = """ref_240_1 = Switch(feature=ROADTYPE, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=ROADTYPE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=ROADTYPE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_ROADTYPES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("/// TODO: No unique NML callback name for FEAT_ROADTYPES callback ID 0x1", output)
+        self.assertIn("item(FEAT_ROADTYPES, item_1, 1) {", output)
+
+    def test_convert_tramtype_dispatcher_with_todo_comments(self) -> None:
+        source = """ref_240_1 = Switch(feature=TRAMTYPE, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAMTYPE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=TRAMTYPE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_TRAMTYPES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("/// TODO: No unique NML callback name for FEAT_TRAMTYPES callback ID 0x1", output)
+        self.assertIn("item(FEAT_TRAMTYPES, item_1, 1) {", output)
+
+    def test_convert_badge_dispatcher_with_todo_comments(self) -> None:
+        source = """ref_240_1 = Switch(feature=BADGE, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=BADGE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=BADGE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("switch(FEAT_BADGES, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("/// TODO: No unique NML callback name for FEAT_BADGES callback ID 0x1", output)
+        self.assertIn("item(FEAT_BADGES, item_1, 1) {", output)
+
+
+class ConvertDispatcherNotRecognizedTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_dispatcher_not_recognized_when_code_is_not_current_callback(self) -> None:
+        source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='extra_callback_info2', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_240_1, current_callback)", output)
+        self.assertIn("item(FEAT_TRAINS, item_1, 1) {", output)
+
+    def test_convert_dispatcher_not_recognized_when_default_is_not_switch(self) -> None:
+        source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={}, default=CB(0))
+"""
+        output = self._convert(source)
+        self.assertNotIn("random_trigger:", output)
+        self.assertIn("item(FEAT_TRAINS, item_1, 1) {", output)
+        self.assertIn("default: return 0;", output)
+
+    def test_convert_dispatcher_not_recognized_for_unknown_feature(self) -> None:
+        source = """ref_240_1 = Switch(feature=UNKNOWN_FEATURE, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=UNKNOWN_FEATURE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=UNKNOWN_FEATURE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("TODO: Action3", output)
+
+    def test_convert_dispatcher_not_recognized_when_no_default(self) -> None:
+        source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1})
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={})
+"""
+        output = self._convert(source)
+        self.assertNotIn("random_trigger:", output)
+        self.assertIn("item(FEAT_TRAINS, item_1, 1) {", output)
+        self.assertIn("/// TODO: FEAT_TRAINS Action3 has no default target", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

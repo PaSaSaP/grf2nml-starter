@@ -391,9 +391,6 @@ def generate_action3(
         return generate_stub(node)
 
     callback_names = ACTION3_CALLBACK_NAMES.get(feature, {})
-    # Cargo-mapped feature graphics need their own Action3 mapping path.
-    if feature != "FEAT_INDUSTRIES" and not callback_names:
-        return generate_stub(node)
 
     dispatcher = _action3_dispatcher(
         node,
