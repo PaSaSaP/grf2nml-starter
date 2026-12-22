@@ -14,6 +14,7 @@ FEATURE_NAMES = {
     "CANAL": "FEAT_CANALS",
     "HOUSE": "FEAT_HOUSES",
     "INDUSTRY": "FEAT_INDUSTRIES",
+    "INDUSTRIES": "FEAT_INDUSTRIES",
     "INDUSTRY_TILE": "FEAT_INDUSTRYTILES",
     "CARGO": "FEAT_CARGOS",
     "AIRPORT": "FEAT_AIRPORTS",
@@ -57,6 +58,30 @@ ACTION2_FEATURE_PARENTS = {
     "FEAT_AIRPORTTILES": "FEAT_AIRPORTS",
     "FEAT_ROADSTOPS": "FEAT_TOWNS",
 }
+
+# Features whose callbacks use extra_callback_info as a cargo-ID field.
+VEHICLE_FEATURE_NAMES = (
+    "FEAT_TRAINS",
+    "FEAT_ROADVEHS",
+    "FEAT_SHIPS",
+    "FEAT_AIRCRAFT",
+)
+
+# Deklaratywne mapowanie: nazwa callbacka -> (dopuszczalne feature, var, start, mask, nazwa zmiennej globalnej).
+# Switch cuyo kod wycina dokładnie ten wycinek zmiennej, a zakresy są liczbowymi
+# ID ładunków, jest zamieniany na etykiety cargotable gdy cargo_labels jest podane.
+CARGO_ID_CALLBACK_EXTRACTIONS: dict[
+    str, tuple[tuple[str, ...], int, int, int, str]
+] = {
+    "stop_accept_cargo": (("FEAT_INDUSTRIES",), 0x18, 0, 0xFF, "extra_callback_info2"),
+    "refit": (VEHICLE_FEATURE_NAMES, 0x18, 0, 0xFF, "extra_callback_info2"),
+    "refit_cost": (VEHICLE_FEATURE_NAMES, 0x10, 0, 0xFF, "extra_callback_info1"),
+}
+
+# Kompatybilność wsteczna: zbiór nazw callbacków z cargo ID extraction.
+INDUSTRY_CARGO_ID_CALLBACK_NAMES = frozenset(
+    CARGO_ID_CALLBACK_EXTRACTIONS.keys()
+)
 
 FEATURE_ABBREVIATIONS: dict[str, str] = {
     "FEAT_INDUSTRYTILES": "it",

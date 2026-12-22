@@ -6,6 +6,7 @@ import re
 
 from .ast_helpers import _ast_integer
 from .comments import _feature, _mark_generator_comments
+from .constants import CARGO_ID_CALLBACK_EXTRACTIONS
 from .expressions import (
     _action2_variable_feature,
     _constant_context_for_expression,
@@ -20,6 +21,7 @@ from .callback_results import apply_callback_return_codes
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
 from .variable_sizes import resolve_size_override_set
+from ..cargotable import resolve_cargo_label
 from ..project_logging import get_logger
 from ..parser import Node, _literal
 from .variables import _parse_var_spec
@@ -86,6 +88,71 @@ def _switch_return_value(
             return f"// TODO: Cannot decode Ref value: {call}"
         return f"return {call};"
     return f"// TODO: Cannot decode switch return: {ast.unparse(value)}"
+
+
+def _is_cargo_id_extraction_expression(
+    code: object, spec: tuple[int, int, int, str] | None = None
+) -> bool:
+    if not isinstance(code, str) or spec is None:
+        return False
+    variable_id, start, mask, name = spec
+    # Direct getbits form: getbits(<name>, start, width)
+    try:
+        expression = ast.parse(code, mode="eval").body
+    except SyntaxError:
+        expression = None
+    if expression is not None and isinstance(expression, ast.Call):
+        if (
+            isinstance(expression.func, ast.Name)
+            and expression.func.id == "getbits"
+            and len(expression.args) == 3
+        ):
+            first_arg, offset_arg, width_arg = expression.args
+            if (
+                isinstance(first_arg, ast.Name)
+                and first_arg.id == name
+                and _ast_integer(offset_arg) == start
+                and _ast_integer(width_arg) == mask.bit_length()
+            ):
+                return True
+    # var form: var(0x18, shift=0, and=0xff)
+    parsed = _parse_var_spec(code, default_mask=mask)
+    if parsed is not None:
+        parsed_id, parsed_start, parsed_mask, _param, mask_explicit = parsed
+        if (
+            parsed_id == variable_id
+            and parsed_start == start
+            and parsed_mask == mask
+            and mask_explicit
+        ):
+            return True
+    return False
+
+
+def _cargo_id_extraction_for_callback(
+    callback_name: str | None, feature: str
+) -> tuple[int, int, int, str] | None:
+    if not callback_name:
+        return None
+    entry = CARGO_ID_CALLBACK_EXTRACTIONS.get(callback_name)
+    if entry is None:
+        return None
+    features, variable_id, start, mask, name = entry
+    if feature not in features:
+        return None
+    return variable_id, start, mask, name
+
+
+def _cargo_id_extraction_for_callbacks(
+    callback_names: frozenset[str] | None, feature: str
+) -> tuple[int, int, int, str] | None:
+    if not callback_names:
+        return None
+    for name in callback_names:
+        spec = _cargo_id_extraction_for_callback(name, feature)
+        if spec is not None:
+            return spec
+    return None
 
 
 def _switch_range_key(
@@ -394,6 +461,10 @@ def generate_switch(
 
     feature = _feature(args.get("feature", "UNKNOWN"))
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
+    cargo_extraction_spec = _cargo_id_extraction_for_callbacks(
+        callback_names, feature
+    )
+    is_cargo_callback = cargo_extraction_spec is not None
     variable_feature = _action2_variable_feature(feature, scope)
     expr_acceptance_cargo_ids = (
         acceptance_cargo_ids if feature == "FEAT_INDUSTRIES" else None
@@ -521,6 +592,21 @@ def generate_switch(
                     scaled_bounds_seen.append(scaled_bounds)
                 else:
                     key_text = _switch_range_key(key_node, code_constant_context)
+                    if (
+                        is_cargo_callback
+                        and cargo_labels is not None
+                        and _is_cargo_id_extraction_expression(
+                            code, cargo_extraction_spec
+                        )
+                    ):
+                        integer = _ast_integer(key_node)
+                        if integer is not None:
+                            key_text, _replaced = resolve_cargo_label(
+                                cargo_labels,
+                                integer,
+                                quoted=False,
+                                fallback=key_text,
+                            )
                 return_value = _switch_return_value(
                     value_node,
                     action2_nodes_by_name,
