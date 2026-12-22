@@ -28,6 +28,24 @@ from .sprites import (
 from .switches import generate_switch
 
 
+def _determinable_industry_cargo_ids(
+    industry_cargos: dict[int, dict[str, list[int]] | None] | None,
+) -> tuple[list[int] | None, list[int] | None]:
+    """Return cargo ID lists for a shared industry switch.
+
+    Cargo tokens are only unambiguous when the GRF defines exactly one
+    industry that supplies both acceptance and production cargo lists;
+    otherwise the switch may serve multiple industries and the tokens
+    must remain placeholders.
+    """
+    if not industry_cargos or len(industry_cargos) != 1:
+        return None, None
+    info = next(iter(industry_cargos.values()))
+    if not info:
+        return None, None
+    return info.get("acceptance_cargo_ids"), info.get("production_cargo_ids")
+
+
 def generate_node(
     node: Node,
     all_nodes: list[Node],
@@ -135,6 +153,9 @@ def generate_node(
             raw_names = switch_callback_names.get(node.name)
             if raw_names is not None and None not in raw_names:
                 callback_names = frozenset(raw_names)
+        acceptance_cargo_ids, production_cargo_ids = _determinable_industry_cargo_ids(
+            industry_cargos
+        )
         return generate_switch(
             node,
             contexts,
@@ -144,6 +165,8 @@ def generate_node(
             size_config=size_overrides,
             callback_names=callback_names,
             object_new_names=object_new_names,
+            acceptance_cargo_ids=acceptance_cargo_ids,
+            production_cargo_ids=production_cargo_ids,
         )
 
     if kind == "RandomSwitch":

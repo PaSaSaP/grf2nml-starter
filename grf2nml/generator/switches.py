@@ -374,6 +374,8 @@ def generate_switch(
     size_config=None,
     callback_names: frozenset[str] | None = None,
     object_new_names: dict[str, str] | None = None,
+    acceptance_cargo_ids: list[int] | None = None,
+    production_cargo_ids: list[int] | None = None,
 ) -> str:
     size_overrides = resolve_size_override_set(size_config)
     action2_tables = (
@@ -393,6 +395,12 @@ def generate_switch(
     feature = _feature(args.get("feature", "UNKNOWN"))
     scope = "PARENT" if args.get("related_scope") is True else "SELF"
     variable_feature = _action2_variable_feature(feature, scope)
+    expr_acceptance_cargo_ids = (
+        acceptance_cargo_ids if feature == "FEAT_INDUSTRIES" else None
+    )
+    expr_production_cargo_ids = (
+        production_cargo_ids if feature == "FEAT_INDUSTRIES" else None
+    )
     original_switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
     switch_name = (
         object_new_names.get(original_switch_name, original_switch_name)
@@ -564,6 +572,8 @@ def generate_switch(
             variable_index=variable_index,
             action2_tables=action2_tables,
             format_store_condition=store_condition,
+            acceptance_cargo_ids=expr_acceptance_cargo_ids,
+            production_cargo_ids=expr_production_cargo_ids,
         )
         range_entries = optimized_range_entries or []
         range_entries = [
@@ -582,6 +592,8 @@ def generate_switch(
             variable_index=variable_index,
             action2_tables=action2_tables,
             format_store_condition=store_condition,
+            acceptance_cargo_ids=expr_acceptance_cargo_ids,
+            production_cargo_ids=expr_production_cargo_ids,
         )
 
     range_entries = [

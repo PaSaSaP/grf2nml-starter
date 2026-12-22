@@ -3,7 +3,7 @@
 import ast
 import re
 
-from ..cargotable import CargoTable, _coerce_cargo_table
+from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
 from .ast_helpers import (
     _ast_integer,
     _decode_action2_parameter,
@@ -702,6 +702,61 @@ def _is_store_condition(code: object) -> bool:
     return _contains_store_or_assignment(code)
 
 
+_CARGO_TOKEN_RE = re.compile(r"\b(CARGO_INPUT|CARGO_OUTPUT)_(\d+)\b")
+
+
+def _map_cargo_token(
+    token: str,
+    acceptance_cargo_ids: list[int] | None,
+    production_cargo_ids: list[int] | None,
+    cargo_labels: CargoTable | dict[int, str] | None,
+) -> str:
+    """Map a CARGO_INPUT_N/CARGO_OUTPUT_N token to a cargo label.
+
+    N is 1-based: INPUT_N uses ``acceptance_cargo_ids[N-1]`` and
+    OUTPUT_N uses ``production_cargo_ids[N-1]`` (the same position
+    semantics as the produce() mapping). Returns the original token when
+    the cargo list is missing, the index is out of range, the cargo id is
+    not an integer, or the cargotable has no label for it.
+    """
+    match = re.fullmatch(r"CARGO_(INPUT|OUTPUT)_(\d+)", token)
+    if match is None:
+        return token
+    kind, index = match.group(1), int(match.group(2))
+    cargo_ids = acceptance_cargo_ids if kind == "INPUT" else production_cargo_ids
+    if not cargo_ids or index - 1 >= len(cargo_ids):
+        return token
+    cargo_id = cargo_ids[index - 1]
+    if not isinstance(cargo_id, int) or isinstance(cargo_id, bool):
+        return token
+    text, replaced = resolve_cargo_label(
+        cargo_labels, cargo_id, quoted=True, fallback=""
+    )
+    if not replaced:
+        return token
+    return text
+
+
+def _map_cargo_tokens_in_expr(
+    expression: str,
+    acceptance_cargo_ids: list[int] | None,
+    production_cargo_ids: list[int] | None,
+    cargo_labels: CargoTable | dict[int, str] | None,
+) -> str:
+    """Replace every resolvable CARGO_INPUT_N/CARGO_OUTPUT_N token."""
+    if acceptance_cargo_ids is None and production_cargo_ids is None:
+        return expression
+    return _CARGO_TOKEN_RE.sub(
+        lambda match: _map_cargo_token(
+            match.group(0),
+            acceptance_cargo_ids,
+            production_cargo_ids,
+            cargo_labels,
+        ),
+        expression,
+    )
+
+
 def _format_switch_expression(
     code: object,
     feature: str = "",
@@ -717,6 +772,8 @@ def _format_switch_expression(
     | None = None,
     action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
     format_store_condition: bool = False,
+    acceptance_cargo_ids: list[int] | None = None,
+    production_cargo_ids: list[int] | None = None,
 ) -> tuple[str, str | None]:
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
@@ -746,6 +803,8 @@ def _format_switch_expression(
                 action2_tables,
                 format_store_condition=format_store_condition
                 and _contains_store_or_assignment(statement),
+                acceptance_cargo_ids=acceptance_cargo_ids,
+                production_cargo_ids=production_cargo_ids,
             )[0]
             for index, statement in enumerate(statements)
         ]
@@ -767,6 +826,13 @@ def _format_switch_expression(
             rf"\b{re.escape(old_name)}\b",
             modern_expression,
             expression,
+        )
+    if acceptance_cargo_ids is not None or production_cargo_ids is not None:
+        expression = _map_cargo_tokens_in_expr(
+            expression,
+            acceptance_cargo_ids,
+            production_cargo_ids,
+            table,
         )
     expression = _format_va2_variable_names(
         expression, lookup_feature, action2_tables
