@@ -52,6 +52,7 @@ grf2nml_starter/                 # repository root / working directory
 | `project_logging.py` | Logging + progress | `setup_logging()`, `get_logger()`, `Progress` (single-line terminal progress) | production |
 | `cargotable.py` | Cargo label table | `CargoTable`, `parse_cargotable()`, `load_cargotable()`, `resolve_cargo_label()` | production |
 | `generator/__init__.py` | Re-export surface | Re-exports all public names from generator sub-modules | production |
+| `generator/constants.py` | Static mapping data | `FEATURE_NAMES`, `ACTION3_FEATURE_NAMES`, `DEFINE_PROPERTY_MAP`, `INDUSTRY_*_MAP/FLAGS`, `BITMASK_PROPERTIES`, `CARGO_ACCEPTANCE_PROPERTIES`, `CONSTANT_CONTEXT_PREFIXES`, `VARIABLE_CONSTANT_CONTEXTS`, `SOURCE_ZOOM_LEVELS`, `GLOBAL_SPRITE_NAMES`, `SPRITE_PALETTE_NAMES`, `ACTION2_FEATURE_PARENTS`, `FEATURE_ABBREVIATIONS`, `CARGO_ID_CALLBACK_EXTRACTIONS` | production |
 | `generator/core.py` | Node dispatch | `generate_node()` — routes each `Node.kind` to the right generator | production |
 | `generator/defines.py` | Define -> item/property | `generate_define()`, `_generate_industry_define()`, `generate_industry_production_callback()`, cargo/type decoding helpers | production |
 | `generator/action3.py` | Action3 -> graphics/callbacks | `generate_action3()`, `_action3_target()`, `_action3_dispatcher()`, callback-context collection (`_collect_switch_callback_contexts`, `_collect_switch_callback_names`, `_collect_object_callback_names`, `_build_object_new_names`) | production |
@@ -273,7 +274,7 @@ The generator prefers Action2 table entries over VA2 entries; VA2 entries produc
 
 ### 4.4 Potential problems needing analysis
 
-- `constants.py` and `generator.py` both define overlapping constant tables (`FEATURE_NAMES`, `DEFINE_PROPERTY_MAP`, `BITMASK_PROPERTIES`, `INDUSTRY_*` maps). `generator/__init__.py` imports from `.constants`, but `generator.py` module-level copies also exist — risk of divergence.
+- Wszystkie stałe mapowania żyją w `generator/constants.py`; `generator/__init__.py` re-exportuje je na poziomie pakietu. Brak nakładających się kopii.
 - Cargo class flags / cargo callbacks (`CARGO_CB_PROFIT`, `CARGO_CB_STATION_RATING`) are defined in `global_constants.py` but not used by the generator.
 - No validation that generated NML compiles with the NML compiler; output must be manually reviewed.
 
@@ -341,7 +342,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 348 tests, 1047 subtests pass (as of this writing).
+- 622 tests, 1066 subtests pass (as of this writing).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
 - Coverage is strongest for: defines (industry/industry-tile), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
 - Weak or absent coverage for: Action3 cargo-specific paths, most Action0 feature defines, end-to-end NML compilation, round-trip fidelity.

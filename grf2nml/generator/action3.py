@@ -126,20 +126,6 @@ def _action3_dispatcher(
         (keyword.value for keyword in dispatcher.call.keywords if keyword.arg == "ranges"),
         None,
     )
-    if not isinstance(ranges_node, ast.Dict):
-        return default_node.id, [], next(
-            (
-                keyword.value
-                for keyword in dispatcher.call.keywords
-                if keyword.arg == "default"
-            ),
-            None,
-        )
-
-    ranges = []
-    for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
-        if key_node is not None:
-            ranges.append((key_node, value_node))
     dispatcher_default = next(
         (
             keyword.value
@@ -148,6 +134,13 @@ def _action3_dispatcher(
         ),
         None,
     )
+    if not isinstance(ranges_node, ast.Dict):
+        return default_node.id, [], dispatcher_default
+
+    ranges = []
+    for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+        if key_node is not None:
+            ranges.append((key_node, value_node))
     return default_node.id, ranges, dispatcher_default
 
 
@@ -513,13 +506,17 @@ def generate_action3(
     return _mark_generator_comments("\n".join(lines))
 
 
-def _walk_action2_contexts(
+def _walk_action2_graph(
     root_name: str,
     nodes_by_name: dict[str, Node],
     action2_by_ref_id: dict[int, list[str]],
-    contexts_by_action2: dict[str, list[dict[str, str] | None]],
-    context: dict[str, str] | None,
+    on_node,
 ) -> None:
+    """Walk the Action2 graph starting from *root_name* using stack-based DFS.
+
+    *on_node(current_name)* is called for every visited Action2 node.  The
+    caller owns any collection/accumulation via closure.
+    """
     stack = [root_name]
     visited: set[str] = set()
     while stack:
@@ -530,7 +527,7 @@ def _walk_action2_contexts(
         candidate = nodes_by_name.get(current_name)
         if candidate is None or not is_action2_node(candidate):
             continue
-        contexts_by_action2.setdefault(current_name, []).append(context)
+        on_node(current_name)
         for keyword in candidate.call.keywords:
             if keyword.arg == "default":
                 target = resolve_action2_name(
@@ -554,10 +551,17 @@ def _walk_action2_contexts(
                         stack.append(target)
 
 
-def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
-    if feature == "FEAT_INDUSTRIES":
-        return INDUSTRY_CALLBACK_NAMES.get(callback_id)
-    return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
+def _walk_action2_contexts(
+    root_name: str,
+    nodes_by_name: dict[str, Node],
+    action2_by_ref_id: dict[int, list[str]],
+    contexts_by_action2: dict[str, list[dict[str, str] | None]],
+    context: dict[str, str] | None,
+) -> None:
+    def on_node(current_name: str) -> None:
+        contexts_by_action2.setdefault(current_name, []).append(context)
+
+    _walk_action2_graph(root_name, nodes_by_name, action2_by_ref_id, on_node)
 
 
 def _walk_action2_callback_names(
@@ -567,38 +571,16 @@ def _walk_action2_callback_names(
     names_by_action2: dict[str, set[str | None]],
     callback_name: str | None,
 ) -> None:
-    stack = [root_name]
-    visited: set[str] = set()
-    while stack:
-        current_name = stack.pop()
-        if current_name in visited:
-            continue
-        visited.add(current_name)
-        candidate = nodes_by_name.get(current_name)
-        if candidate is None or not is_action2_node(candidate):
-            continue
+    def on_node(current_name: str) -> None:
         names_by_action2.setdefault(current_name, set()).add(callback_name)
-        for keyword in candidate.call.keywords:
-            if keyword.arg == "default":
-                target = resolve_action2_name(
-                    keyword.value, nodes_by_name, action2_by_ref_id
-                )
-                if target is not None:
-                    stack.append(target)
-            elif keyword.arg == "ranges" and isinstance(keyword.value, ast.Dict):
-                for value_node in keyword.value.values:
-                    target = resolve_action2_name(
-                        value_node, nodes_by_name, action2_by_ref_id
-                    )
-                    if target is not None:
-                        stack.append(target)
-            elif keyword.arg == "groups" and isinstance(keyword.value, ast.List):
-                for element in keyword.value.elts:
-                    target = resolve_action2_name(
-                        element, nodes_by_name, action2_by_ref_id
-                    )
-                    if target is not None:
-                        stack.append(target)
+
+    _walk_action2_graph(root_name, nodes_by_name, action2_by_ref_id, on_node)
+
+
+def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
+    if feature == "FEAT_INDUSTRIES":
+        return INDUSTRY_CALLBACK_NAMES.get(callback_id)
+    return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
 
 
 def _collect_switch_callback_names(
