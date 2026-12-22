@@ -676,6 +676,29 @@ def _follow_produce_256_ticks_path(
     return reachable[0][0] if reachable else None
 
 
+def _merge_object_properties(
+    existing: dict[str, object] | None,
+    new: dict[str, object],
+) -> dict[str, object]:
+    """Merge two property dicts for the same (feature, id) object.
+
+    Earlier definitions take precedence: a later Define may only fill in
+    properties that the earlier ones did not specify. This matches the
+    decompiled-GRF pattern where several Define blocks describe different
+    properties of the same object. ``None`` values are treated as "not
+    specified" and are filled by the other side. The merge is shallow and
+    keyed by property name; it is the single shared aggregation point used
+    for every feature that needs complete object data.
+    """
+    if existing is None:
+        return dict(new)
+    merged = dict(existing)
+    for key, value in new.items():
+        if merged.get(key) is None and value is not None:
+            merged[key] = value
+    return merged
+
+
 def convert(
     input_path: str,
     output_path: str,
@@ -797,27 +820,13 @@ def convert(
             decoded = _decode_industry_cargos(acceptance_value, 4, 3)
             if decoded is not None:
                 acceptance_cargo_ids = decoded
-        existing = industry_cargos.get(industry_id)
-        if existing is None:
-            industry_cargos[industry_id] = {
-                "production_cargo_ids": production_cargo_ids,
-                "acceptance_cargo_ids": acceptance_cargo_ids,
-            }
-        else:
-            # Earlier Define blocks take precedence; a later Define only fills
-            # in properties that the earlier ones did not specify. This matches
-            # the decompiled-GRF pattern where several Define blocks describe
-            # different properties of the same industry.
-            if (
-                existing["production_cargo_ids"] is None
-                and production_cargo_ids is not None
-            ):
-                existing["production_cargo_ids"] = production_cargo_ids
-            if (
-                existing["acceptance_cargo_ids"] is None
-                and acceptance_cargo_ids is not None
-            ):
-                existing["acceptance_cargo_ids"] = acceptance_cargo_ids
+        new_props = {
+            "production_cargo_ids": production_cargo_ids,
+            "acceptance_cargo_ids": acceptance_cargo_ids,
+        }
+        industry_cargos[industry_id] = _merge_object_properties(
+            industry_cargos.get(industry_id), new_props
+        )
 
     # Callback-to-industry linkage: build the graph once and memoize one
     # analysis per node instead of per-Action3 exploration.
