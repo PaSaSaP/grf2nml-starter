@@ -142,6 +142,10 @@ _CALLBACK_RESULT_CODES_BASE: dict[str, dict[int, str]] = {
 
 CALLBACK_RESULT_CODES = _CALLBACK_RESULT_CODES_BASE
 
+_HEX_FORMAT_CALLBACK_NAMES = frozenset({"cargo_amount_accept"})
+_HEX_FORMAT_WIDTH = 2
+_HEX_FORMAT_MIN_VALUE = 1
+
 _RETURN_STATEMENT = re.compile(r"return\s+(?P<expression>[^;]+);")
 
 
@@ -276,6 +280,19 @@ def callback_return_constant(
     return constants.pop()
 
 
+def _format_hex_return(
+    value: int,
+    callback_names: Collection[str] | None,
+) -> str | None:
+    if not callback_names:
+        return None
+    if not all(name in _HEX_FORMAT_CALLBACK_NAMES for name in callback_names):
+        return None
+    if value < _HEX_FORMAT_MIN_VALUE:
+        return None
+    return f"0x{value:0{_HEX_FORMAT_WIDTH}X}"
+
+
 def apply_callback_return_codes(
     return_value: str,
     callback_names: Collection[str] | None,
@@ -311,4 +328,7 @@ def apply_callback_return_codes(
     formatted = _format_production_return(value, callback_names)
     if formatted is not None:
         return f"return {formatted};"
+    hex_formatted = _format_hex_return(value, callback_names)
+    if hex_formatted is not None:
+        return f"return {hex_formatted};"
     return return_value

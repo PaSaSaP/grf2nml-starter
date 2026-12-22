@@ -1036,5 +1036,83 @@ Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={})
         self.assertIn("/// TODO: FEAT_TRAINS Action3 has no default target", output)
 
 
+class ConvertCargoAmountAcceptHexTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_cargo_amount_accept_hex_formatting(self) -> None:
+        source = """ref_dispatcher = Switch(feature=INDUSTRY_TILE, ref_id=255, related_scope=False, code='current_callback', ranges={0x2B: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=INDUSTRY_TILE, ref_id=242, related_scope=False, code='getbits(LOAD_PERM(0x0), 0, 3)', ranges={1: CB(8), 2: CB(128), 3: CB(136), 4: CB(2048), 5: CB(2056), 6: CB(2176), 7: CB(2184)}, default=CB(0))
+Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("cb_cargo_amount_accept_switch_it_ref_242_1", output)
+        self.assertIn("switch(FEAT_INDUSTRYTILES, SELF, cb_cargo_amount_accept_switch_it_ref_242_1, getbits(LOAD_PERM(0x0), 0, 3))", output)
+        self.assertIn("1: return 0x08;", output)
+        self.assertIn("2: return 0x80;", output)
+        self.assertIn("3: return 0x88;", output)
+        self.assertIn("4: return 0x800;", output)
+        self.assertIn("5: return 0x808;", output)
+        self.assertIn("6: return 0x880;", output)
+        self.assertIn("7: return 0x888;", output)
+        self.assertIn("return 0;", output)
+        self.assertNotIn("return 8;", output)
+        self.assertNotIn("return 128;", output)
+
+    def test_convert_cargo_amount_accept_default_return_zero_preserved(self) -> None:
+        source = """ref_dispatcher = Switch(feature=INDUSTRY_TILE, ref_id=255, related_scope=False, code='current_callback', ranges={0x2B: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=INDUSTRY_TILE, ref_id=242, related_scope=False, code='getbits(LOAD_PERM(0x0), 0, 3)', ranges={1: CB(8)}, default=CB(0))
+Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("1: return 0x08;", output)
+        self.assertIn("    return 0;", output)
+        self.assertNotIn("return 0x00;", output)
+
+
+class ConvertCargoAmountAcceptRegressionTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_other_callback_stays_decimal(self) -> None:
+        source = """ref_dispatcher = Switch(feature=INDUSTRY_TILE, ref_id=255, related_scope=False, code='current_callback', ranges={0x26: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=INDUSTRY_TILE, ref_id=242, related_scope=False, code='1', ranges={}, default=CB(100))
+Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("anim_next_frame: cb_anim_next_frame_switch_it_ref_242_1;", output)
+        self.assertIn("return 100;", output)
+        self.assertNotIn("return 0x64;", output)
+
+    def test_convert_location_check_stays_decimal(self) -> None:
+        source = """ref_dispatcher = Switch(feature=INDUSTRY, ref_id=255, related_scope=False, code='current_callback', ranges={0x28: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=INDUSTRY, ref_id=242, related_scope=False, code='1', ranges={}, default=CB(500))
+Action3(feature=INDUSTRY, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("location_check: cb_location_check_switch_ind_ref_242_1;", output)
+        self.assertIn("return 500;", output)
+        self.assertNotIn("return 0x1F4;", output)
+
+    def test_convert_plain_return_stays_decimal(self) -> None:
+        source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='1', ranges={}, default=CB(42))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={}, default=ref_240_1)
+"""
+        output = self._convert(source)
+        self.assertIn("return 42;", output)
+        self.assertNotIn("return 0x2A;", output)
+
+    def test_convert_cargo_amount_accept_shared_no_hex(self) -> None:
+        source = """ref_dispatcher = Switch(feature=INDUSTRY_TILE, ref_id=255, related_scope=False, code='current_callback', ranges={0x2B: ref_242_1, 0x26: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=INDUSTRY_TILE, ref_id=242, related_scope=False, code='getbits(LOAD_PERM(0x0), 0, 3)', ranges={1: CB(8)}, default=CB(0))
+Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("1: return 8;", output)
+        self.assertNotIn("1: return 0x08;", output)
+
+
 if __name__ == "__main__":
     unittest.main()
