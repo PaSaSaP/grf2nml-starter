@@ -45,6 +45,9 @@ def generate_node(
     consumed_sprites: set[int] | None = None,
     node_index: int | None = None,
     consumed_node_indices: set[int] | None = None,
+    industry_cargos: dict[int, dict[str, list[int]] | None] | None = None,
+    name_to_industry: dict[str, int] | None = None,
+    production_callback_diagnostics: dict[str, object] | None = None,
 ) -> str:
     from .comments import generate_stub
 
@@ -168,7 +171,34 @@ def generate_node(
         return generate_replace_old_sprites(node, all_nodes)
 
     if kind == "IndustryProductionCallback":
-        return generate_industry_production_callback(node, cargo_labels)
+        industry_id = (
+            name_to_industry.get(node.name)
+            if name_to_industry is not None and node.name is not None
+            else None
+        )
+        cargo_info = (
+            industry_cargos.get(industry_id)
+            if industry_id is not None and industry_cargos is not None
+            else None
+        )
+        production_cargo_ids = (
+            cargo_info.get("production_cargo_ids") if cargo_info else None
+        )
+        acceptance_cargo_ids = (
+            cargo_info.get("acceptance_cargo_ids") if cargo_info else None
+        )
+        industry_present = (
+            industry_cargos is not None and len(industry_cargos) > 0
+        )
+        return generate_industry_production_callback(
+            node,
+            cargo_labels,
+            production_cargo_ids=production_cargo_ids,
+            acceptance_cargo_ids=acceptance_cargo_ids,
+            industry_present=industry_present,
+            industry_id=industry_id,
+            production_callback_diagnostics=production_callback_diagnostics,
+        )
 
     if kind == "If":
         if consumed_sprites is not None and node_sprite is not None:

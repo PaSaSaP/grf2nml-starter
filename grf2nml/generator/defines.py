@@ -1337,9 +1337,171 @@ def _format_produce_call(
     callback_name: str,
     consume_pairs: list[str],
     produce_pairs: list[str],
-    run_again: str,
+    run_again: str | None = None,
 ) -> str:
     lines = [f"produce({callback_name},"]
+    lines.append(
+        "    [" + " ".join(consume_pairs) + "],"
+        if consume_pairs
+        else "    [],"
+    )
+    produce_parts = "    [" + " ".join(produce_pairs) + "],"
+    if run_again is not None:
+        lines.append(produce_parts)
+        lines.append(f"    {run_again})")
+    else:
+        lines.append(produce_parts)
+        lines.append(")")
+    return _mark_generator_comments("\n".join(lines))
+
+
+def _format_callback_path(path: object) -> str:
+    if isinstance(path, (list, tuple)):
+        return "[" + ", ".join(str(part) for part in path) + "]"
+    return str(path)
+
+
+def _format_callback_ref(
+    callback_name: str,
+    diagnostics: Mapping[str, object] | None,
+) -> str:
+    if isinstance(diagnostics, Mapping):
+        ref_ids = diagnostics.get("callback_ref_ids")
+        if isinstance(ref_ids, Mapping) and callback_name in ref_ids:
+            ref_id = ref_ids[callback_name]
+            if isinstance(ref_id, int) and not isinstance(ref_id, bool):
+                return f"{callback_name} (ref_id=0x{ref_id:X})"
+    return callback_name
+
+
+def _format_callback_linkage_todo(
+    callback_name: str,
+    diagnostics: Mapping[str, object] | None,
+    industry_id: int | None,
+    cargo_prop: str,
+    slot: str,
+) -> str | None:
+    """Return a detailed TODO when the callback's industry linkage is unknown.
+
+    ``None`` means the caller has no industries to blame and should fall back to
+    anonymous register placeholders.
+    """
+    if not isinstance(diagnostics, Mapping):
+        if industry_id is None:
+            return None
+        return (
+            f"// TODO: Industry {industry_id} links uniquely to production "
+            f"callback {callback_name!r}, but the industry has no {cargo_prop} "
+            f"data; cannot map the {slot} cargo register."
+        )
+
+    callbacks = diagnostics.get("callbacks")
+    callback_diag = (
+        callbacks.get(callback_name)
+        if isinstance(callbacks, Mapping)
+        else None
+    )
+    reason = (
+        callback_diag.get("reason")
+        if isinstance(callback_diag, Mapping)
+        else None
+    )
+    industries = (
+        callback_diag.get("industries")
+        if isinstance(callback_diag, Mapping)
+        else None
+    )
+
+    if (
+        reason == "shared_callback"
+        and isinstance(industries, Mapping)
+        and industries
+    ):
+        ids = ", ".join(str(ind) for ind in industries)
+        callback_label = _format_callback_ref(callback_name, diagnostics)
+        details = "; ".join(
+            f"industry {ind} path {_format_callback_path(path)}"
+            for ind, path in industries.items()
+        )
+        return (
+            f"// TODO: Production callback {callback_label!r} is shared by "
+            f"multiple industries ({ids}); Cannot determine which industry's "
+            f"{cargo_prop} applies to its {slot} cargo. {details}. Resolve the "
+            "industry linkage before compiling."
+        )
+
+    if reason == "unique" and isinstance(industries, Mapping) and industries:
+        ind = next(iter(industries))
+        path = _format_callback_path(industries[ind])
+        return (
+            f"// TODO: Industry {ind} links uniquely to production callback "
+            f"{_format_callback_ref(callback_name, diagnostics)!r} (path {path}), "
+            f"but the industry has no {cargo_prop} data; cannot map its "
+            f"{slot} cargo register."
+        )
+
+    unresolved = diagnostics.get("industry_unresolved")
+    if isinstance(unresolved, Mapping) and unresolved:
+        details = []
+        for ind, info in unresolved.items():
+            if isinstance(info, (list, tuple)) and len(info) >= 2:
+                path, why = info[0], info[1]
+                details.append(
+                    f"industry {ind} path {_format_callback_path(path)} ({why})"
+                )
+            else:
+                details.append(f"industry {ind}")
+        return (
+            f"// TODO: Production callback "
+            f"{_format_callback_ref(callback_name, diagnostics)!r} is not "
+            f"linked to any industry; Cannot determine the industry linkage "
+            f"for its {slot} cargo ({cargo_prop}). Unresolved industries: "
+            + "; ".join(details)
+            + ". Resolve the industry linkage before compiling."
+        )
+
+    return (
+        f"// TODO: Production callback "
+        f"{_format_callback_ref(callback_name, diagnostics)!r} is not linked "
+        f"to any industry; Cannot determine the industry linkage for its "
+        f"{slot} cargo ({cargo_prop}). Resolve the industry linkage before "
+        f"compiling."
+    )
+
+
+def _format_callback_cargo_note(
+    callback_name: str,
+    diagnostics: Mapping[str, object] | None,
+    industry_id: int | None,
+    industry_present: bool,
+    cargo_prop: str,
+    slot: str,
+) -> str | None:
+    todo = _format_callback_linkage_todo(
+        callback_name, diagnostics, industry_id, cargo_prop, slot
+    )
+    if todo is not None:
+        return todo
+    if industry_present:
+        return (
+            f"// TODO: Cannot determine {slot} cargo for production callback "
+            f"{callback_name!r}; industry linkage is ambiguous."
+        )
+    return None
+
+
+def _format_produce_call_with_notes(
+    callback_name: str,
+    consume_pairs: list[str],
+    produce_pairs: list[str],
+    run_again: str,
+    notes: list[str],
+) -> str:
+    lines = [
+        note if note.startswith("//") else f"// {note}"
+        for note in notes
+    ]
+    lines.append(f"produce({callback_name},")
     lines.append(
         "    [" + " ".join(consume_pairs) + "],"
         if consume_pairs
@@ -1879,6 +2041,11 @@ def generate_set_description(node: Node) -> str:
 def generate_industry_production_callback(
     node: Node,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    production_cargo_ids: list[int] | None = None,
+    acceptance_cargo_ids: list[int] | None = None,
+    industry_present: bool = False,
+    industry_id: int | None = None,
+    production_callback_diagnostics: Mapping[str, object] | None = None,
 ) -> str:
     args = get_arguments(node)
     version = args.get("version")
@@ -1887,53 +2054,166 @@ def generate_industry_production_callback(
     outputs = args.get("outputs", [])
     do_again = args.get("do_again", 0)
     table = _coerce_cargo_table(cargo_labels)
+    missing: list[int] = []
+
+    def _register_pair(prefix: str, index: int, cargo_id: int | None, register: object) -> str | None:
+        amount = _format_callback_register_amount(register)
+        if amount is None:
+            return None
+        if cargo_id is not None and isinstance(cargo_id, int) and not isinstance(cargo_id, bool):
+            label = _format_cargo_id(
+                cargo_id, table, quoted=False,
+                fallback=f"CARGO_0x{cargo_id:02X}", missing=missing,
+            )
+        else:
+            label = f"{prefix}_{index}"
+        return f"{label}: {amount};"
 
     if version == 0:
+        # Industry Production Callback format version 0 (per GRFSpecs
+        # Action2__Industries.txt): inputs/outputs/do_again are literal
+        # values (amounts), not register numbers. Cargo types are implicit
+        # — they correspond to the industry's accepted/produced cargoes in
+        # the order defined by acceptance_cargo/production_cargo.
+        # Amount 0 means nothing is consumed/produced for that slot.
         consume_pairs = []
         if isinstance(inputs, (tuple, list)):
             for index, amount in enumerate(inputs[:3], start=1):
+                if amount == 0:
+                    continue
+                if (
+                    acceptance_cargo_ids
+                    and index - 1 < len(acceptance_cargo_ids)
+                ):
+                    cargo_id = acceptance_cargo_ids[index - 1]
+                    label = _format_cargo_id(
+                        cargo_id,
+                        table,
+                        quoted=False,
+                        fallback=f"CARGO_0x{cargo_id:02X}",
+                        missing=missing,
+                    )
+                else:
+                    label = f"CARGO_INPUT_{index}"
                 consume_pairs.append(
-                    f"CARGO_INPUT_{index}: {_format_callback_amount(amount)};"
+                    f"{label}: {_format_callback_amount(amount)};"
                 )
 
         produce_pairs = []
         if isinstance(outputs, (tuple, list)):
             for index, amount in enumerate(outputs[:2], start=1):
+                if amount == 0:
+                    continue
+                if (
+                    production_cargo_ids
+                    and index - 1 < len(production_cargo_ids)
+                ):
+                    cargo_id = production_cargo_ids[index - 1]
+                    label = _format_cargo_id(
+                        cargo_id,
+                        table,
+                        quoted=False,
+                        fallback=f"CARGO_0x{cargo_id:02X}",
+                        missing=missing,
+                    )
+                else:
+                    label = f"CARGO_OUTPUT_{index}"
                 produce_pairs.append(
-                    f"CARGO_OUTPUT_{index}: {_format_callback_amount(amount)};"
+                    f"{label}: {_format_callback_amount(amount)};"
                 )
 
+        # do_again w wersji 0 to wartość literałowa (0 = nie powtarzaj,
+        # nonzero = powtarzaj). W NML run_again jest opcjonalny
+        # (domyślnie 0), więc pomijamy go gdy wynosi 0.
+        if (
+            isinstance(do_again, int)
+            and not isinstance(do_again, bool)
+            and do_again != 0
+        ):
+            return _format_produce_call(
+                callback_name, consume_pairs, produce_pairs, str(do_again)
+            )
         return _format_produce_call(
-            callback_name,
-            consume_pairs,
-            produce_pairs,
-            _format_callback_amount(do_again),
+            callback_name, consume_pairs, produce_pairs
         )
 
     if version == 1:
+        notes: list[str] = []
         consume_pairs = []
         if isinstance(inputs, (tuple, list)):
-            for index, register in enumerate(inputs[:3], start=1):
-                pair = _format_callback_register_pair(
-                    "CARGO_INPUT", index, register
+            if acceptance_cargo_ids:
+                # Map inputs to acceptance cargo IDs by position; skip
+                # slots that have no corresponding cargo ID.
+                for index, register in enumerate(inputs[:3], start=1):
+                    if index - 1 >= len(acceptance_cargo_ids):
+                        continue
+                    cargo_id = acceptance_cargo_ids[index - 1]
+                    pair = _register_pair(
+                        "CARGO_INPUT", index, cargo_id, register
+                    )
+                    if pair is not None:
+                        consume_pairs.append(pair)
+            else:
+                note = _format_callback_cargo_note(
+                    callback_name,
+                    production_callback_diagnostics,
+                    industry_id,
+                    industry_present,
+                    "acceptance_cargo",
+                    "input",
                 )
-                if pair is not None:
-                    consume_pairs.append(pair)
+                if note is not None:
+                    notes.append(note)
+                for index, register in enumerate(inputs[:3], start=1):
+                    pair = _register_pair(
+                        "CARGO_INPUT", index, None, register
+                    )
+                    if pair is not None:
+                        consume_pairs.append(pair)
 
         produce_pairs = []
         if isinstance(outputs, (tuple, list)):
-            for index, register in enumerate(outputs[:2], start=1):
-                pair = _format_callback_register_pair(
-                    "CARGO_OUTPUT", index, register
+            if production_cargo_ids:
+                for index, register in enumerate(outputs[:2], start=1):
+                    if index - 1 >= len(production_cargo_ids):
+                        continue
+                    cargo_id = production_cargo_ids[index - 1]
+                    pair = _register_pair(
+                        "CARGO_OUTPUT", index, cargo_id, register
+                    )
+                    if pair is not None:
+                        produce_pairs.append(pair)
+            else:
+                note = _format_callback_cargo_note(
+                    callback_name,
+                    production_callback_diagnostics,
+                    industry_id,
+                    industry_present,
+                    "production_cargo",
+                    "output",
                 )
-                if pair is not None:
-                    produce_pairs.append(pair)
+                if note is not None:
+                    notes.append(note)
+                for index, register in enumerate(outputs[:2], start=1):
+                    pair = _register_pair(
+                        "CARGO_OUTPUT", index, None, register
+                    )
+                    if pair is not None:
+                        produce_pairs.append(pair)
 
         if isinstance(do_again, int) and not isinstance(do_again, bool):
             run_again = f"LOAD_TEMP(0x{do_again:X})"
         else:
             run_again = _format_callback_amount(do_again)
 
+        if notes:
+            return _format_produce_call_with_notes(
+                callback_name,
+                consume_pairs,
+                produce_pairs,
+                run_again,
+                notes,
+            )
         return _format_produce_call(
             callback_name,
             consume_pairs,
