@@ -142,7 +142,9 @@ _CALLBACK_RESULT_CODES_BASE: dict[str, dict[int, str]] = {
 
 CALLBACK_RESULT_CODES = _CALLBACK_RESULT_CODES_BASE
 
-_HEX_FORMAT_CALLBACK_NAMES = frozenset({"cargo_amount_accept"})
+_HEX_FORMAT_CALLBACK_NAMES = frozenset(
+    {"cargo_amount_accept", "anim_control", "construction_anim", "watched_cargo_accepted"}
+)
 _HEX_FORMAT_WIDTH = 2
 _HEX_FORMAT_MIN_VALUE = 1
 

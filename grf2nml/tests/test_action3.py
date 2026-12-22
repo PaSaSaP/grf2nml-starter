@@ -1114,5 +1114,87 @@ Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=r
         self.assertNotIn("1: return 0x08;", output)
 
 
+class ConvertAnimationHexTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_anim_control_hex_formatting(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x1B: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={1: CB(100), 2: CB(200), 3: CB(300)}, default=CB(0))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("anim_control: cb_anim_control_switch_obj_ref_242_1;", output)
+        self.assertIn("switch(FEAT_HOUSES, SELF, cb_anim_control_switch_obj_ref_242_1, 1)", output)
+        self.assertIn("1: return 0x64;", output)
+        self.assertIn("2: return 0xC8;", output)
+        self.assertIn("3: return 0x12C;", output)
+        self.assertIn("return 0;", output)
+
+    def test_convert_anim_control_named_constant_priority(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x1B: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={1: CB(254)}, default=CB(0))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("anim_control: cb_anim_control_switch_obj_ref_242_1;", output)
+        self.assertIn("1: return CB_RESULT_START_ANIMATION;", output)
+        self.assertNotIn("1: return 0xFE;", output)
+
+    def test_convert_construction_anim_hex_formatting(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x1C: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={1: CB(75)}, default=CB(0))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("construction_anim: cb_construction_anim_switch_obj_ref_242_1;", output)
+        self.assertIn("1: return 0x4B;", output)
+
+    def test_convert_watched_cargo_accepted_hex_formatting(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x148: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={1: CB(150)}, default=CB(0))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("watched_cargo_accepted: cb_watched_cargo_accepted_switch_obj_ref_242_1;", output)
+        self.assertIn("1: return 0x96;", output)
+
+    def test_convert_animation_return_zero_preserved(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x1B: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={1: CB(100)}, default=CB(0))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("1: return 0x64;", output)
+        self.assertIn("    return 0;", output)
+        self.assertNotIn("return 0x00;", output)
+
+
+class ConvertAnimationRegressionTests(unittest.TestCase):
+
+    def _convert(self, source: str) -> str:
+        return convert_source(source)
+
+    def test_convert_other_callback_stays_decimal_after_animation_hex(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x17: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={}, default=CB(42))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("construction_check: cb_construction_check_switch_obj_ref_242_1;", output)
+        self.assertIn("return 42;", output)
+        self.assertNotIn("return 0x2A;", output)
+
+    def test_convert_animation_shared_no_hex(self) -> None:
+        source = """ref_dispatcher = Switch(feature=HOUSE, ref_id=255, related_scope=False, code='current_callback', ranges={0x1B: ref_242_1, 0x17: ref_242_1}, default=CB(0))
+ref_242_1 = Switch(feature=HOUSE, ref_id=242, related_scope=False, code='1', ranges={1: CB(100)}, default=CB(0))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_dispatcher)
+"""
+        output = self._convert(source)
+        self.assertIn("1: return 100;", output)
+        self.assertNotIn("1: return 0x64;", output)
+
+
 if __name__ == "__main__":
     unittest.main()

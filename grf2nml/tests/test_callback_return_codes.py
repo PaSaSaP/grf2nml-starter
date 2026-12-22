@@ -551,7 +551,7 @@ class FlagsPreservedTests(unittest.TestCase):
         )
         output = convert_source(source)
         block = switch_block(output, "anim_child", feature="FEAT_HOUSES")
-        self.assertIn("BUILDTYPE_GAMEPLAY: return 509;", block)
+        self.assertIn("BUILDTYPE_GAMEPLAY: return 0x1FD;", block)
 
 
 class PlainNumbersUnchangedTests(unittest.TestCase):
