@@ -46,7 +46,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertEqual(
             output.strip(),
-            "produce(industry_production_callback_1402,\n    [],\n    [],\n)",
+            "produce(industry_production_callback_1402,\n    [],\n    []\n)",
         )
         self.assertNotIn("CARGO_INPUT_1", output)
         self.assertNotIn("CARGO_INPUT_2", output)
@@ -224,7 +224,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             output.strip(),
             "produce(ref_0_6,\n"
             "    [PASS: 64; FISH: 32;],\n"
-            "    [PASS: 16;],\n"
+            "    [PASS: 16;]\n"
             ")",
         )
         self.assertNotIn("CARGO_INPUT_3", output)
@@ -279,7 +279,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         # Ujemna wartość -64 jest zachowywana (zwiększa oczekujący ładunek)
         self.assertEqual(
             output.strip(),
-            "produce(ref_0_6,\n    [PASS: -64;],\n    [],\n)",
+            "produce(ref_0_6,\n    [PASS: -64;],\n    []\n)",
         )
 
     def test_version_zero_do_again_omitted_when_zero(self) -> None:
@@ -298,7 +298,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_industry_production_callback(node)
         self.assertEqual(
             output.strip(),
-            "produce(ref_0_6,\n    [],\n    [],\n)",
+            "produce(ref_0_6,\n    [],\n    []\n)",
         )
         self.assertNotIn("1)", output)
         self.assertNotIn("2)", output)

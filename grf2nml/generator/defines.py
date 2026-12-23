@@ -1345,12 +1345,11 @@ def _format_produce_call(
         if consume_pairs
         else "    [],"
     )
-    produce_parts = "    [" + " ".join(produce_pairs) + "],"
     if run_again is not None:
-        lines.append(produce_parts)
+        lines.append("    [" + " ".join(produce_pairs) + "],")
         lines.append(f"    {run_again})")
     else:
-        lines.append(produce_parts)
+        lines.append("    [" + " ".join(produce_pairs) + "]")
         lines.append(")")
     return _mark_generator_comments("\n".join(lines))
 
