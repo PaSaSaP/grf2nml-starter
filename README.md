@@ -59,3 +59,10 @@ cargotable {
 The parser accepts whitespace and newlines, `//` and `/* ... */` comments, trailing commas, any number of entries, UTF-8 (including a BOM), and CRLF line endings. Missing indices, malformed entries, unterminated comments/strings, and content after the closing `}` are errors. A missing or unreadable file also aborts with a non-zero exit status and no output file.
 
 Labels are emitted using the quoting required by the generated NML construct: unquoted for identifiers in positions such as `accepted_cargos` and production callback keys, and quoted for expression parameters such as `produce_cargo(...)`/`accept_cargo(...)`. Non-identifier labels are quoted where a string is accepted. Cargo indices not present in the table keep a numeric value or a `CARGO_0xXX` placeholder and produce a warning; for packed `tile_acceptance_*` values the original numeric value is retained. Version 0/1 production callback placeholders (`CARGO_INPUT_*`) are register placeholders, not cargo IDs, and are not replaced.
+
+## License
+
+This project is licensed under the GNU General Public License v3.0 or later.
+See [LICENSE.txt](LICENSE.txt).
+
+Copyright (C) 2026 pasasap.
