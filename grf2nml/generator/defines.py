@@ -1525,13 +1525,62 @@ def generate_define_multiple(
     """
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
-    props = _define_properties(node, args.get("props", {}))
+    raw_feature = args.get("feature", "UNKNOWN")
+    first_id = args.get("first_id")
+    count = args.get("count")
+    props_raw = args.get("props", {})
 
+    # Expand DefineMultiple into ordinary Define objects for non-global features.
     if feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
-        return _mark_generator_comments(
-            f"// TODO: DefineMultiple feature={feature} is not supported\n"
-            f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-        )
+        if not isinstance(first_id, int) or isinstance(first_id, bool):
+            return _mark_generator_comments(
+                f"// TODO: DefineMultiple has invalid first_id (line {node.line})\n"
+                f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+            )
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            return _mark_generator_comments(
+                f"// TODO: DefineMultiple has invalid count (line {node.line})\n"
+                f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+            )
+        if not isinstance(props_raw, dict):
+            return _mark_generator_comments(
+                f"// TODO: DefineMultiple has invalid props (line {node.line})\n"
+                f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+            )
+        for key, value in props_raw.items():
+            if not isinstance(value, list) or len(value) != count:
+                return _mark_generator_comments(
+                    f"// TODO: DefineMultiple property {key!r} has invalid length "
+                    f"(line {node.line})\n"
+                    f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+                )
+
+        from ..parser import Node
+        import ast as _ast
+
+        outputs = []
+        for index in range(count):
+            item_id = first_id + index
+            item_props = {}
+            for key, value in props_raw.items():
+                item_props[key] = value[index]
+            # Build source string and parse to a Define node.
+            props_repr = repr(item_props)
+            source = (
+                f"Define(feature={raw_feature!r}, id={item_id}, "
+                f"props={props_repr})"
+            )
+            parsed = _ast.parse(source).body[0]
+            call = parsed.value
+            synthetic = Node("Define", None, call, node.line, source)
+            outputs.append(
+                generate_define(
+                    synthetic, declared_items, cargo_labels, all_nodes
+                )
+            )
+        return "\n".join(outputs)
+
+    props = _define_properties(node, args.get("props", {}))
 
     if props is None:
         return _mark_generator_comments(
