@@ -31,7 +31,12 @@ from .loader import (
     GLOBAL_CONSTANT_NUMERIC_NAMES,
     VA2_VARIABLE_TABLES,
 )
-from .variables import _format_va2_variable_names, _format_var_expression, _format_var_inner
+from .variables import (
+    _format_va2_variable_names,
+    _format_var_expression,
+    _format_var_inner,
+    _variable_name_map_between_features,
+)
 
 
 def _variable_constant_context(
@@ -874,12 +879,26 @@ def _format_switch_expression(
     expression = re.sub(r"\bu>>\s*", " >> ", expression)
     expression = re.sub(r"\bs>>\s*", " >> ", expression)
     expression = re.sub(r"\b([us])<<\s*", " << ", expression)
-    for old_name, modern_expression in INDUSTRY_VARIABLE_ALIASES.items():
-        expression = re.sub(
-            rf"\b{re.escape(old_name)}\b",
-            modern_expression,
-            expression,
+    is_parent_scope = (
+        variable_feature is not None and variable_feature != feature
+    )
+    if not is_parent_scope:
+        for old_name, modern_expression in INDUSTRY_VARIABLE_ALIASES.items():
+            expression = re.sub(
+                rf"\b{re.escape(old_name)}\b",
+                modern_expression,
+                expression,
+            )
+    else:
+        name_map = _variable_name_map_between_features(
+            feature, variable_feature
         )
+        for old_name, new_name in name_map.items():
+            expression = re.sub(
+                rf"\b{re.escape(old_name)}\b",
+                new_name,
+                expression,
+            )
     if acceptance_cargo_ids is not None or production_cargo_ids is not None:
         expression = _map_cargo_tokens_in_expr(
             expression,

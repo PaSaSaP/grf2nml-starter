@@ -700,3 +700,22 @@ def _format_var_expression(
         cargo_labels=table,
         action2_tables=action2_tables,
     )
+
+
+def _variable_name_map_between_features(source_feature, target_feature, tables=None):
+    if tables is None:
+        from .loader import ACTION2_VARIABLE_TABLES
+        tables = ACTION2_VARIABLE_TABLES
+    table_source = tables.get(source_feature, {})
+    table_target = tables.get(target_feature, {})
+    target_by_var = {}
+    for name, entry in table_target.items():
+        var_id = entry.get('var')
+        if isinstance(var_id, int):
+            target_by_var.setdefault(var_id, name)
+    result = {}
+    for name, entry in table_source.items():
+        var_id = entry.get('var')
+        if isinstance(var_id, int) and var_id in target_by_var:
+            result[name] = target_by_var[var_id]
+    return result
