@@ -90,11 +90,64 @@ for _context_name, _prefixes in CONSTANT_CONTEXT_PREFIXES.items():
         ).append(_const_name)
 
 
+_GROUND_SPRITE_FAMILIES = {
+    3924: "GROUNDSPRITE_CLEARED",
+    3943: "GROUNDSPRITE_GRASS_1_3",
+    3962: "GROUNDSPRITE_GRASS_2_3",
+    3981: "GROUNDSPRITE_NORMAL",
+    4493: "GROUNDSPRITE_SNOW_1_4",
+    4512: "GROUNDSPRITE_SNOW_2_4",
+    4531: "GROUNDSPRITE_SNOW_3_4",
+    4550: "GROUNDSPRITE_SNOW_4_4",
+}
+
+_SLOPE_OFFSET_TO_NAME = {
+    0: None,
+    1: "SLOPE_W",
+    2: "SLOPE_S",
+    3: "SLOPE_SW",
+    4: "SLOPE_E",
+    5: "SLOPE_EW",
+    6: "SLOPE_SE",
+    7: "SLOPE_WSE",
+    8: "SLOPE_N",
+    9: "SLOPE_NW",
+    10: "SLOPE_NS",
+    11: "SLOPE_NWS",
+    12: "SLOPE_NE",
+    13: "SLOPE_ENW",
+    14: "SLOPE_SEN",
+    15: "SLOPE_STEEP_N",
+    16: "SLOPE_STEEP_S",
+    17: "SLOPE_STEEP_W",
+    18: "SLOPE_STEEP_E",
+}
+
+_STEEP_SLOPES = {"SLOPE_STEEP_N", "SLOPE_STEEP_S", "SLOPE_STEEP_W", "SLOPE_STEEP_E"}
+
+
+def _format_ground_sprite(value: int) -> str | None:
+    for base, name in _GROUND_SPRITE_FAMILIES.items():
+        offset = value - base
+        if 0 <= offset <= 18:
+            slope_name = _SLOPE_OFFSET_TO_NAME.get(offset)
+            if slope_name is None:
+                return name
+            if slope_name in _STEEP_SLOPES:
+                return f"{name} + slope_to_sprite_offset({slope_name})"
+            return f"{name} + {slope_name}"
+    return None
+
+
 def _format_contextual_constant(
     value: int,
     context: str | None,
     fallback: str | None = None,
 ) -> str:
+    if context == "ground_sprite":
+        formatted = _format_ground_sprite(value)
+        if formatted is not None:
+            return formatted
     name = _global_constant_name(value, context)
     if name is not None:
         return name
