@@ -41,6 +41,23 @@ class FileSpriteInfo:
     mask: str | None
 
 
+@dataclass(frozen=True)
+class _LayoutField:
+    """Opisuje pole modyfikowalne w ExtendedSpriteLayout.
+
+    part_index: -1 dla ground, >=0 dla indeksu buildingu.
+    field_name: nazwa pola NML ("sprite", "xoffset", "yoffset", "zoffset",
+        "x_pixel_offset", "y_pixel_offset").
+    byte_offset: offset bajtu od począćku Action2 (z nagłówkiem).
+    size: rozmiar pola w bajtach.
+    """
+
+    part_index: int
+    field_name: str
+    byte_offset: int
+    size: int
+
+
 def _sprite_helpers(node: Node, all_nodes: list[Node]) -> list[Node]:
     node_index = next(
         (index for index, candidate in enumerate(all_nodes) if candidate is node),
@@ -584,6 +601,148 @@ def _layout_fields(node: ast.AST) -> dict[str, ast.AST] | None:
     return None
 
 
+def _calculate_extended_layout_fields(node: Node) -> list[_LayoutField]:
+    """Oblicza offsety pól modyfikowalnych w ExtendedSpriteLayout.
+
+    Przechodzi przez wszystkie buildingi po kolei, wyliczając rzeczywisty
+    początek następnego wpisu. Nie zakłada, że wszystkie buildingi mają
+    ten sam rozmiar. Ground sprite zawsze zajmuje 4 bajty od offsetu 4.
+    """
+    arguments = _keyword_values(node.call)
+    fields: list[_LayoutField] = []
+
+    # Nagłówek: offsety 0-3 (Action 02, feature, set ID, liczba sprite'ów).
+    # Ground sprite: offsety 4-7 (4 bajty).
+    ground_node = arguments.get("ground")
+    if ground_node is not None:
+        fields.append(
+            _LayoutField(part_index=-1, field_name="sprite", byte_offset=4, size=4)
+        )
+
+    # Buildingi zaczynają się od offsetu 8.
+    current_offset = 8
+    buildings_node = arguments.get("buildings")
+    if isinstance(buildings_node, (ast.List, ast.Tuple)):
+        for building_index, building_node in enumerate(buildings_node.elts):
+            building_fields = _layout_fields(building_node)
+            if building_fields is None or "sprite" not in building_fields:
+                current_offset += 10
+                continue
+
+            # Pole sprite: 4 bajty od current_offset.
+            fields.append(
+                _LayoutField(
+                    part_index=building_index,
+                    field_name="sprite",
+                    byte_offset=current_offset,
+                    size=4,
+                )
+            )
+
+            if "pixel_offset" in building_fields:
+                # Wariant B: sprite(4) + x_pixel(1) + y_pixel(1) + 0x80(1) = 7 bajtów.
+                # Pixel offsety mapują się na xoffset/yoffset w NML.
+                fields.append(
+                    _LayoutField(
+                        part_index=building_index,
+                        field_name="xoffset",
+                        byte_offset=current_offset + 4,
+                        size=1,
+                    )
+                )
+                fields.append(
+                    _LayoutField(
+                        part_index=building_index,
+                        field_name="yoffset",
+                        byte_offset=current_offset + 5,
+                        size=1,
+                    )
+                )
+                current_offset += 7
+            else:
+                # Wariant A: sprite(4) + x(1) + y(1) + z(1) + xext(1) + yext(1) + zext(1) = 10 bajtów.
+                fields.append(
+                    _LayoutField(
+                        part_index=building_index,
+                        field_name="xoffset",
+                        byte_offset=current_offset + 4,
+                        size=1,
+                    )
+                )
+                fields.append(
+                    _LayoutField(
+                        part_index=building_index,
+                        field_name="yoffset",
+                        byte_offset=current_offset + 5,
+                        size=1,
+                    )
+                )
+                fields.append(
+                    _LayoutField(
+                        part_index=building_index,
+                        field_name="zoffset",
+                        byte_offset=current_offset + 6,
+                        size=1,
+                    )
+                )
+                # Extenty przy +7, +8, +9 nie są modyfikowalne (muszą być
+                # stałymi znanymi w czasie kompilacji).
+                current_offset += 10
+
+    return fields
+
+
+def _modify_field_expression(
+    field_name: str,
+    modification: dict,
+    original_value: str | None = None,
+) -> str | None:
+    """Wygeneruj wyrażenie NML dla zmodyfikowanego pola.
+
+    Zwraca None, gdy modyfikacja nie może być bezpiecznie odwzorowana.
+    """
+
+    num = modification.get("num")
+    size = modification.get("size", 0)
+    is_add = bool(size & 0x80)
+    actual_size = size & 0x7F
+
+    if not isinstance(num, int) or isinstance(num, bool):
+        return None
+
+    param_ref = f"param[{num}]"
+
+    # Pole sprite ma 4 bajty, ale dolne 16 bitów to numer sprite'a
+    # (bity 0-13) oraz flagi trybu rysowania (bity 14-15). Ponieważ
+    # numery sprite'ów są mniejsze niż 0x4000, bity 14-15 pozostają
+    # zerowe, więc modyfikacja 2-bajtowa (dolne 16 bitów) jest bezpieczna.
+    if field_name == "sprite":
+        if actual_size == 4:
+            if is_add:
+                return None
+            return param_ref
+        if actual_size == 2:
+            if is_add:
+                if original_value is None:
+                    return None
+                return f"{original_value} + {param_ref}"
+            return param_ref
+        return None
+
+    # Pola offset/pixel mają 1 bajt. Pixel offsety z wariantu B mapują się
+    # na xoffset/yoffset w NML, więc są obsługiwane pod tymi samymi kluczami.
+    if field_name in {"xoffset", "yoffset", "zoffset"}:
+        if actual_size != 1:
+            return None
+        if is_add:
+            if original_value is None:
+                return None
+            return f"({original_value}) + {param_ref}"
+        return param_ref
+
+    return None
+
+
 def _layout_tuple(node: ast.AST, count: int) -> list[str] | None:
     if not isinstance(node, (ast.Tuple, ast.List)) or len(node.elts) != count:
         return None
@@ -604,6 +763,7 @@ def _render_layout_part(
     warnings: list[str],
     image_paths: dict[str, str] | None = None,
     action1_index: list[_Action1Entry] | None = None,
+    field_mods: dict[str, dict] | None = None,
 ) -> list[str] | None:
     fields = _layout_fields(part_node)
     if fields is None:
@@ -627,7 +787,22 @@ def _render_layout_part(
     if sprite is None:
         return None
 
-    lines = [f"    {part_kind} {{", f"        sprite: {sprite};"]
+    # Apply sprite modification if present and supported.
+    sprite_mod = field_mods.get("sprite") if field_mods else None
+    sprite_override: str | None = None
+    if sprite_mod is not None:
+        sprite_override = _modify_field_expression("sprite", sprite_mod, sprite)
+        if sprite_override is None:
+            warnings.append(
+                f"ModifySprites: unsupported sprite modification at "
+                f"line {layout.line}"
+            )
+
+    if sprite_override is not None:
+        lines = [f"    {part_kind} {{", f"        sprite: {sprite_override};"]
+        sprite_properties = []
+    else:
+        lines = [f"    {part_kind} {{", f"        sprite: {sprite};"]
     coordinate_fields = {
         "offset": ("xoffset", "yoffset", "zoffset"),
         "extent": ("xextent", "yextent", "zextent"),
@@ -668,10 +843,21 @@ def _render_layout_part(
                         value = str(_signed_byte(integer))
                 signed_values.append(value)
             values = signed_values
-        lines.extend(
-            f"        {target_name}: {value};"
-            for target_name, value in zip(target_names, values)
-        )
+        for target_name, value in zip(target_names, values):
+            field_mod = field_mods.get(target_name) if field_mods else None
+            override: str | None = None
+            if field_mod is not None:
+                override = _modify_field_expression(
+                    target_name, field_mod, value
+                )
+                if override is None:
+                    warnings.append(
+                        f"ModifySprites: unsupported {target_name} "
+                        f"modification at line {layout.line}"
+                    )
+            lines.append(
+                f"        {target_name}: {override if override is not None else value};"
+            )
 
     for name in fields:
         if name not in allowed_fields:
@@ -797,6 +983,7 @@ def generate_sprite_layout(
     node: Node,
     all_nodes: list[Node],
     object_new_names: dict[str, str] | None = None,
+    modify_sprites: list[dict] | None = None,
 ) -> str:
     arguments = _keyword_values(node.call)
     feature_node = arguments.get("feature")
@@ -820,6 +1007,42 @@ def generate_sprite_layout(
     ground_node = arguments.get("ground")
     if ground_node is None:
         return f"/// TODO: Sprite layout {layout_name} has no ground sprite"
+
+    # Oblicz offsety pól dla ExtendedSpriteLayout i dopasuj modyfikacje.
+    ground_mods: dict[str, dict] = {}
+    building_mods: dict[int, dict[str, dict]] = {}
+    unmatched_offsets: list[int] = []
+
+    if (
+        node.kind == "ExtendedSpriteLayout"
+        and modify_sprites
+    ):
+        layout_fields = _calculate_extended_layout_fields(node)
+        for mod in modify_sprites:
+            offset = mod.get("offset")
+            if not isinstance(offset, int) or isinstance(offset, bool):
+                continue
+            matching_field = None
+            for field in layout_fields:
+                if field.byte_offset == offset:
+                    matching_field = field
+                    break
+            if matching_field is None:
+                unmatched_offsets.append(offset)
+                continue
+            if matching_field.part_index == -1:
+                ground_mods[matching_field.field_name] = mod
+            else:
+                building_mods.setdefault(
+                    matching_field.part_index, {}
+                )[matching_field.field_name] = mod
+
+    for offset in unmatched_offsets:
+        warnings.append(
+            f"ModifySprites: offset {offset} does not match any field in "
+            f"ExtendedSpriteLayout (line {node.line})"
+        )
+
     ground = _render_layout_part(
         "ground",
         ground_node,
@@ -829,6 +1052,7 @@ def generate_sprite_layout(
         warnings,
         image_paths,
         action1_index,
+        field_mods=ground_mods or None,
     )
     if ground is None:
         return "\n".join(f"/// TODO: {warning}" for warning in warnings)
@@ -865,7 +1089,7 @@ def generate_sprite_layout(
                 layout_name,
                 len(building_list),
             )
-            for building_node in building_list:
+            for building_index, building_node in enumerate(building_list):
                 fields = _layout_fields(building_node)
                 if fields is None:
                     warnings.append(
@@ -875,6 +1099,7 @@ def generate_sprite_layout(
                 part_kind = (
                     "childsprite" if "pixel_offset" in fields else "building"
                 )
+                mods = building_mods.get(building_index)
                 building = _render_layout_part(
                     part_kind,
                     building_node,
@@ -884,6 +1109,7 @@ def generate_sprite_layout(
                     warnings,
                     image_paths,
                     action1_index,
+                    field_mods=mods or None,
                 )
                 if building is not None:
                     parts.append(building)

@@ -66,6 +66,7 @@ def generate_node(
     industry_cargos: dict[int, dict[str, list[int]] | None] | None = None,
     name_to_industry: dict[str, int] | None = None,
     production_callback_diagnostics: dict[str, object] | None = None,
+    modify_sprites: list[dict] | None = None,
 ) -> str:
     from .comments import generate_stub
 
@@ -187,7 +188,10 @@ def generate_node(
 
     if kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}:
         return generate_sprite_layout(
-            node, all_nodes, object_new_names=object_new_names
+            node,
+            all_nodes,
+            object_new_names=object_new_names,
+            modify_sprites=modify_sprites,
         )
 
     if kind == "ReplaceOldSprites":

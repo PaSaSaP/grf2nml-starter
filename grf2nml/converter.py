@@ -883,8 +883,50 @@ def convert(
 
         counts[node.kind] = counts.get(node.kind, 0) + 1
 
-        # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
+        # Obsługa pary ModifySprites + ExtendedSpriteLayout.
         if (
+            node.kind == "ModifySprites"
+            and index < total
+            and tree_nodes[index].kind == "ExtendedSpriteLayout"
+        ):
+            modify_args = []
+            for arg in node.call.args:
+                value = _literal(arg)
+                if value is None:
+                    value = ast.unparse(arg)
+                modify_args.append(value)
+
+            modify_sprites: list[dict] | None = None
+            if modify_args and isinstance(modify_args[0], list):
+                modify_sprites = [
+                    m for m in modify_args[0] if isinstance(m, dict)
+                ]
+
+            chunk = generate_node(
+                tree_nodes[index],
+                tree_nodes,
+                switch_callback_contexts,
+                declared_items,
+                cargo_labels=cargo_table_obj,
+                action2_nodes_by_name=action2_nodes_by_name,
+                action2_by_ref_id=action2_by_ref_id,
+                size_config=size_overrides,
+                switch_callback_names=switch_callback_names,
+                object_new_names=object_new_names,
+                sprite_index=sprite_index,
+                sorted_sprites=sorted_sprites,
+                label_sprite_map=label_sprite_map,
+                consumed_sprites=consumed_sprites,
+                node_index=index,
+                consumed_node_indices=consumed_node_indices,
+                industry_cargos=industry_cargos,
+                name_to_industry=name_to_industry,
+                production_callback_diagnostics=production_callback_diagnostics,
+                modify_sprites=modify_sprites,
+            )
+            consumed_node_indices.add(index)
+        # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
+        elif (
             node.kind == "ModifySprites"
             and index < total
             and tree_nodes[index].kind == "ReplaceOldSprites"
