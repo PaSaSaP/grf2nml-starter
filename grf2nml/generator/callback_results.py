@@ -88,6 +88,24 @@ _ANIM_CONTROL_CODES = {
     0xFF: "CB_RESULT_STOP_ANIMATION",
 }
 
+_COLOUR_CODES = {
+    0: "COLOUR_DARK_BLUE",
+    1: "COLOUR_PALE_GREEN",
+    2: "COLOUR_PINK",
+    3: "COLOUR_YELLOW",
+    4: "COLOUR_RED",
+    5: "COLOUR_LIGHT_BLUE",
+    6: "COLOUR_GREEN",
+    7: "COLOUR_DARK_GREEN",
+    8: "COLOUR_BLUE",
+    9: "COLOUR_CREAM",
+    10: "COLOUR_MAUVE",
+    11: "COLOUR_PURPLE",
+    12: "COLOUR_ORANGE",
+    13: "COLOUR_BROWN",
+    14: "COLOUR_GREY",
+    15: "COLOUR_WHITE",
+}
 _CALLBACK_RESULT_CODES_BASE: dict[str, dict[int, str]] = {
     "location_check": _LOCATION_CODES,
     "tile_check": _LOCATION_CODES,
@@ -128,6 +146,11 @@ _CALLBACK_RESULT_CODES_BASE: dict[str, dict[int, str]] = {
     "sound_effect": {
         0x7EFF: "CB_RESULT_NO_SOUND",
     },
+    "colour": _COLOUR_CODES,
+    "company_colour1": _COLOUR_CODES,
+    "company_colour2": _COLOUR_CODES,
+    "founder_colour1": _COLOUR_CODES,
+    "founder_colour2": _COLOUR_CODES,
     "cargo_subtype_text": {
         0x400: "CB_RESULT_NO_TEXT",
     },

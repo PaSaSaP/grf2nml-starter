@@ -112,7 +112,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "extra_text_fund: return 226;",
             output,
         )
-        self.assertIn("colour: return 12;", output)
+        self.assertIn("colour: return COLOUR_ORANGE;", output)
         self.assertIn("produce_256_ticks: ref_255_1;", output)
         self.assertIn("expanded from Action2 dispatcher ref_255_2", output)
         self.assertIn(
