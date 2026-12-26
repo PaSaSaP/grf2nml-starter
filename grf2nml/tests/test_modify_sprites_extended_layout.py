@@ -59,7 +59,7 @@ class ModifySpritesExtendedLayoutOffsetTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
         self.assertIn("ground {", output)
 
     def test_first_building_offset_8(self) -> None:
@@ -71,7 +71,7 @@ class ModifySpritesExtendedLayoutOffsetTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
         self.assertIn("building {", output)
 
     def test_building_sprite_xoffset_yoffset_zoffset_offsets(self) -> None:
@@ -87,9 +87,9 @@ class ModifySpritesExtendedLayoutOffsetTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("xoffset: param[17];", output)
-        self.assertIn("yoffset: param[18];", output)
-        self.assertIn("zoffset: param[19];", output)
+        self.assertIn("xoffset: param[0x11];", output)
+        self.assertIn("yoffset: param[0x12];", output)
+        self.assertIn("zoffset: param[0x13];", output)
 
     def test_pixel_offset_building_7_bytes(self) -> None:
         """Building z pixel_offset ma 7 bajtów; pixel_offset na 12, 13."""
@@ -104,8 +104,8 @@ class ModifySpritesExtendedLayoutOffsetTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("childsprite {", output)
-        self.assertIn("xoffset: param[17];", output)
-        self.assertIn("yoffset: param[18];", output)
+        self.assertIn("xoffset: param[0x11];", output)
+        self.assertIn("yoffset: param[0x12];", output)
 
     def test_mixed_7_and_10_byte_buildings(self) -> None:
         """Mieszana sekwencja: pixel_offset (7B) + bounding box (10B)."""
@@ -125,10 +125,10 @@ class ModifySpritesExtendedLayoutOffsetTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("childsprite {", output)
-        self.assertIn("xoffset: param[18];", output)
+        self.assertIn("xoffset: param[0x12];", output)
         self.assertIn("building {", output)
-        self.assertIn("sprite: param[17];", output)
-        self.assertIn("xoffset: (3) + param[19];", output)
+        self.assertIn("sprite: param[0x11];", output)
+        self.assertIn("xoffset: (3) + param[0x13];", output)
 
 
 class ModifySpritesExtendedLayoutSpriteTests(unittest.TestCase):
@@ -143,7 +143,7 @@ class ModifySpritesExtendedLayoutSpriteTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
 
     def test_ground_sprite_modification(self) -> None:
         """Modyfikacja sprite ID ground sprite."""
@@ -155,7 +155,7 @@ class ModifySpritesExtendedLayoutSpriteTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("ground {", output)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
 
 
 class ModifySpritesExtendedLayoutOffsetFieldTests(unittest.TestCase):
@@ -170,7 +170,7 @@ class ModifySpritesExtendedLayoutOffsetFieldTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("xoffset: param[17];", output)
+        self.assertIn("xoffset: param[0x11];", output)
 
     def test_yoffset_modification_replace(self) -> None:
         """Modyfikacja Y offsetu (replace)."""
@@ -181,7 +181,7 @@ class ModifySpritesExtendedLayoutOffsetFieldTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("yoffset: param[17];", output)
+        self.assertIn("yoffset: param[0x11];", output)
 
     def test_zoffset_modification_replace(self) -> None:
         """Modyfikacja Z offsetu (replace)."""
@@ -192,7 +192,7 @@ class ModifySpritesExtendedLayoutOffsetFieldTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("zoffset: param[17];", output)
+        self.assertIn("zoffset: param[0x11];", output)
 
     def test_pixel_offset_modification(self) -> None:
         """Modyfikacja pixel offsetów we wpisie współdzielącym bounding box."""
@@ -207,8 +207,8 @@ class ModifySpritesExtendedLayoutOffsetFieldTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("childsprite {", output)
-        self.assertIn("xoffset: param[17];", output)
-        self.assertIn("yoffset: param[18];", output)
+        self.assertIn("xoffset: param[0x11];", output)
+        self.assertIn("yoffset: param[0x12];", output)
 
 
 class ModifySpritesExtendedLayoutOperationTests(unittest.TestCase):
@@ -223,7 +223,7 @@ class ModifySpritesExtendedLayoutOperationTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("xoffset: param[17];", output)
+        self.assertIn("xoffset: param[0x11];", output)
         self.assertNotIn(" + ", output)
 
     def test_add_operation_bit7(self) -> None:
@@ -235,7 +235,7 @@ class ModifySpritesExtendedLayoutOperationTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("xoffset: (3) + param[17];", output)
+        self.assertIn("xoffset: (3) + param[0x11];", output)
 
     def test_size_greater_than_one(self) -> None:
         """Modyfikacja z size większym niż 1 (ground sprite, 4 bajty)."""
@@ -246,7 +246,7 @@ class ModifySpritesExtendedLayoutOperationTests(unittest.TestCase):
             ]
         )
         output = _convert(source)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
 
 
 class ModifySpritesExtendedLayoutUnsupportedTests(unittest.TestCase):
@@ -285,7 +285,7 @@ class ModifySpritesExtendedLayoutUnsupportedTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("ground {", output)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
 
     def test_building_sprite_id_two_byte_replace(self) -> None:
         """Building sprite ID: modyfikacja 2-bajtowa (replace)."""
@@ -297,7 +297,7 @@ class ModifySpritesExtendedLayoutUnsupportedTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("building {", output)
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
 
     def test_building_sprite_id_two_byte_add(self) -> None:
         """Building sprite ID: modyfikacja 2-bajtowa (dodawanie, bit 7)."""
@@ -309,10 +309,10 @@ class ModifySpritesExtendedLayoutUnsupportedTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("building {", output)
-        self.assertIn("sprite: 1 + param[17];", output)
+        self.assertIn("sprite: 1 + param[0x11];", output)
 
     def test_size_130_two_byte_add(self) -> None:
-        """Przypadek size=130 (2 bajty + ADD) z param[17]."""
+        """Przypadek size=130 (2 bajty + ADD) z param[0x11]."""
         source = "\n".join(
             [
                 "ModifySprites([{'num': 17, 'size': 130, 'offset': 8}])",
@@ -321,7 +321,7 @@ class ModifySpritesExtendedLayoutUnsupportedTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn("building {", output)
-        self.assertIn("sprite: 1 + param[17];", output)
+        self.assertIn("sprite: 1 + param[0x11];", output)
         self.assertNotIn("unsupported sprite modification", output)
         self.assertNotIn("& 0xFFFF", output)
 
@@ -370,13 +370,13 @@ class ModifySpritesExtendedLayoutMultipleTests(unittest.TestCase):
         )
         output = _convert(source)
         # Pierwszy building: sprite vervangen
-        self.assertIn("sprite: param[17];", output)
+        self.assertIn("sprite: param[0x11];", output)
         # Pierwszy building: xoffset vervangen
-        self.assertIn("xoffset: param[18];", output)
+        self.assertIn("xoffset: param[0x12];", output)
         # Drugi building: sprite vervangen
         # Drugi building: xoffset zmieniany przez dodawanie
-        self.assertIn("sprite: param[19];", output)
-        self.assertIn("xoffset: (3) + param[20];", output)
+        self.assertIn("sprite: param[0x13];", output)
+        self.assertIn("xoffset: (3) + param[0x14];", output)
 
 
 class ModifySpritesExtendedLayoutRegressionTests(unittest.TestCase):
@@ -433,7 +433,7 @@ class ModifySpritesExtendedLayoutRegressionTests(unittest.TestCase):
         # 2-bajtowe modyfikacje sprite (size=130 = ADD) są obsługiwane
         self.assertNotIn("unsupported sprite modification", output)
         # Każdy offset generuje wyrażenie dodawania bez masek
-        self.assertEqual(output.count("param[17]"), 4)
+        self.assertEqual(output.count("param[0x11]"), 4)
         self.assertNotIn("& 0xFFFF", output)
         # Buildingi z globalnymi sprite'ami są obecne
         self.assertIn("building {", output)
@@ -452,6 +452,56 @@ class ModifySpritesExtendedLayoutNoModifyTests(unittest.TestCase):
         self.assertIn("yoffset: 8;", output)
         self.assertIn("zoffset: 0;", output)
         self.assertNotIn("param[", output)
+
+
+class ParamHexIndexFormattingTests(unittest.TestCase):
+    """Indeksy param[] zawsze szesnastkowe z prefiksem 0x i min. 2 cyframi."""
+
+    def _replace_sprite(self, num: int) -> str:
+        return _convert(
+            "ModifySprites([{'num': %d, 'size': 4, 'offset': 8}])"
+            % num
+            + "\n"
+            + _layout_with_ground(_bbox_sprite(1))
+        )
+
+    def test_param_index_zero(self) -> None:
+        output = self._replace_sprite(0)
+        self.assertIn("sprite: param[0x00];", output)
+
+    def test_param_small_indices(self) -> None:
+        for num, expected in [(1, "0x01"), (5, "0x05"), (9, "0x09")]:
+            with self.subTest(num=num):
+                output = self._replace_sprite(num)
+                self.assertIn(f"sprite: param[{expected}];", output)
+
+    def test_param_indices_above_nine(self) -> None:
+        for num, expected in [(10, "0x0A"), (17, "0x11"), (20, "0x14")]:
+            with self.subTest(num=num):
+                output = self._replace_sprite(num)
+                self.assertIn(f"sprite: param[{expected}];", output)
+
+    def test_param_index_255(self) -> None:
+        output = self._replace_sprite(255)
+        self.assertIn("sprite: param[0xFF];", output)
+
+    def test_param_index_above_255(self) -> None:
+        output = self._replace_sprite(256)
+        self.assertIn("sprite: param[0x100];", output)
+
+    def test_param_index_in_add_expression(self) -> None:
+        output = _convert(
+            "ModifySprites([{'num': 256, 'size': 130, 'offset': 8}])"
+            + "\n"
+            + _layout_with_ground(_bbox_sprite(1))
+        )
+        self.assertIn("sprite: 1 + param[0x100];", output)
+
+    def test_no_decimal_param_indices(self) -> None:
+        for num in [0, 1, 9, 10, 17, 20, 255, 256, 1000]:
+            with self.subTest(num=num):
+                output = self._replace_sprite(num)
+                self.assertNotIn(f"param[{num}];", output)
 
 
 if __name__ == "__main__":

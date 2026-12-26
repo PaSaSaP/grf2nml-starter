@@ -1825,7 +1825,7 @@ def _generate_cp_other_grf(node: Node, target_int: int, param_num: int, data: by
     """Generate NML for reading a parameter from another GRF."""
     target_str = f"param[0x{target_int:02X}]"
     grfid = _format_grfid(data)
-    return f"{target_str} = param[{grfid}, {param_num}];\n"
+    return f"{target_str} = param[{grfid}, 0x{param_num:02X}];\n"
 
 
 def _generate_cp_special_access(node: Node, target_int: int, op_code: int, source1, value) -> str:

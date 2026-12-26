@@ -195,14 +195,14 @@ class ComputeParametersTests(unittest.TestCase):
         output = convert_source(
             "ComputeParameters(target=5, operation=0, source1=3, source2=254, value=b'ABCD')"
         )
-        self.assertIn('param[0x05] = param["ABCD", 3];', output)
+        self.assertIn('param[0x05] = param["ABCD", 0x03];', output)
 
     def test_other_grf_parameter_read_newgrf_version(self) -> None:
         """source1=254 (NewGRF version) → param["GRFID", 254]."""
         output = convert_source(
             "ComputeParameters(target=16, operation=0, source1=254, source2=254, value=b'ABCD')"
         )
-        self.assertIn('param[0x10] = param["ABCD", 254];', output)
+        self.assertIn('param[0x10] = param["ABCD", 0xFE];', output)
 
     def test_patch_variable_read_generates_todo(self) -> None:
         """TTDPatch variable read without NML equivalent → TODO."""
@@ -366,7 +366,7 @@ class ComputeParametersTests(unittest.TestCase):
         output = convert_source(
             "ComputeParameters(target=5, operation=0, source1=3, source2=254, value=b'ABCD')"
         )
-        self.assertIn('param[0x05] = param["ABCD", 3];', output)
+        self.assertIn('param[0x05] = param["ABCD", 0x03];', output)
 
     def test_value_none_special_access_generates_todo(self) -> None:
         """value=None with source2=0xFE → TODO (cannot determine mechanism)."""

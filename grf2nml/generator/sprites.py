@@ -710,7 +710,7 @@ def _modify_field_expression(
     if not isinstance(num, int) or isinstance(num, bool):
         return None
 
-    param_ref = f"param[{num}]"
+    param_ref = f"param[0x{num:02X}]"
 
     # Pole sprite ma 4 bajty, ale dolne 16 bitów to numer sprite'a
     # (bity 0-13) oraz flagi trybu rysowania (bity 14-15). Ponieważ
