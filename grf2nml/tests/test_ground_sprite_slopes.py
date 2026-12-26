@@ -40,20 +40,20 @@ class GroundSpriteSlopeConversionTests(unittest.TestCase):
     def test_all_normal_slopes(self):
         # offset == bitmask for normal slopes
         cases = {
-            1: "GROUNDSPRITE_NORMAL + SLOPE_W",
-            2: "GROUNDSPRITE_NORMAL + SLOPE_S",
-            4: "GROUNDSPRITE_NORMAL + SLOPE_E",
-            8: "GROUNDSPRITE_NORMAL + SLOPE_N",
-            9: "GROUNDSPRITE_NORMAL + SLOPE_NW",
-            3: "GROUNDSPRITE_NORMAL + SLOPE_SW",
-            6: "GROUNDSPRITE_NORMAL + SLOPE_SE",
-            12: "GROUNDSPRITE_NORMAL + SLOPE_NE",
-            5: "GROUNDSPRITE_NORMAL + SLOPE_EW",
-            10: "GROUNDSPRITE_NORMAL + SLOPE_NS",
-            11: "GROUNDSPRITE_NORMAL + SLOPE_NWS",
-            7: "GROUNDSPRITE_NORMAL + SLOPE_WSE",
-            14: "GROUNDSPRITE_NORMAL + SLOPE_SEN",
-            13: "GROUNDSPRITE_NORMAL + SLOPE_ENW",
+            1: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_W)",
+            2: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_S)",
+            4: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_E)",
+            8: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_N)",
+            9: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_NW)",
+            3: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_SW)",
+            6: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_SE)",
+            12: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_NE)",
+            5: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_EW)",
+            10: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_NS)",
+            11: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_NWS)",
+            7: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_WSE)",
+            14: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_SEN)",
+            13: "GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_ENW)",
         }
         for off, expr in cases.items():
             out = self._convert(3981 + off)
@@ -87,7 +87,7 @@ class GroundSpriteSlopeConversionTests(unittest.TestCase):
             nodes = list(parse_file(str(p)))
         out = generate_node(nodes[-1], nodes)
         # ground converted
-        self.assertIn("GROUNDSPRITE_NORMAL + SLOPE_W", out)
+        self.assertIn("GROUNDSPRITE_NORMAL + slope_to_sprite_offset(SLOPE_W)", out)
         # building stays numeric-ish (not ground sprite conversion applied to building sprite id 0 path)
         self.assertNotIn("GROUNDSPRITE_NORMAL + SLOPE_W;", out.split("building")[1] if "building" in out else "")
 

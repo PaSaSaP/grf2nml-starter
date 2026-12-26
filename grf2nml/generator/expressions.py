@@ -138,9 +138,7 @@ def _format_ground_sprite(value: int) -> str | None:
             slope_name = _SLOPE_OFFSET_TO_NAME.get(offset)
             if slope_name is None:
                 return name
-            if slope_name in _STEEP_SLOPES:
-                return f"{name} + slope_to_sprite_offset({slope_name})"
-            return f"{name} + {slope_name}"
+            return f"{name} + slope_to_sprite_offset({slope_name})"
     return None
 
 
