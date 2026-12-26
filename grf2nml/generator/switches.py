@@ -683,12 +683,12 @@ def generate_switch(
         )
 
     range_entries = [
-        (key, apply_callback_return_codes(value, callback_names))
+        (key, apply_callback_return_codes(value, callback_names, cargo_labels))
         for key, value in range_entries
     ]
     if optimized is not None and optimized_default is not None:
         optimized_default = apply_callback_return_codes(
-            optimized_default, callback_names
+            optimized_default, callback_names, cargo_labels
         )
 
     # Optymalizacja: usuń przypadki gdy wszystkie gałęzie zwracają tę samą wartość.
@@ -703,7 +703,7 @@ def generate_switch(
                 object_new_names,
             )
             default_return_value = apply_callback_return_codes(
-                dv, callback_names
+                dv, callback_names, cargo_labels
             )
         if default_return_value is not None:
             all_match = all(
@@ -753,7 +753,7 @@ def generate_switch(
                 object_new_names,
             )
             return_value = apply_callback_return_codes(
-                return_value, callback_names
+                return_value, callback_names, cargo_labels
             )
             if return_value.startswith("//"):
                 lines.append(f"    {return_value}")

@@ -39,6 +39,8 @@ import ast
 import re
 from collections.abc import Collection
 
+from ..cargotable import resolve_cargo_label
+
 _LOCATION_CODES = {
     0x400: "CB_RESULT_LOCATION_ALLOW",
     0x401: "CB_RESULT_LOCATION_DISALLOW",
@@ -170,6 +172,14 @@ _HEX_FORMAT_CALLBACK_NAMES = frozenset(
 )
 _HEX_FORMAT_WIDTH = 2
 _HEX_FORMAT_MIN_VALUE = 1
+
+# Callbacks whose return value is a cargo type (or 0xFF as list terminator).
+# The returned cargo ID is interpreted as an index in the cargo translation
+# table when one is available (GRF version >= 7 with CTT), so it is emitted
+# as a direct NML cargo symbol ``return LABEL;`` rather than a raw number.
+_CARGO_CALLBACK_NAMES = frozenset({"cargo_input", "cargo_output"})
+_CARGO_TERMINATOR = 0xFF
+
 
 _RETURN_STATEMENT = re.compile(r"return\s+(?P<expression>[^;]+);")
 
@@ -318,9 +328,36 @@ def _format_hex_return(
     return f"0x{value:0{_HEX_FORMAT_WIDTH}X}"
 
 
+def _format_cargo_return(
+    value: int,
+    callback_names: Collection[str] | None,
+    cargo_labels: object,
+) -> str | None:
+    """Map a numeric cargo ID returned by cargo_input/cargo_output to a label.
+
+    Returns ``return LABEL;`` when every associated callback is
+    ``cargo_input`` or ``cargo_output``, the value is not the 0xFF terminator,
+    and a cargo translation table provides a label for the ID.  Returns
+    ``None`` when the mapping cannot be applied, leaving the numeric value.
+    """
+    if not callback_names:
+        return None
+    if not all(name in _CARGO_CALLBACK_NAMES for name in callback_names):
+        return None
+    if value == _CARGO_TERMINATOR:
+        return None
+    text, replaced = resolve_cargo_label(
+        cargo_labels, value, quoted=False, fallback=f"0x{value:02X}"
+    )
+    if not replaced:
+        return None
+    return f"return {text};"
+
+
 def apply_callback_return_codes(
     return_value: str,
     callback_names: Collection[str] | None,
+    cargo_labels: object = None,
 ) -> str:
     """Replace a numeric return with its named constant or production flags.
 
@@ -347,6 +384,9 @@ def apply_callback_return_codes(
     value = _eval_numeric_expression(expression, name_values)
     if value is None:
         return return_value
+    cargo_formatted = _format_cargo_return(value, callback_names, cargo_labels)
+    if cargo_formatted is not None:
+        return cargo_formatted
     constant = callback_return_constant(value, callback_names)
     if constant is not None:
         return f"return {constant};"

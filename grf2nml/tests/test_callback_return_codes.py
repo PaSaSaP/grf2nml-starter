@@ -7,12 +7,12 @@ from grf2nml.generator.action3 import _collect_switch_callback_names
 from grf2nml.parser import parse_file
 
 
-def convert_source(source: str) -> str:
+def convert_source(source: str, cargo_labels=None) -> str:
     with TemporaryDirectory() as tmp:
         input_path = Path(tmp) / "input.py"
         output_path = Path(tmp) / "out.nml"
         input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path))
+        convert(str(input_path), str(output_path), cargo_labels=cargo_labels)
         return output_path.read_text(encoding="utf-8")
 
 
@@ -747,6 +747,155 @@ class ItemGraphicsDefaultTests(unittest.TestCase):
             "default: cb_default_switch_sta_ref_300_4;", output
         )
         self.assertNotIn("produce_256_ticks", output)
+
+
+class CargoCallbackReturnTests(unittest.TestCase):
+    """Wyniki cargo_input i cargo_output zamieniane na etykiety cargotype."""
+
+    def _cargo_chain(
+        self, callback_id: int, cargo_switch_name: str = "ref_cargo"
+    ) -> str:
+        return "\n".join(
+            [
+                f"{cargo_switch_name} = Switch(feature=INDUSTRY, ref_id=251, "
+                "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+                "ranges={0: CB(16), 1: CB(17)}, default=CB(255))",
+                f"ref_disp = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='current_callback', "
+                f"ranges={{{callback_id}: {cargo_switch_name}}}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[29], maps={}, default=ref_disp)",
+            ]
+        )
+
+    def test_cargo_output_returns_cargotype_labels(self) -> None:
+        """cargo_output (0x14C) zwraca cargotype(etykieta) zamiast liczby."""
+        output = convert_source(
+            self._cargo_chain(332),
+            cargo_labels={16: "FOOD", 17: "PASS"},
+        )
+        block = switch_block(output, "ref_cargo")
+        self.assertIn("0: return FOOD;", block)
+        self.assertIn("1: return PASS;", block)
+
+    def test_cargo_input_returns_cargotype_labels(self) -> None:
+        """cargo_input (0x14B) zwraca etykietę cargo zamiast liczby."""
+        output = convert_source(
+            self._cargo_chain(331, "ref_cargo_in"),
+            cargo_labels={16: "FOOD", 17: "PASS"},
+        )
+        block = switch_block(output, "ref_cargo_in")
+        self.assertIn("0: return FOOD;", block)
+        self.assertIn("1: return PASS;", block)
+
+    def test_cargo_terminator_255_unchanged(self) -> None:
+        """0xFF pozostaje terminatorem, nie zostaje zamienione na symbol cargo."""
+        output = convert_source(
+            self._cargo_chain(332),
+            cargo_labels={16: "FOOD", 17: "PASS"},
+        )
+        block = switch_block(output, "ref_cargo")
+        self.assertIn("return 255;", block)
+        self.assertNotIn("cargotype", block)
+
+    def test_cargo_without_cargotable_keeps_numeric(self) -> None:
+        """Bez tabeli cargo wyniki pozostają liczbami."""
+        output = convert_source(self._cargo_chain(332))
+        block = switch_block(output, "ref_cargo")
+        self.assertIn("0: return 16;", block)
+        self.assertIn("1: return 17;", block)
+        self.assertIn("return 255;", block)
+        self.assertNotIn("cargotype", block)
+
+    def test_cargo_missing_label_keeps_numeric(self) -> None:
+        """Brak etykiety w tabeli tłumaczenia zostawia wartość numeryczną."""
+        source = "\n".join(
+            [
+                "ref_cargo = Switch(feature=INDUSTRY, ref_id=251, "
+                "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+                "ranges={0: CB(16), 99: CB(99)}, default=CB(255))",
+                "ref_disp = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='current_callback', "
+                "ranges={332: ref_cargo}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[29], maps={}, default=ref_disp)",
+            ]
+        )
+        output = convert_source(source, cargo_labels={16: "FOOD"})
+        block = switch_block(output, "ref_cargo")
+        self.assertIn("0: return FOOD;", block)
+        self.assertIn("0x63: return 99;", block)
+
+    def test_other_callback_keeps_numeric(self) -> None:
+        """Inny callback (stop_accept_cargo, 0x3D) nie używa symbolu cargo."""
+        source = "\n".join(
+            [
+                "ref_stop = Switch(feature=INDUSTRY, ref_id=252, "
+                "related_scope=False, code='getbits(extra_callback_info2, 0, 8)', "
+                "ranges={0: CB(16)}, default=CB(0))",
+                "ref_disp = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='current_callback', "
+                "ranges={61: ref_stop}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[29], maps={}, default=ref_disp)",
+            ]
+        )
+        output = convert_source(source, cargo_labels={16: "FOOD"})
+        block = switch_block(output, "ref_stop")
+        self.assertIn("0: return 16;", block)
+        self.assertNotIn("cargotype", block)
+
+    def test_dynamic_result_not_transformed(self) -> None:
+        """Nieliterałowy wynik (wywołanie var) nie jest zamieniany."""
+        source = "\n".join(
+            [
+                "ref_cargo = Switch(feature=INDUSTRY, ref_id=251, "
+                "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+                "ranges={0: CB(var(0x0C))}, default=CB(255))",
+                "ref_disp = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='current_callback', "
+                "ranges={332: ref_cargo}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[29], maps={}, default=ref_disp)",
+            ]
+        )
+        output = convert_source(
+            source, cargo_labels={16: "FOOD"}
+        )
+        block = switch_block(output, "ref_cargo")
+        self.assertIn("0: return var(12);", block)
+        self.assertIn("return 255;", block)
+        self.assertNotIn("cargotype", block)
+
+    def test_nested_chain_uses_callback_context(self) -> None:
+        """Kontekst pochodzi z łańcucha Action3 -> dyspozytor -> switch.
+
+        Tylko switch osiągnięty przez dyspozytor cargo_output dostaje
+        symbol cargo; ten sam wynik w switchu obsługiwanym przez inny
+        callback pozostaje liczbą.
+        """
+        source = "\n".join(
+            [
+                "ref_cargo = Switch(feature=INDUSTRY, ref_id=251, "
+                "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+                "ranges={0: CB(16)}, default=CB(255))",
+                "cargo_disp = Switch(feature=INDUSTRY, ref_id=255, "
+                "related_scope=False, code='current_callback', "
+                "ranges={332: ref_cargo}, default=CB(0))",
+                "ref_loc = Switch(feature=INDUSTRY, ref_id=253, "
+                "related_scope=False, code='build_type', "
+                "ranges={0: CB(16)}, default=CB(0))",
+                "loc_disp = Switch(feature=INDUSTRY, ref_id=256, "
+                "related_scope=False, code='current_callback', "
+                "ranges={0x28: ref_loc}, default=CB(0))",
+                "Action3(feature=INDUSTRY, ids=[29], maps={}, default=cargo_disp)",
+                "Action3(feature=INDUSTRY, ids=[30], maps={}, default=loc_disp)",
+            ]
+        )
+        output = convert_source(source, cargo_labels={16: "FOOD"})
+        cargo_block = switch_block(output, "ref_cargo")
+        loc_block = switch_block(output, "ref_loc")
+        self.assertIn("0: return FOOD;", cargo_block)
+        self.assertIn("return 255;", cargo_block)
+        self.assertNotIn("cargotype", cargo_block)
+        self.assertIn("return 16;", loc_block)
+        self.assertNotIn("cargotype", loc_block)
 
 
 if __name__ == "__main__":
