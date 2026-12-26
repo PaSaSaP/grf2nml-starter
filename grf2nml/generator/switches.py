@@ -720,13 +720,17 @@ def generate_switch(
                     r"\b" + re.escape(old_name) + r"\b", new_name, expression
                 )
 
-    lines = [
+    lines = []
+    if expression_todo:
+        for todo_line in expression_todo.split("\n"):
+            lines.append(todo_line)
+        lines.append("")
+    lines.append(
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
-    ]
+    )
     for note in switch_notes:
         lines.append(f"    {note}")
-    if expression_todo:
-        lines.append(f"    {expression_todo}")
+    # expression_todo is now prepended before the switch, not here
 
     for range_key, return_value in range_entries:
         if return_value.startswith("//"):

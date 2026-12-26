@@ -1,6 +1,7 @@
 """Przetwarzanie wyrażeń przełączników (switch) na składnię NML."""
 
 import ast
+import copy
 import re
 
 from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
@@ -623,6 +624,46 @@ def _format_store_value(value: int) -> str:
     return formatted
 
 
+def _unparse_preserving_hex(source: str, node: ast.AST) -> str:
+    """Unparse AST while keeping hex integer literals from their original text."""
+    if not isinstance(node, ast.AST):
+        return ast.unparse(node)
+
+    replacements: dict[str, str] = {}
+    counter = 0
+
+    def rewrite(current: ast.AST) -> ast.AST:
+        nonlocal counter
+        if (
+            isinstance(current, ast.Constant)
+            and isinstance(current.value, int)
+            and not isinstance(current.value, bool)
+        ):
+            text = ast.get_source_segment(source, current)
+            if text is not None and text.strip().lstrip("+-").lower().startswith("0x"):
+                key = f"_nml_hex_{counter}"
+                counter += 1
+                replacements[key] = text.strip()
+                return ast.Name(id=key, ctx=ast.Load())
+        for field, value in ast.iter_fields(current):
+            if isinstance(value, ast.AST):
+                setattr(current, field, rewrite(value))
+            elif isinstance(value, list):
+                setattr(
+                    current,
+                    field,
+                    [rewrite(item) if isinstance(item, ast.AST) else item for item in value],
+                )
+        return current
+
+    rewritten = copy.deepcopy(node)
+    rewrite(rewritten)
+    text = ast.unparse(rewritten)
+    for key, value in replacements.items():
+        text = text.replace(key, value)
+    return text
+
+
 def _char_offset(text: str, byte_offset: int) -> int:
     if byte_offset == 0:
         return 0
@@ -813,6 +854,378 @@ def _map_cargo_tokens_in_expr(
     )
 
 
+def _find_assignment_boundary(expression: str, include_top_level: bool = False):
+    """Znajduje najbardziej wewnętrzne przypisanie TEMP/PERM i jego granice.
+
+    Zwraca (target_start, target_end, rhs_start, rhs_end, storage, address_str)
+    lub None jesli nie znaleziono.
+    """
+    best = None
+    i = 0
+    depth = 0
+    n = len(expression)
+
+    while i < n:
+        ch = expression[i]
+        if ch in "([":
+            depth += 1
+            if ch == '[' and i >= 4:
+                prefix = expression[i - 4:i]
+                if prefix in ("TEMP", "PERM"):
+                    j = i + 1
+                    bracket_depth = 1
+                    while j < n and bracket_depth > 0:
+                        if expression[j] == '[':
+                            bracket_depth += 1
+                        elif expression[j] == ']':
+                            bracket_depth -= 1
+                        j += 1
+                    if bracket_depth == 0:
+                        depth -= 1
+                        address_str = expression[i + 1:j - 1]
+                        k = j
+                        while k < n and expression[k] in ' \t':
+                            k += 1
+                        is_assignment = False
+                        if k < n and expression[k] == '=':
+                            if k + 1 >= n:
+                                is_assignment = False
+                            elif expression[k + 1] != '=' and not (
+                                k > 0 and expression[k - 1] in '!<>'
+                            ):
+                                is_assignment = True
+                        if is_assignment and (
+                            depth > 0 or include_top_level
+                        ):
+                            rhs_start = k + 1
+                            rhs_depth = depth
+                            rhs_end = rhs_start
+                            while rhs_end < n:
+                                ch2 = expression[rhs_end]
+                                if ch2 in "([":
+                                    rhs_depth += 1
+                                elif ch2 in ")]":
+                                    rhs_depth -= 1
+                                    if rhs_depth < depth:
+                                        break
+                                if ch2 == ',' and rhs_depth == depth:
+                                    break
+                                rhs_end += 1
+                            candidate = (
+                                depth,
+                                i - 4,
+                                j,
+                                rhs_start,
+                                rhs_end,
+                                prefix,
+                                address_str,
+                            )
+                            if best is None or depth > best[0]:
+                                best = candidate
+                            i = k + 1
+                            continue
+                        i = j
+                        continue
+        elif ch in ")]":
+            depth -= 1
+        i += 1
+
+    if best is None:
+        return None
+    return best[1:]
+
+
+def _transform_assignments_to_calls(
+    expression: str, include_top_level: bool = False
+) -> tuple[str, bool]:
+    """Transformuje przypisania TEMP/PERM w wywolania _assign_temp/perm.
+
+    Zwraca (transformowane_wyrazenie, czy_byla_transformacja).
+    """
+    transformed = False
+    while True:
+        result = _find_assignment_boundary(expression, include_top_level)
+        if result is None:
+            break
+        target_start, target_end, rhs_start, rhs_end, storage, address_str = result
+        rhs = expression[rhs_start:rhs_end]
+        func_name = "_assign_temp" if storage == "TEMP" else "_assign_perm"
+        replacement = f"{func_name}({address_str}, {rhs})"
+        expression = expression[:target_start] + replacement + expression[rhs_end:]
+        transformed = True
+    return expression, transformed
+
+
+def _collect_stores_from_ast(node, stores: list):
+    """Rekurencyjne przejscie AST w kolejnosci ewaluacji.
+
+    Przetwarza dzieci w kolejnosci ewaluacji, zachowuje kolejnosc
+    argumentow funkcji od lewej do prawej, przetwarza operandy operatorow
+    zgodnie z kolejnoscia ich ewaluacji. Dla przypisania (_assign_temp/perm)
+    najpierw przetwarza prawa strone, nastepnie dodaje STORE do listy,
+    zastepuje wezel odczytem LOAD.
+
+    Zwraca zmodyfikowany wezel AST.
+    """
+    if isinstance(node, ast.Call):
+        func_name = None
+        if isinstance(node.func, ast.Name):
+            func_name = node.func.id
+        if func_name in ("_assign_temp", "_assign_perm"):
+            rhs_node = _collect_stores_from_ast(node.args[1], stores)
+            addr_node = node.args[0]
+            storage = "TEMP" if func_name == "_assign_temp" else "PERM"
+            stores.append((storage, rhs_node, addr_node))
+            load_name = "LOAD_TEMP" if storage == "TEMP" else "LOAD_PERM"
+            new_node = ast.Call(
+                func=ast.Name(id=load_name, ctx=ast.Load()),
+                args=[addr_node],
+                keywords=[],
+            )
+            ast.copy_location(new_node, node)
+            return new_node
+        new_args = [_collect_stores_from_ast(arg, stores) for arg in node.args]
+        new_keywords = []
+        for kw in node.keywords:
+            new_value = _collect_stores_from_ast(kw.value, stores)
+            new_keywords.append(ast.keyword(arg=kw.arg, value=new_value))
+        new_func = _collect_stores_from_ast(node.func, stores)
+        new_node = ast.Call(func=new_func, args=new_args, keywords=new_keywords)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.BinOp):
+        new_left = _collect_stores_from_ast(node.left, stores)
+        new_right = _collect_stores_from_ast(node.right, stores)
+        new_node = ast.BinOp(left=new_left, op=node.op, right=new_right)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.UnaryOp):
+        new_operand = _collect_stores_from_ast(node.operand, stores)
+        new_node = ast.UnaryOp(op=node.op, operand=new_operand)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.BoolOp):
+        new_values = [_collect_stores_from_ast(v, stores) for v in node.values]
+        new_node = ast.BoolOp(op=node.op, values=new_values)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.Compare):
+        new_left = _collect_stores_from_ast(node.left, stores)
+        new_comparators = [_collect_stores_from_ast(c, stores) for c in node.comparators]
+        new_node = ast.Compare(left=new_left, ops=node.ops, comparators=new_comparators)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.IfExp):
+        new_test = _collect_stores_from_ast(node.test, stores)
+        new_body = node.body
+        new_orelse = node.orelse
+        new_node = ast.IfExp(test=new_test, body=new_body, orelse=new_orelse)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.Subscript):
+        if (
+            isinstance(node.value, ast.Name)
+            and node.value.id in ("TEMP", "PERM")
+            and isinstance(node.ctx, ast.Load)
+        ):
+            # Zastąp TEMP[...]/PERM[...] odczytem LOAD_TEMP/LOAD_PERM
+            storage = node.value.id
+            load_name = f"LOAD_{storage}"
+            new_node = ast.Call(
+                func=ast.Name(id=load_name, ctx=ast.Load()),
+                args=[node.slice],
+                keywords=[],
+            )
+            ast.copy_location(new_node, node)
+            return new_node
+        new_value = _collect_stores_from_ast(node.value, stores)
+        new_slice = _collect_stores_from_ast(node.slice, stores)
+        new_node = ast.Subscript(value=new_value, slice=new_slice, ctx=node.ctx)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.List):
+        new_elts = [_collect_stores_from_ast(e, stores) for e in node.elts]
+        new_node = ast.List(elts=new_elts, ctx=node.ctx)
+        ast.copy_location(new_node, node)
+        return new_node
+    if isinstance(node, ast.Tuple):
+        new_elts = [_collect_stores_from_ast(e, stores) for e in node.elts]
+        new_node = ast.Tuple(elts=new_elts, ctx=node.ctx)
+        ast.copy_location(new_node, node)
+        return new_node
+    return node
+
+
+_PYTHON_KEYWORD_ARG_RE = re.compile(r"\b(and|or)(?=\s*=)")
+
+
+def _escape_python_keywords(expression: str) -> str:
+    """Rename ``and=``/``or=`` keyword arguments so Python can parse the AST."""
+    return _PYTHON_KEYWORD_ARG_RE.sub(
+        lambda match: match.group(1).capitalize(), expression
+    )
+
+
+def _unescape_python_keywords(expression: str) -> str:
+    """Restore ``and=``/``or=`` keyword argument names in generated output."""
+    return re.sub(
+        r"\b(And|Or)(?=\s*=)",
+        lambda match: match.group(1).lower(),
+        expression,
+    )
+
+
+_LOAD_ADDRESS_CALL_RE = re.compile(
+    r"\bLOAD_(TEMP|PERM)\((0x[0-9A-Fa-f]+|\d+)\)"
+)
+
+
+def _format_load_addresses(expression: str) -> str:
+    """Normalize addresses inside generated LOAD_TEMP/LOAD_PERM calls."""
+    return _LOAD_ADDRESS_CALL_RE.sub(
+        lambda match: (
+            f"LOAD_{match.group(1)}("
+            f"{_format_register_address(match.group(2))})"
+        ),
+        expression,
+    )
+
+
+def _original_expression_todo(original_code: str) -> str:
+    """Build the TODO comment carrying the original switch expression."""
+    return (
+        "// TODO: Original expression (transformed below, semantics preserved):\n"
+        + "\n".join("// " + line for line in original_code.split("\n"))
+    )
+
+
+def _is_store_sequence(part: str) -> bool:
+    """Return True when a formatted statement is a store sequence list."""
+    stripped = part.strip()
+    if not (stripped.startswith("[") and stripped.endswith("]")):
+        return False
+    inner = stripped[1:-1].strip()
+    if not inner:
+        return False
+    first = _split_expression_arguments(inner)[0].strip()
+    return first.startswith("STORE_") or first.startswith("LOAD_")
+
+
+def _flatten_store_sequences(parts: list[str]) -> list[str]:
+    """Flatten statement-level store sequences into one bracketed list."""
+    flattened: list[str] = []
+    for part in parts:
+        if _is_store_sequence(part):
+            flattened.extend(_split_expression_arguments(part[1:-1]))
+        else:
+            flattened.append(part)
+    return flattened
+
+
+def _contains_assign_call(node: ast.AST) -> bool:
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in ("_assign_temp", "_assign_perm")
+    ):
+        return True
+    return any(_contains_assign_call(child) for child in ast.iter_child_nodes(node))
+
+
+def _contains_conditional_assignment(node: ast.AST) -> bool:
+    if isinstance(node, ast.IfExp):
+        if _contains_assign_call(node.body) or _contains_assign_call(node.orelse):
+            return True
+        return _contains_conditional_assignment(node.test)
+    if isinstance(node, ast.BoolOp):
+        values = node.values
+        if any(_contains_assign_call(value) for value in values[1:]):
+            return True
+        return _contains_conditional_assignment(values[0])
+    return any(_contains_conditional_assignment(child) for child in ast.iter_child_nodes(node))
+
+
+def _extract_nested_register_assignments_ast(
+    expression: str, var_placeholders: dict, include_top_level: bool = False
+):
+    """Wyodrebnia zagniezdzone przypisania TEMP/PERM uzywajac przejscia AST.
+
+    Zwraca (zmodyfikowane_wyrazenie, lista_sklepow, czy_byla_transformacja,
+    czy_wykonanie_jest_nieidzielne).
+    """
+    transformed_expr, was_transformed = _transform_assignments_to_calls(
+        expression, include_top_level
+    )
+    if not was_transformed:
+        if include_top_level:
+            return expression, [], False, False
+        if _find_assignment_boundary(expression, False) is None:
+            return expression, [], False, False
+        retry_expr, retry_was_transformed = _transform_assignments_to_calls(
+            expression, include_top_level=True
+        )
+        if not retry_was_transformed:
+            return expression, [], False, False
+        transformed_expr, was_transformed = retry_expr, True
+
+    try:
+        tree = ast.parse(
+            _escape_python_keywords(transformed_expr), mode="eval"
+        )
+    except SyntaxError:
+        if include_top_level:
+            return expression, [], False, False
+        retry_expr, retry_was_transformed = _transform_assignments_to_calls(
+            expression, include_top_level=True
+        )
+        if (
+            not retry_was_transformed
+            or retry_expr == transformed_expr
+        ):
+            return expression, [], False, False
+        try:
+            tree = ast.parse(
+                _escape_python_keywords(retry_expr), mode="eval"
+            )
+        except SyntaxError:
+            return expression, [], False, False
+        transformed_expr = retry_expr
+
+    if _contains_conditional_assignment(tree.body):
+        return expression, [], False, True
+
+    stores = []
+    transformed_tree = _collect_stores_from_ast(tree.body, stores)
+
+    try:
+        result_expr = _format_load_addresses(
+            _unescape_python_keywords(
+                _unparse_preserving_hex(transformed_expr, transformed_tree)
+            )
+        )
+    except Exception:
+        return expression, [], False, False
+
+    formatted_stores = []
+    for storage, rhs_node, addr_node in stores:
+        rhs_str = _format_load_addresses(
+            _unescape_python_keywords(
+                _unparse_preserving_hex(transformed_expr, rhs_node)
+            )
+        )
+        for placeholder, formatted in var_placeholders.items():
+            rhs_str = rhs_str.replace(placeholder, formatted)
+        rhs_str = re.sub(r"\s+", " ", rhs_str).strip()
+        rhs_str = _simplify_nml_expression(rhs_str)
+        addr_source = ast.get_source_segment(transformed_expr, addr_node)
+        addr_str = addr_source if addr_source is not None else ast.unparse(addr_node)
+        addr_formatted = _format_register_address(addr_str)
+        store_func = f"STORE_{storage}"
+        formatted_stores.append((store_func, rhs_str, addr_formatted, addr_formatted))
+
+    return result_expr, formatted_stores, True, False
+
+
 def _format_switch_expression(
     code: object,
     feature: str = "",
@@ -834,6 +1247,8 @@ def _format_switch_expression(
     if not isinstance(code, str):
         return str(code), "// TODO: Cannot convert non-string switch expression"
 
+    original_code = code.strip()
+
     table = _coerce_cargo_table(cargo_labels)
     if table is not None:
         code = _normalize_var_bracket_expression(code)
@@ -845,8 +1260,10 @@ def _format_switch_expression(
     )
     statements = _split_switch_statements(expression)
     if len(statements) > 1:
-        formatted_statements = [
-            _format_switch_expression(
+        formatted_statements = []
+        has_todo = False
+        for index, statement in enumerate(statements):
+            formatted, todo = _format_switch_expression(
                 statement,
                 feature,
                 switch_ranges if index == len(statements) - 1 else None,
@@ -861,10 +1278,16 @@ def _format_switch_expression(
                 and _contains_store_or_assignment(statement),
                 acceptance_cargo_ids=acceptance_cargo_ids,
                 production_cargo_ids=production_cargo_ids,
-            )[0]
-            for index, statement in enumerate(statements)
-        ]
-        return f"[{', '.join(formatted_statements)}]", None
+            )
+            formatted_statements.append(formatted)
+            if todo is not None:
+                has_todo = True
+        flat_parts = _flatten_store_sequences(formatted_statements)
+        result = "[" + ", ".join(flat_parts) + "]"
+        todo_comment = (
+            _original_expression_todo(original_code) if has_todo else None
+        )
+        return result, todo_comment
 
     expression = _format_expression_constants(
         expression,
@@ -997,6 +1420,28 @@ def _format_switch_expression(
         expression, lookup_feature, table
     )
 
+    # Wyodrębnij zagnieżdżone przypisania rejestrów (TEMP/PERM wewnątrz wyrażeń)
+    nested_stores: list[tuple[str, str, str]] = []
+    expression, nested_stores, _was_transformed, _unsupported = (
+        _extract_nested_register_assignments_ast(expression, var_placeholders)
+    )
+
+    # Przygotuj komentarz TODO z oryginalnym wyrażeniem (jeśli była transformacja)
+    _todo_comment = None
+    if _was_transformed:
+        _todo_comment = _original_expression_todo(original_code)
+    elif _unsupported:
+        _todo_lines = original_code.split("\n")
+        _todo_comment = (
+            "// TODO: Nested TEMP/PERM assignments inside conditional "
+            "(if/else) or short-circuit expressions cannot be extracted "
+            "safely; review the expression below:\n"
+            + "\n".join("// " + line for line in _todo_lines)
+        )
+        return original_code, _todo_comment
+
+    assignment_split = []
+
     assignment_split = []
     depth = 0
     start = 0
@@ -1021,7 +1466,7 @@ def _format_switch_expression(
     if len(assignment_split) > 1:
         value = assignment_split[-1].strip()
         targets = assignment_split[:-1]
-        stores = []
+        stores = list(nested_stores)
         for target in targets:
             target_match = re.search(
                 r"(TEMP|PERM)\[([^\]]+)\]\s*$",
@@ -1047,7 +1492,7 @@ def _format_switch_expression(
             stores.append((function, value_expression, raw_address, address))
 
         if stores:
-            if len(stores) == 1:
+            if len(stores) == 1 and not nested_stores:
                 function, value_expression, raw_address, address = stores[0]
                 if format_store_condition and _is_simple_literal_address(
                     raw_address
@@ -1061,7 +1506,7 @@ def _format_switch_expression(
                 ) + "]"
             if format_store_condition:
                 formatted = _format_switch_store_condition(formatted)
-            return formatted, None
+            return formatted, _todo_comment
 
     expression = re.sub(
         r"\b(TEMP|PERM)\[([^\]]+)\]",
@@ -1074,9 +1519,19 @@ def _format_switch_expression(
         expression = expression.replace(placeholder, formatted)
     expression = re.sub(r"\s+", " ", expression).strip()
     expression = _simplify_nml_expression(expression)
+
+    # Dodaj zagnieżdżone sklepy przed wyrażeniem głównym
+    if nested_stores:
+        parts = [
+            f"{function}({value_expression}, {address})"
+            for function, value_expression, _, address in nested_stores
+        ]
+        parts.append(expression)
+        expression = "[" + ", ".join(parts) + "]"
+
     if format_store_condition:
         expression = _format_switch_store_condition(expression)
-    return expression, None
+    return expression, _todo_comment
 
 
 def _simplify_nml_expression(expression: str) -> str:
