@@ -162,7 +162,10 @@ def decode_grf(data):
 
     def flush():
         if chunk:
-            out.append(bytes(chunk).decode("utf-8"))
+            if utf8_mode:
+                out.append(bytes(chunk).decode("utf-8"))
+            else:
+                out.append(bytes(chunk).decode("latin-1"))
             chunk.clear()
 
     def append_control(code):
@@ -245,52 +248,53 @@ def decode_grf(data):
             i += 1
             continue
 
-        # Valid UTF-8 sequence
-        length = utf8_length(data, i)
+        # Bytes 0x80-0xFF
+        if utf8_mode:
+            # UTF-8 mode: try to decode as UTF-8 sequence
+            length = utf8_length(data, i)
 
-        if length:
-            char = data[i:i + length].decode("utf-8")
-            codepoint = ord(char)
+            if length:
+                char = data[i:i + length].decode("utf-8")
+                codepoint = ord(char)
 
-            if utf8_mode and 0xE020 <= codepoint <= 0xE0FF:
-                code = codepoint & 0xFF
+                if 0xE000 <= codepoint <= 0xE0FF:
+                    code = codepoint & 0xFF
 
-                # Extended GRF code marker: U+E09A
-                if code == 0x9A:
+                    # Extended GRF code marker: U+E09A
+                    if code == 0x9A:
+                        flush()
+
+                        i += length
+
+                        if i < len(data):
+                            ext = data[i]
+                            i += 1
+                            i = append_extended(ext, i)
+                        else:
+                            warnings.append("Missing extended code after 9A")
+                            out.append("[GRF:9A]")
+
+                        continue
+
+                    # Other TTD control codes encoded through the PUA
                     flush()
-
-                    i += length
-
-                    if i < len(data):
-                        ext = data[i]
-                        i += 1
-                        i = append_extended(ext, i)
-                    else:
-                        warnings.append("Missing extended code after 9A")
-                        out.append("[GRF:9A]")
-
-                    continue
-
-                # Other TTD control codes encoded through the PUA
-                flush()
-                result = get_control(code)
-
-                if result is not None:
-                    out.append(result)
+                    append_control(code)
                 else:
-                    # Preserve ordinary TTD glyphs
-                    out.append(char)
+                    chunk.extend(data[i:i + length])
 
-            else:
-                chunk.extend(data[i:i + length])
+                i += length
+                continue
 
-            i += length
+            # Invalid UTF-8 sequence → control code
+            flush()
+            append_control(b)
+            i += 1
             continue
 
-        # Invalid UTF-8 sequence or standalone GRF control byte
-        flush()
-        append_control(b)
+        # Latin-1 mode: bytes 0x80-0xFF are Latin-1 characters
+        chunk.append(b)
         i += 1
+        continue
 
     flush()
 
