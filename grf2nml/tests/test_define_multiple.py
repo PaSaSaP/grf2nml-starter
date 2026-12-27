@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from grf2nml.converter import convert
 from grf2nml.generator import generate_node
 from grf2nml.parser import parse_file
 
@@ -80,6 +81,336 @@ class DefineMultipleExpansionTests(unittest.TestCase):
         src = "DefineMultiple(feature=INDUSTRY_TILE, first_id=1, count=0, props={'a': []})"
         out = run_define_multiple(src)
         self.assertEqual(out.strip(), "")
+
+
+def run_convert_house(source: str, cargo_table=None) -> str:
+    with TemporaryDirectory() as d:
+        inp = Path(d) / "input.py"
+        out = Path(d) / "output.nml"
+        inp.write_text(source, encoding="utf-8")
+        convert(str(inp), str(out), cargo_table=cargo_table)
+        return out.read_text(encoding="utf-8")
+
+
+def run_generate_house(source: str, cargo_table=None) -> str:
+    with TemporaryDirectory() as d:
+        p = Path(d) / "input.py"
+        p.write_text(source, encoding="utf-8")
+        nodes = list(parse_file(str(p)))
+    return generate_node(nodes[0], nodes, cargo_labels=cargo_table)
+
+
+HOUSE_PROPS = {
+    "substitute": [7, 8],
+    "flags": [8, 0],
+    "availability_years": [65340, 65340],
+    "population": [140, 0],
+    "mail_mult": [22, 0],
+    "passengers_acceptance": [3, 3],
+    "mail_acceptance": [2, 2],
+    "goods_acceptance": [2, 8],
+    "authority_impact": [150, 150],
+    "removal_cost_mult": [180, 180],
+    "name": [56328, 56328],
+    "availability_mask": [63496, 0],
+    "cb_flags1": [1, 0],
+    "probability": [32, 0],
+    "cb_flags2": [2, 0],
+    "accepted_cargo": [4278321408, 4278518528],
+    "min_life": [20, 20],
+    "min_year": [1980, 1980],
+}
+
+
+CARGO_TABLE = {0: "COALS", 1: "MAIL", 2: "PAPER", 3: "LIQUOR", 5: "FRUIT"}
+HOUSE_SINGLE_PROPS = {key: value[0] for key, value in HOUSE_PROPS.items()}
+HOUSE_ITEM9_PROPS = {key: value[1] for key, value in HOUSE_PROPS.items()}
+HOUSE_MULTI_PROPS_ONE = {key: [value[0]] for key, value in HOUSE_PROPS.items()}
+
+
+class HouseDefineMultipleTests(unittest.TestCase):
+    def test_special_formats_and_zero_emission(self):
+        src = f"DefineMultiple(feature=HOUSE, first_id=8, count=2, props={HOUSE_PROPS!r})"
+        out = run_convert_house(src)
+        self.assertIn("item(FEAT_HOUSES, item_8, 8)", out)
+        self.assertIn("item(FEAT_HOUSES, item_9, 9)", out)
+        self.assertEqual(out.count("item(FEAT_HOUSES"), 2)
+        self.assertIn("substitute: 7;", out)
+        self.assertIn("substitute: 8;", out)
+        self.assertIn("years_available: [1980, 2175];", out)
+        self.assertIn(
+            "availability_mask: [bitmask(TOWNZONE_INNER_SUBURB), "
+            "bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, "
+            "CLIMATE_TOYLAND, ABOVE_SNOWLINE)];",
+            out,
+        )
+        self.assertIn("availability_mask: [0, 0];", out)
+        self.assertIn(
+            "callback_flags: bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION);",
+            out,
+        )
+        self.assertIn("callback_flags: 0;", out)
+        self.assertIn("probability: 2;", out)
+        self.assertIn("probability: 0;", out)
+        self.assertIn("population: 140;", out)
+        self.assertIn("population: 0;", out)
+        self.assertIn("mail_multiplier: 22;", out)
+        self.assertIn("mail_multiplier: 0;", out)
+        self.assertIn("minimum_lifetime: 20;", out)
+        self.assertIn("[[CARGO_0x00, 3], [CARGO_0x01, 2], [CARGO_0x02, 2]]", out)
+        self.assertIn("[[CARGO_0x00, 3], [CARGO_0x03, 2], [CARGO_0x05, 8]]", out)
+        self.assertIn("name: string(STR_HOUSE_8_0xDC08);", out)
+        self.assertIn("name: string(STR_HOUSE_9_0xDC08);", out)
+
+    def test_count_one_emits_zeros(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=20, count=1, props={"
+            "'substitute': [7], 'flags': [0], 'extra_flags': [0], "
+            "'availability_years': [65340], 'population': [0], "
+            "'mail_mult': [0], 'passengers_acceptance': [0], "
+            "'mail_acceptance': [0], 'goods_acceptance': [0], "
+            "'authority_impact': [0], 'removal_cost_mult': [0], "
+            "'name': [56328], 'availability_mask': [0], "
+            "'cb_flags1': [0], 'probability': [16], 'cb_flags2': [0], "
+            "'accepted_cargo': [4278321408], 'min_life': [0], "
+            "'min_year': [1980]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("item(FEAT_HOUSES, item_20, 20)", out)
+        self.assertEqual(out.count("item(FEAT_HOUSES"), 1)
+        self.assertIn("substitute: 7;", out)
+        self.assertIn("population: 0;", out)
+        self.assertIn("mail_multiplier: 0;", out)
+        self.assertIn("availability_mask: [0, 0];", out)
+        self.assertIn("callback_flags: 0;", out)
+        self.assertIn("probability: 1;", out)
+        self.assertIn("minimum_lifetime: 0;", out)
+
+    def test_larger_count_per_index(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=3, props={"
+            "'substitute': [7, 8, 9], 'flags': [0, 0, 0], "
+            "'availability_years': [65340, 65340, 65340], "
+            "'population': [1, 2, 3], 'mail_mult': [0, 0, 0], "
+            "'passengers_acceptance': [3, 3, 3], "
+            "'mail_acceptance': [2, 2, 2], "
+            "'goods_acceptance': [2, 8, 2], "
+            "'authority_impact': [0, 0, 0], "
+            "'removal_cost_mult': [0, 0, 0], "
+            "'name': [56328, 56328, 56328], "
+            "'availability_mask': [0, 0, 0], "
+            "'cb_flags1': [0, 0, 0], 'probability': [0, 0, 0], "
+            "'cb_flags2': [0, 0, 0], "
+            "'accepted_cargo': [4278321408, 4278518528, 4278321408], "
+            "'min_life': [0, 0, 0], 'min_year': [1980, 1980, 1980]})"
+        )
+        out = run_convert_house(src)
+        self.assertEqual(out.count("item(FEAT_HOUSES"), 3)
+        self.assertIn("item(FEAT_HOUSES, item_10, 10)", out)
+        self.assertIn("population: 3;", out)
+        self.assertIn("probability: 0;", out)
+        self.assertIn(
+            "[[CARGO_0x00, 3], [CARGO_0x01, 2], [CARGO_0x02, 2]]",
+            out,
+        )
+        self.assertIn(
+            "[[CARGO_0x00, 3], [CARGO_0x03, 2], [CARGO_0x05, 8]]",
+            out,
+        )
+
+    def test_malformed_length_stub(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=2, props={"
+            "'substitute': [7, 8], 'population': [1]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("TODO", out)
+        self.assertNotIn("item(FEAT_HOUSES", out)
+
+    def test_building_flags_extra_flags(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=30, count=1, props={"
+            "'substitute': [30], "
+            "'flags': [0xE2], "
+            "'extra_flags': [0x0E]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_NOT_SLOPED, "
+            "HOUSE_FLAG_ANIMATE, HOUSE_FLAG_CHURCH, HOUSE_FLAG_STADIUM, "
+            "HOUSE_FLAG_PROTECTED, HOUSE_FLAG_SYNC_CALLBACK, "
+            "HOUSE_FLAG_RANDOM_ANIMATION);",
+            out,
+        )
+
+    def test_building_flags_order_independent(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=35, count=1, props={"
+            "'substitute': [35], "
+            "'extra_flags': [0x0E], "
+            "'flags': [0xE2]})"
+        )
+        out = run_convert_house(src)
+        self.assertEqual(out.count("building_flags:"), 1)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_NOT_SLOPED, "
+            "HOUSE_FLAG_ANIMATE, HOUSE_FLAG_CHURCH, HOUSE_FLAG_STADIUM, "
+            "HOUSE_FLAG_PROTECTED, HOUSE_FLAG_SYNC_CALLBACK, "
+            "HOUSE_FLAG_RANDOM_ANIMATION);",
+            out,
+        )
+
+    def test_unknown_extra_flags_bit_todo(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=31, count=1, props={"
+            "'substitute': [31], 'flags': [0], 'extra_flags': [0x10]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("TODO: Unknown house extra_flags bits: 0x10", out)
+
+    def test_animation_random_watched(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=32, count=1, props={"
+            "'substitute': [32], 'flags': [0], 'extra_flags': [0], "
+            "'availability_years': [65340], 'population': [0], "
+            "'mail_mult': [0], 'passengers_acceptance': [0], "
+            "'mail_acceptance': [0], 'goods_acceptance': [0], "
+            "'authority_impact': [0], 'removal_cost_mult': [0], "
+            "'name': [56328], 'availability_mask': [0], "
+            "'cb_flags1': [0], 'probability': [0], 'cb_flags2': [0], "
+            "'accepted_cargo': [4278321408], 'min_life': [0], "
+            "'min_year': [1980], "
+            "'animation_frames': [0x80], "
+            "'random_colours': [[1, 2, 3, 4]], "
+            "'watched_cargo_types': [[3, 5]]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("animation_info: [ANIMATION_LOOPING, 1];", out)
+        self.assertIn("random_colours: [1, 2, 3, 4];", out)
+        self.assertIn("watched_cargo_types: [CARGO_0x03, CARGO_0x05];", out)
+
+    def test_extra_flags_generation_only_todo(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=33, count=1, props={"
+            "'substitute': [33], 'flags': [0], 'extra_flags': [0x01]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("TODO: Unsupported house extra_flags bit 0x01", out)
+        self.assertNotIn("building_flags:", out)
+
+    def test_flags_unknown_high_bit_todo(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=34, count=1, props={"
+            "'substitute': [34], 'flags': [0x100], 'extra_flags': [0]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("TODO: Unknown house flags bits: 0x100", out)
+        self.assertNotIn("building_flags:", out)
+
+    def test_watched_cargo_types_bytes(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=40, count=1, props={"
+            "'substitute': [40], 'flags': [0], 'extra_flags': [0], "
+            "'watched_cargo_types': [b'\\x02\\x03\\x05']})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("watched_cargo_types: [CARGO_0x03, CARGO_0x05];", out)
+
+    def test_single_define_house_supported_properties(self):
+        src = (
+            "Define(feature=HOUSE, id=8, props={"
+            "'substitute': 7, 'flags': 8, 'availability_years': 65340, "
+            "'population': 140, 'mail_mult': 22, "
+            "'passengers_acceptance': 3, 'mail_acceptance': 2, "
+            "'goods_acceptance': 2, 'authority_impact': 150, "
+            "'removal_cost_mult': 180, 'name': 56328, "
+            "'availability_mask': 63496, 'cb_flags1': 1, 'probability': 32, "
+            "'cb_flags2': 2, 'accepted_cargo': 4278321408, "
+            "'min_life': 20, 'min_year': 1980})"
+        )
+        out = run_convert_house(src, cargo_table=CARGO_TABLE)
+        self.assertIn("substitute: 7;", out)
+        self.assertIn("years_available: [1980, 2175];", out)
+        self.assertIn(
+            "availability_mask: [bitmask(TOWNZONE_INNER_SUBURB), "
+            "bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, "
+            "CLIMATE_TOYLAND, ABOVE_SNOWLINE)];",
+            out,
+        )
+        self.assertIn(
+            "callback_flags: bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION);",
+            out,
+        )
+        self.assertIn("probability: 2;", out)
+        self.assertIn("minimum_lifetime: 20;", out)
+        self.assertIn(
+            "accepted_cargos: [[COALS, 3], [MAIL, 2], [PAPER, 2]];",
+            out,
+        )
+        self.assertNotIn("// TODO", out)
+
+    def test_single_define_house_unsupported_property_todo(self):
+        src = (
+            "Define(feature=HOUSE, id=8, props={"
+            "'substitute': 7, 'population': 140, "
+            "'not_a_house_property': 123})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("substitute: 7;", out)
+        self.assertIn("population: 140;", out)
+        self.assertIn(
+            "// TODO: Unsupported house property 'not_a_house_property': 123",
+            out,
+        )
+
+    def test_define_multiple_count1_equals_define(self):
+        multi_src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=1, props="
+            f"{HOUSE_MULTI_PROPS_ONE!r})"
+        )
+        define_src = (
+            f"Define(feature=HOUSE, id=8, props={HOUSE_SINGLE_PROPS!r})"
+        )
+        self.assertEqual(
+            run_convert_house(multi_src, cargo_table=CARGO_TABLE),
+            run_convert_house(define_src, cargo_table=CARGO_TABLE),
+        )
+
+    def test_define_multiple_tile_acceptance_matches_single_define(self):
+        multi_src = (
+            "DefineMultiple(feature=HOUSE, first_id=50, count=1, props={"
+            "'substitute': [50], 'tile_acceptance': [[(0, 3), (1, 2)]]})"
+        )
+        define_src = (
+            "Define(feature=HOUSE, id=50, props={"
+            "'substitute': 50, 'tile_acceptance': [(0, 3), (1, 2)]})"
+        )
+        self.assertEqual(
+            run_convert_house(multi_src, cargo_table=CARGO_TABLE),
+            run_convert_house(define_src, cargo_table=CARGO_TABLE),
+        )
+
+    def test_define_multiple_expansion_equals_single_defines(self):
+        multi_src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=2, props="
+            f"{HOUSE_PROPS!r})"
+        )
+        define8_src = (
+            f"Define(feature=HOUSE, id=8, props={HOUSE_SINGLE_PROPS!r})"
+        )
+        define9_src = (
+            f"Define(feature=HOUSE, id=9, props={HOUSE_ITEM9_PROPS!r})"
+        )
+        expected = "\n".join(
+            [
+                run_generate_house(define8_src, cargo_table=CARGO_TABLE),
+                run_generate_house(define9_src, cargo_table=CARGO_TABLE),
+            ]
+        )
+        self.assertEqual(
+            run_generate_house(multi_src, cargo_table=CARGO_TABLE),
+            expected,
+        )
 
 
 if __name__ == "__main__":

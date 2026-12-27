@@ -17,6 +17,7 @@ from .constants import (
     CARGO_TOWN_GROWTH_EFFECTS,
     CARGO_TOWN_PRODUCTION_EFFECTS,
     DEFINE_PROPERTY_MAP,
+    HOUSE_CALLBACK_FLAGS,
     INDUSTRY_CALLBACK_FLAGS,
     INDUSTRY_CARGO_PROPERTIES,
     INDUSTRY_EXTRA_CALLBACK_FLAGS,
@@ -740,6 +741,717 @@ def _generate_industry_define(
     return prefix + item if prefix else item
 
 
+def _format_house_callback_flags(value: object) -> tuple[str | None, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return None, f"// TODO: Cannot decode house callback flags: {value!r}"
+    if value == 0:
+        return "0", None
+    return _format_bitmask(value, HOUSE_CALLBACK_FLAGS, "callback_flags", nml_bitmask=True)
+
+
+def _format_house_building_flags(
+    flags: object, extra_flags: object
+) -> tuple[str | None, str | None]:
+    if (
+        flags is not None
+        and (not isinstance(flags, int) or isinstance(flags, bool))
+    ) or (
+        extra_flags is not None
+        and (not isinstance(extra_flags, int) or isinstance(extra_flags, bool))
+    ):
+        return None, "// TODO: Cannot decode house building flags"
+    flag_value = (
+        flags if isinstance(flags, int) and not isinstance(flags, bool) else 0
+    )
+    extra_value = (
+        extra_flags
+        if isinstance(extra_flags, int) and not isinstance(extra_flags, bool)
+        else 0
+    )
+    unknown_flags = flag_value & ~0xFF
+    unknown_extra = extra_value & ~0x0F
+    if unknown_flags:
+        return None, f"// TODO: Unknown house flags bits: 0x{unknown_flags:02X}"
+    if unknown_extra:
+        return None, f"// TODO: Unknown house extra_flags bits: 0x{unknown_extra:02X}"
+    if extra_value & 0x01:
+        return None, "// TODO: Unsupported house extra_flags bit 0x01 (generation only)"
+    parts = []
+    if flag_value & 0x02:
+        parts.append("HOUSE_FLAG_NOT_SLOPED")
+    if flag_value & 0x20:
+        parts.append("HOUSE_FLAG_ANIMATE")
+    if flag_value & 0x40:
+        parts.append("HOUSE_FLAG_CHURCH")
+    if flag_value & 0x80:
+        parts.append("HOUSE_FLAG_STADIUM")
+    if extra_value & 0x02:
+        parts.append("HOUSE_FLAG_PROTECTED")
+    if extra_value & 0x04:
+        parts.append("HOUSE_FLAG_SYNC_CALLBACK")
+    if extra_value & 0x08:
+        parts.append("HOUSE_FLAG_RANDOM_ANIMATION")
+    if not parts:
+        return "0", None
+    return f"bitmask({', '.join(parts)})", None
+
+
+def _format_house_availability_mask(value: object) -> tuple[str | None, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xFFFF:
+        return None, f"// TODO: Cannot decode availability_mask: {value!r}"
+    towns = [
+        name
+        for mask, name in (
+            (0x01, "TOWNZONE_EDGE"),
+            (0x02, "TOWNZONE_OUTSKIRT"),
+            (0x04, "TOWNZONE_OUTER_SUBURB"),
+            (0x08, "TOWNZONE_INNER_SUBURB"),
+            (0x10, "TOWNZONE_CENTRE"),
+        )
+        if value & mask
+    ]
+    climates = [
+        name
+        for mask, name in (
+            (0x1000, "CLIMATE_TEMPERATE"),
+            (0x2000, "CLIMATE_ARCTIC"),
+            (0x4000, "CLIMATE_TROPIC"),
+            (0x8000, "CLIMATE_TOYLAND"),
+        )
+        if value & mask
+    ]
+    if value & 0x0800:
+        climates.append("ABOVE_SNOWLINE")
+    town_part = f"bitmask({', '.join(towns)})" if towns else "0"
+    climate_part = f"bitmask({', '.join(climates)})" if climates else "0"
+    return f"[{town_part}, {climate_part}]", None
+
+
+def _format_house_years_available(
+    prop_a: object, min_year: object, max_year: object
+) -> tuple[str | None, str | None]:
+    if prop_a is None and min_year is None and max_year is None:
+        return None, None
+    default_min = None
+    default_max = None
+    if isinstance(prop_a, int) and not isinstance(prop_a, bool) and 0 <= prop_a <= 0xFFFF:
+        default_min = 1920 + (prop_a & 0xFF)
+        default_max = 1920 + ((prop_a >> 8) & 0xFF)
+    elif prop_a is not None:
+        return None, f"// TODO: Cannot decode availability_years: {prop_a!r}"
+    min_value = (
+        min_year
+        if isinstance(min_year, int) and not isinstance(min_year, bool)
+        else default_min
+    )
+    max_value = (
+        max_year
+        if isinstance(max_year, int) and not isinstance(max_year, bool)
+        else default_max
+    )
+    if min_value is None or max_value is None:
+        return None, "// TODO: Cannot decode availability years"
+    if not (0 <= min_value <= 0xFFFF and 0 <= max_value <= 0xFFFF):
+        return None, "// TODO: availability years out of range"
+    return f"[{min_value}, {max_value}]", None
+
+
+def _format_house_random_colours(value: object) -> tuple[str | None, str | None]:
+    if isinstance(value, int) and not isinstance(value, bool):
+        colours = [(value >> (8 * index)) & 0xFF for index in range(4)]
+    elif isinstance(value, bytes) and len(value) == 4:
+        colours = list(value)
+    elif (
+        isinstance(value, (list, tuple))
+        and len(value) == 4
+        and all(
+            isinstance(colour, int) and not isinstance(colour, bool)
+            for colour in value
+        )
+    ):
+        colours = list(value)
+    else:
+        return None, f"// TODO: Cannot decode random_colours: {value!r}"
+    if any(colour > 0xFF for colour in colours):
+        return None, "// TODO: random_colours bytes out of range"
+    return "[" + ", ".join(str(colour) for colour in colours) + "]", None
+
+
+def _format_house_animation_frames(value: object) -> tuple[str | None, str | None]:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None, f"// TODO: Cannot decode animation_frames: {value!r}"
+    frames = (value & 0x7F) + 1
+    if frames > 128:
+        return None, "// TODO: animation_frames too large"
+    mode = "ANIMATION_LOOPING" if value & 0x80 else "ANIMATION_NON_LOOPING"
+    return f"[{mode}, {frames}]", None
+
+
+def _format_house_text_id(value: object, item_id: object) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not 0 <= value <= 0xFFFF or value == 0xFFFF:
+        return None
+    return f"string(STR_HOUSE_{item_id}_0x{value:04X})"
+
+
+def _format_house_probability(value: object) -> tuple[str | None, str | None]:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not 0 <= value <= 0xFF
+    ):
+        return None, f"// TODO: Cannot decode probability: {value!r}"
+    nml = value / 16
+    if nml == int(nml):
+        return str(int(nml)), None
+    return f"{nml:.4f}".rstrip("0").rstrip("."), None
+
+
+def _format_house_watched_cargo_types(
+    value: object,
+    table: CargoTable | Mapping[int, str] | None,
+    missing: list[int],
+) -> tuple[str | None, str | None]:
+    if isinstance(value, bytes):
+        if not value:
+            ids: list[object] = []
+        else:
+            length = value[0]
+            ids = list(value[1:1 + length])
+            if len(ids) != length or len(value) != 1 + length:
+                return None, "// TODO: watched_cargo_types length mismatch"
+    elif isinstance(value, (list, tuple)):
+        ids = list(value)
+    else:
+        return None, f"// TODO: Cannot decode watched_cargo_types: {value!r}"
+    labels = []
+    for cargo_id in ids:
+        if isinstance(cargo_id, bool) or not isinstance(cargo_id, (int, str)):
+            return None, f"// TODO: Cannot decode watched_cargo_types entry: {cargo_id!r}"
+        if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
+            return None, f"// TODO: watched_cargo_types cargo out of range: 0x{cargo_id:04X}"
+        fallback = (
+            f"CARGO_0x{cargo_id:02X}"
+            if isinstance(cargo_id, int)
+            else "CARGO_0x00"
+        )
+        labels.append(
+            _format_cargo_id(
+                cargo_id,
+                table,
+                quoted=False,
+                fallback=fallback,
+                missing=missing,
+            )
+        )
+    return "[" + ", ".join(labels) + "]", None
+
+
+def _format_house_tile_acceptance(
+    value: object,
+    table: CargoTable | Mapping[int, str] | None,
+    missing: list[int],
+) -> tuple[list[str] | None, str | None]:
+    if isinstance(value, bytes):
+        if not value:
+            pairs: list[tuple[object, object]] = []
+        else:
+            count = value[0]
+            if len(value) != 1 + 2 * count:
+                return None, "// TODO: tile_acceptance length mismatch"
+            pairs = [
+                (value[1 + 2 * index], value[2 + 2 * index])
+                for index in range(count)
+            ]
+    elif isinstance(value, (list, tuple)):
+        if value and all(
+            isinstance(pair, (list, tuple)) and len(pair) == 2
+            for pair in value
+        ):
+            pairs = [(pair[0], pair[1]) for pair in value]
+        elif len(value) % 2 == 0:
+            pairs = [
+                (value[index], value[index + 1])
+                for index in range(0, len(value), 2)
+            ]
+        else:
+            return None, "// TODO: Cannot decode tile_acceptance"
+    else:
+        return None, f"// TODO: Cannot decode tile_acceptance: {value!r}"
+
+    entries = []
+    for cargo_id, amount in pairs:
+        if (
+            isinstance(amount, bool)
+            or not isinstance(amount, int)
+            or not 0 <= amount <= 0xFF
+        ):
+            return None, f"// TODO: Cannot decode tile_acceptance amount: {amount!r}"
+        if (
+            isinstance(cargo_id, bool)
+            or not isinstance(cargo_id, (int, str))
+        ):
+            return None, f"// TODO: Cannot decode tile_acceptance cargo: {cargo_id!r}"
+        if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
+            return None, f"// TODO: tile_acceptance cargo out of range: 0x{cargo_id:04X}"
+        fallback = (
+            f"CARGO_0x{cargo_id:02X}"
+            if isinstance(cargo_id, int)
+            else "CARGO_0x00"
+        )
+        label = _format_cargo_id(
+            cargo_id,
+            table,
+            quoted=False,
+            fallback=fallback,
+            missing=missing,
+        )
+        entries.append(f"[{label}, {amount}]")
+    return entries, None
+
+
+def _format_house_accepted_cargo_lines(
+    accepted_cargo: object,
+    tile_acceptance: object,
+    passengers_acceptance: object,
+    mail_acceptance: object,
+    goods_acceptance: object,
+    table: CargoTable | Mapping[int, str] | None,
+) -> list[str]:
+    missing: list[int] = []
+    notes: list[str] = []
+
+    def amount(value: object) -> tuple[int | None, str | None]:
+        if value is None:
+            return 0, None
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or not 0 <= value <= 0xFF
+        ):
+            return None, "// TODO: Cannot decode house acceptance amount"
+        return value, None
+
+    def build(ids: list[int]) -> tuple[str | None, str | None]:
+        amounts = []
+        for value in (
+            passengers_acceptance,
+            mail_acceptance,
+            goods_acceptance,
+        ):
+            amount_value, todo = amount(value)
+            if amount_value is None:
+                return None, todo
+            amounts.append(amount_value)
+        entries = []
+        for cargo_id, amount_value in zip(ids, amounts):
+            label = _format_cargo_id(
+                cargo_id,
+                table,
+                quoted=False,
+                fallback=f"CARGO_0x{cargo_id:02X}",
+                missing=missing,
+            )
+            entries.append(f"[{label}, {amount_value}]")
+        return "[" + ", ".join(entries) + "]", None
+
+    def lines_for(
+        entries_text: str | None, todo: str | None
+    ) -> list[str]:
+        if entries_text is not None:
+            if table is None:
+                notes.append(
+                    "// TODO: Replace CARGO_0xXX placeholders with cargo labels "
+                    "from the cargo translation table."
+                )
+            elif missing:
+                indices = ", ".join(
+                    f"0x{cargo_id:02X}" for cargo_id in missing
+                )
+                notes.append(
+                    f"// WARNING: cargo index/indices {indices} not found in "
+                    "cargotable; kept CARGO_0xXX placeholder(s)."
+                )
+            result = [f"        {note}" for note in notes]
+            result.append(f"        accepted_cargos: {entries_text};")
+            return result
+        return [
+            f"        {todo}"
+            if todo is not None
+            else "        // TODO: Cannot decode house accepted cargos"
+        ]
+
+    if accepted_cargo is not None:
+        if (
+            isinstance(accepted_cargo, int)
+            and not isinstance(accepted_cargo, bool)
+            and 0 <= accepted_cargo <= 0xFFFFFFFF
+        ):
+            if accepted_cargo == 0xFFFFFFFF:
+                ids = [0, 1, 2]
+            else:
+                ids = [
+                    accepted_cargo & 0xFF,
+                    (accepted_cargo >> 8) & 0xFF,
+                    (accepted_cargo >> 16) & 0xFF,
+                ]
+            entries_text, todo = build(ids)
+            return lines_for(entries_text, todo)
+        if isinstance(accepted_cargo, bytes) and len(accepted_cargo) == 4:
+            raw = int.from_bytes(accepted_cargo, "little")
+            ids = (
+                [0, 1, 2]
+                if raw == 0xFFFFFFFF
+                else [
+                    raw & 0xFF,
+                    (raw >> 8) & 0xFF,
+                    (raw >> 16) & 0xFF,
+                ]
+            )
+            entries_text, todo = build(ids)
+            return lines_for(entries_text, todo)
+        if (
+            isinstance(accepted_cargo, (list, tuple))
+            and len(accepted_cargo) in (3, 4)
+            and all(
+                isinstance(cargo_id, int)
+                and not isinstance(cargo_id, bool)
+                and 0 <= cargo_id <= 0xFF
+                for cargo_id in accepted_cargo
+            )
+        ):
+            entries_text, todo = build(
+                [int(cargo_id) for cargo_id in accepted_cargo[:3]]
+            )
+            return lines_for(entries_text, todo)
+        return [
+            f"        // TODO: Cannot decode accepted_cargo: {accepted_cargo!r}"
+        ]
+
+    if tile_acceptance is not None:
+        entries, todo = _format_house_tile_acceptance(
+            tile_acceptance, table, missing
+        )
+        if entries is None:
+            fallback = "        // TODO: Cannot decode tile_acceptance"
+            return [f"        {todo}" if todo is not None else fallback]
+        return lines_for("[" + ", ".join(entries) + "]", None)
+
+    if all(
+        value is None
+        for value in (
+            passengers_acceptance,
+            mail_acceptance,
+            goods_acceptance,
+        )
+    ):
+        return []
+    entries_text, todo = build([0, 1, 2])
+    return lines_for(entries_text, todo)
+
+
+def _generate_house_define(
+    item_id: object,
+    props: list[tuple[str, object]],
+    declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+) -> str:
+    prop_values = dict(props)
+    table = _coerce_cargo_table(cargo_labels)
+    missing: list[int] = []
+
+    def get(name: str) -> object:
+        return prop_values.get(name)
+
+    def emit(name: str, value: object) -> None:
+        lines.append(f"        {name}: {value};")
+
+    flags = get("flags")
+    extra_flags = get("extra_flags")
+    building_flags, building_flags_todo = _format_house_building_flags(
+        flags, extra_flags
+    )
+
+    years, years_todo = _format_house_years_available(
+        get("availability_years"), get("min_year"), get("max_year")
+    )
+    years_lines: list[str] = []
+    if years is not None:
+        years_lines = [f"        years_available: {years};"]
+    elif years_todo is not None:
+        years_lines = [f"        {years_todo}"]
+
+    cb1 = get("cb_flags1")
+    cb2 = get("cb_flags2")
+    callback_value = None
+    callback_todo = None
+    if cb1 is not None or cb2 is not None:
+        if (
+            (cb1 is None or (isinstance(cb1, int) and not isinstance(cb1, bool)))
+            and (
+                cb2 is None
+                or (isinstance(cb2, int) and not isinstance(cb2, bool))
+            )
+        ):
+            first = cb1 if isinstance(cb1, int) and not isinstance(cb1, bool) else 0
+            second = (
+                cb2 if isinstance(cb2, int) and not isinstance(cb2, bool) else 0
+            )
+            callback_value, callback_todo = _format_house_callback_flags(
+                first | (second << 8)
+            )
+        else:
+            callback_todo = "// TODO: Cannot decode house callback flags"
+    callback_lines: list[str] = []
+    if callback_value is not None:
+        callback_lines = [f"        callback_flags: {callback_value};"]
+    elif callback_todo is not None:
+        callback_lines = [f"        {callback_todo}"]
+
+    name_value = get("name")
+    name_str = (
+        _format_house_text_id(name_value, item_id)
+        if name_value is not None
+        else None
+    )
+    name_todo = (
+        "// TODO: Cannot decode house name"
+        if name_value is not None and name_str is None
+        else None
+    )
+    name_lines: list[str] = []
+    if name_str is not None:
+        name_lines = [f"        name: {name_str};"]
+    elif name_todo is not None:
+        name_lines = [f"        {name_todo}"]
+
+    accepted_lines = _format_house_accepted_cargo_lines(
+        get("accepted_cargo"),
+        get("tile_acceptance"),
+        get("passengers_acceptance"),
+        get("mail_acceptance"),
+        get("goods_acceptance"),
+        table,
+    )
+
+    random_colours = get("random_colours")
+    random_colours_value, random_colours_todo = (
+        _format_house_random_colours(random_colours)
+        if random_colours is not None
+        else (None, None)
+    )
+    random_colours_lines: list[str] = []
+    if random_colours_value is not None:
+        random_colours_lines = [
+            f"        random_colours: {random_colours_value};"
+        ]
+    elif random_colours_todo is not None:
+        random_colours_lines = [f"        {random_colours_todo}"]
+
+    animation_frames = get("animation_frames")
+    animation_info, animation_todo = (
+        _format_house_animation_frames(animation_frames)
+        if animation_frames is not None
+        else (None, None)
+    )
+    animation_lines: list[str] = []
+    if animation_info is not None:
+        animation_lines = [f"        animation_info: {animation_info};"]
+    elif animation_todo is not None:
+        animation_lines = [f"        {animation_todo}"]
+
+    watched_cargo_types = get("watched_cargo_types")
+    watched_value, watched_todo = (
+        _format_house_watched_cargo_types(
+            watched_cargo_types, table, missing
+        )
+        if watched_cargo_types is not None
+        else (None, None)
+    )
+    watched_lines: list[str] = []
+    if watched_value is not None:
+        watched_lines = [
+            f"        watched_cargo_types: {watched_value};"
+        ]
+        if table is None:
+            watched_lines.append(
+                "        // TODO: Replace CARGO_0xXX placeholders with cargo "
+                "labels from the cargo translation table."
+            )
+    elif watched_todo is not None:
+        watched_lines = [f"        {watched_todo}"]
+
+    probability = get("probability")
+    probability_value, probability_todo = (
+        _format_house_probability(probability)
+        if probability is not None
+        else (None, None)
+    )
+    probability_lines: list[str] = []
+    if probability_value is not None:
+        probability_lines = [f"        probability: {probability_value};"]
+    elif probability_todo is not None:
+        probability_lines = [f"        {probability_todo}"]
+
+    lines = [
+        _format_item_header(
+            "FEAT_HOUSES", f"item_{item_id}", item_id, declared_items
+        ),
+        "    property {",
+    ]
+
+    if "substitute" in prop_values:
+        value = prop_values["substitute"]
+        if isinstance(value, int) and not isinstance(value, bool):
+            emit("substitute", value)
+        else:
+            lines.append(f"        // TODO: Cannot decode substitute: {value!r}")
+
+    emitted = {
+        "building_flags": False,
+        "years_available": False,
+        "callback_flags": False,
+        "name": False,
+        "accepted_cargos": False,
+        "random_colours": False,
+        "animation_info": False,
+        "watched_cargo_types": False,
+        "probability": False,
+    }
+
+    for source_name, value in props:
+        if source_name == "substitute":
+            continue
+        if source_name == "flags":
+            if not emitted["building_flags"]:
+                if building_flags is not None:
+                    emit("building_flags", building_flags)
+                else:
+                    lines.append(f"        {building_flags_todo}")
+                emitted["building_flags"] = True
+            continue
+        if source_name == "extra_flags":
+            if not emitted["building_flags"]:
+                if building_flags is not None:
+                    emit("building_flags", building_flags)
+                else:
+                    lines.append(f"        {building_flags_todo}")
+                emitted["building_flags"] = True
+            if isinstance(value, int) and not isinstance(value, bool):
+                if value & 0x01:
+                    lines.append(
+                        "        // TODO: extra_flags bit 0 (generation only) "
+                        "has no NML equivalent"
+                    )
+                unmapped = value & ~0x0F
+                if unmapped:
+                    lines.append(
+                        f"        // TODO: Unmapped extra_flags bits: "
+                        f"0x{unmapped:X}"
+                    )
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode extra_flags: {value!r}"
+                )
+            continue
+        if source_name == "availability_years":
+            if not emitted["years_available"]:
+                lines.extend(years_lines)
+                emitted["years_available"] = True
+            continue
+        if source_name in {"min_year", "max_year"}:
+            if not emitted["years_available"]:
+                lines.extend(years_lines)
+                emitted["years_available"] = True
+            continue
+        if source_name in {
+            "passengers_acceptance",
+            "mail_acceptance",
+            "goods_acceptance",
+        }:
+            continue
+        if source_name == "accepted_cargo":
+            if not emitted["accepted_cargos"]:
+                lines.extend(accepted_lines)
+                emitted["accepted_cargos"] = True
+            continue
+        if source_name == "tile_acceptance":
+            if not emitted["accepted_cargos"]:
+                lines.extend(accepted_lines)
+                emitted["accepted_cargos"] = True
+            continue
+        if source_name == "cb_flags1":
+            if not emitted["callback_flags"]:
+                lines.extend(callback_lines)
+                emitted["callback_flags"] = True
+            continue
+        if source_name == "cb_flags2":
+            if not emitted["callback_flags"]:
+                lines.extend(callback_lines)
+                emitted["callback_flags"] = True
+            continue
+        if source_name == "name":
+            if not emitted["name"]:
+                lines.extend(name_lines)
+                emitted["name"] = True
+            continue
+        if source_name == "random_colours":
+            if not emitted["random_colours"]:
+                lines.extend(random_colours_lines)
+                emitted["random_colours"] = True
+            continue
+        if source_name == "animation_frames":
+            if not emitted["animation_info"]:
+                lines.extend(animation_lines)
+                emitted["animation_info"] = True
+            continue
+        if source_name == "watched_cargo_types":
+            if not emitted["watched_cargo_types"]:
+                lines.extend(watched_lines)
+                emitted["watched_cargo_types"] = True
+            continue
+        if source_name == "probability":
+            if not emitted["probability"]:
+                lines.extend(probability_lines)
+                emitted["probability"] = True
+            continue
+        if source_name == "availability_mask":
+            formatted_mask, mask_todo = _format_house_availability_mask(value)
+            if formatted_mask is not None:
+                emit("availability_mask", formatted_mask)
+            else:
+                lines.append(f"        {mask_todo}")
+            continue
+
+        target_name = {
+            "population": "population",
+            "mail_mult": "mail_multiplier",
+            "authority_impact": "local_authority_impact",
+            "removal_cost_mult": "removal_cost_multiplier",
+            "override": "override",
+            "refresh_multiplier": "refresh_multiplier",
+            "animation_speed": "animation_speed",
+            "building_class": "building_class",
+            "min_life": "minimum_lifetime",
+        }.get(source_name)
+        if target_name is not None:
+            if isinstance(value, int) and not isinstance(value, bool):
+                emit(target_name, value)
+            else:
+                lines.append(
+                    f"        // TODO: Cannot decode {source_name}: {value!r}"
+                )
+            continue
+        lines.append(
+            f"        // TODO: Unsupported house property "
+            f"{source_name!r}: {value!r}"
+        )
+
+    lines.extend(["    }", "}"])
+    return "\n".join(lines)
+
+
 def _format_cargo_factor(value: int, divisor: int) -> str:
     result = value / divisor
     if result == int(result):
@@ -1070,6 +1782,11 @@ def generate_define(
             _generate_industry_define(
                 item_id, props, declared_items, table
             )
+        )
+
+    if feature == "FEAT_HOUSES":
+        return _mark_generator_comments(
+            _generate_house_define(item_id, props, declared_items, table)
         )
 
     if feature == "FEAT_CARGOS":
@@ -1519,9 +2236,9 @@ def generate_define_multiple(
 ) -> str:
     """Generate NML for DefineMultiple (Action 0 with multiple items).
 
-    Currently only supports feature=GLOBAL_VAR with a cargo_table property,
-    which generates a ``cargotable { ... }`` block.  Other combinations fall
-    back to a TODO stub.
+    Non-global features are expanded into ordinary Define nodes and generated by
+    generate_define, including HOUSE.  GLOBAL_VAR with a cargo_table generates a
+    cargotable block; other GLOBAL_VAR combinations fall back to a TODO stub.
     """
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
