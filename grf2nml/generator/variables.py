@@ -30,6 +30,25 @@ def _entry_transform(entry: dict[str, object]) -> tuple[object, object, object, 
     )
 
 
+def _table_has_covering_entry(
+    variable_id: int,
+    start: int,
+    mask: int,
+    table: dict[str, dict[str, object]] | None,
+) -> bool:
+    if not table:
+        return False
+    width = max(mask.bit_length(), 1)
+    for entry in table.values():
+        if entry.get("var") != variable_id:
+            continue
+        entry_start = int(entry.get("start", 0))
+        entry_end = entry_start + int(entry.get("size", 0))
+        if entry_start <= start and start + width <= entry_end:
+            return True
+    return False
+
+
 def _range_candidates(
     table: dict[str, dict[str, object]],
     variable_id: int,
@@ -442,8 +461,17 @@ def _format_var_inner(
 
     storage_error = None
 
+    # 0x7C/0x7D are persistent/temporary storage only when the feature's
+    # variable tables do not define them as regular variables.  HOUSES uses
+    # 0x7D for relative/house coordinates, so the table takes precedence.
+    storage_table_entry = _table_has_covering_entry(
+        variable_id, start, mask, variable_table
+    ) or _table_has_covering_entry(
+        variable_id, start, mask, VA2_VARIABLE_TABLES.get(feature, {})
+    )
+
     # Special var: persistent storage (0x7C)
-    if variable_id == 0x7C:
+    if variable_id == 0x7C and not storage_table_entry:
         if not allow_persistent_storage:
             storage_error = (
                 "Persistent Storage access may use a GRFID from TEMP[0x100]"
@@ -462,7 +490,7 @@ def _format_var_inner(
             )
 
     # Special var: temp storage (0x7D)
-    if variable_id == 0x7D and storage_error is None:
+    if variable_id == 0x7D and not storage_table_entry and storage_error is None:
         if not isinstance(param, int):
             storage_error = (
                 "Temporary Storage access requires a constant register number"
@@ -561,7 +589,7 @@ def _format_var_inner(
                 and entry.get("start", 0) == start
                 and start < query_end
                 and _entry_range(entry)[1] <= query_end
-                and int(entry.get("size", 32)) < width
+                and int(entry.get("size", 32)) <= width
                 and not entry.get("param_function")
                 and not entry.get("replaced_by")
                 and not entry.get("value_function")
@@ -575,16 +603,19 @@ def _format_var_inner(
                 )
             ]
             if valid_candidates:
-                smallest_size = min(
+                # Prefer the largest entry that still fits the switch domain:
+                # for overlapping fields such as HOUSE 0x7D, a 16-bit
+                # relative_pos must not be narrowed to its 8-bit prefix.
+                largest_size = max(
                     int(entry.get("size", 32)) for _, entry in valid_candidates
                 )
-                smallest_candidates = [
+                largest_candidates = [
                     candidate
                     for candidate in valid_candidates
-                    if int(candidate[1].get("size", 32)) == smallest_size
+                    if int(candidate[1].get("size", 32)) == largest_size
                 ]
-                smallest_candidates.sort(key=lambda candidate: candidate[0])
-                return smallest_candidates[0][0]
+                largest_candidates.sort(key=lambda candidate: candidate[0])
+                return largest_candidates[0][0]
 
         # Action2 table candidates
         candidates = _range_candidates(
@@ -618,7 +649,11 @@ def _format_var_inner(
                         return extracted
                     else:
                         skip_va2_lookup = True
-            elif param is not None:
+            elif param is not None and (
+                "param" not in entry or not isinstance(param, int)
+            ):
+                # Plain fixed `param` entries (HOUSE 0x7D coordinates) are
+                # direct variables; any integer parameter selects them.
                 skip_va2_lookup = True
             elif not entry.get("param_function") and not entry.get(
                 "replaced_by"

@@ -5,6 +5,7 @@ import unittest
 
 from grf2nml.parser import Node, parse_file
 
+from grf2nml.converter import convert
 from grf2nml.generator import (
     generate_switch,
     ACTION2_VARIABLE_TABLES,
@@ -903,3 +904,116 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn("switch(FEAT_INDUSTRYTILES, PARENT, ref_1, current_date)", output)
+
+
+class HouseTownAction2VariableTests(unittest.TestCase):
+    def test_house_0x7d_coordinates_map(self) -> None:
+        examples = (
+            ("var[0x7D, 0, 0xFF, 0xFF]", "relative_x"),
+            ("var[0x7D, 8, 0xFF, 0xFF]", "relative_y"),
+            ("var[0x7D, 0, 0xFFFF, 0xFF]", "relative_pos"),
+            ("var[0x7D, 16, 0xFF, 0xFF]", "house_tile"),
+            ("var[0x7D, 24, 0xFF, 0xFF]", "house_type_id"),
+            ("var[0x7D, 0, 0xFFFF]", "relative_pos"),
+            ("var[0x7D, 16, 0xFF]", "house_tile"),
+            ("var[0x7D, 24, 0xFF]", "house_type_id"),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                formatted, todo = _format_switch_expression(
+                    expression, "FEAT_HOUSES"
+                )
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
+
+    def test_house_parent_scope_reads_town_variables(self) -> None:
+        node = make_node(
+            "ref_1 = Switch(feature=HOUSE, ref_id=1, related_scope=True, "
+            "code='var(0x94, 0, 0xFFFF)', ranges={0: CB(1)}, default=CB(0))"
+        )
+
+        output = generate_switch(node)
+
+        self.assertIn("town_zone_0_radius_square", output)
+        self.assertNotIn("TODO", output)
+
+    def test_towns_variables_map(self) -> None:
+        examples = (
+            ("var(0x94, 0, 0xFFFF)", "town_zone_0_radius_square"),
+            ("var(0xCA, 0, 0xFF)", "percent_transported_passengers"),
+            ("var(0x40, 1, 0x01)", "cities_enabled"),
+            ("var(0xB6, 0, 0xFFFF)", "num_houses"),
+            ("var(0x82, 0, 0xFFFF)", "population"),
+            (
+                "var(0x61, 0, 0xFFFFFFFF, 1)",
+                "this_month_production(CARGO_0x01)",
+            ),
+        )
+        for expression, expected in examples:
+            with self.subTest(expression=expression):
+                formatted, todo = _format_switch_expression(
+                    expression, "FEAT_TOWNS"
+                )
+                self.assertEqual(formatted, expected)
+                self.assertIsNone(todo)
+
+    def test_towns_persistent_storage_is_supported(self) -> None:
+        formatted, todo = _format_switch_expression(
+            "var(0x7C, param=(0))", "FEAT_TOWNS"
+        )
+        self.assertEqual(formatted, "LOAD_PERM(0x00)")
+        self.assertIsNone(todo)
+
+    def test_legacy_town_persistent_storage_stays_raw(self) -> None:
+        formatted, todo = _format_switch_expression(
+            "var(0x7C, param=(0))", "TOWN"
+        )
+        self.assertTrue(formatted.startswith("var[0x7C"))
+        self.assertIn("TODO: Persistent Storage", formatted)
+        self.assertIsNone(todo)
+
+    def test_industry_0x7d_temp_storage_still_works(self) -> None:
+        formatted, todo = _format_switch_expression(
+            "var[0x7D, 0, 0xFFFFFFFF, 3]", "FEAT_INDUSTRIES"
+        )
+        self.assertEqual(formatted, "LOAD_TEMP(0x03)")
+        self.assertIsNone(todo)
+
+    def test_va2_house_and_town_tables_include_new_entries(self) -> None:
+        houses = VA2_VARIABLE_TABLES["FEAT_HOUSES"]
+        self.assertEqual(houses["relative_pos"]["var"], 0x7D)
+        self.assertEqual(houses["relative_pos"]["start"], 0)
+        self.assertEqual(houses["relative_pos"]["size"], 16)
+        self.assertEqual(houses["house_type_id"]["start"], 24)
+        self.assertEqual(houses["same_class_count_town"]["start"], 16)
+        towns = VA2_VARIABLE_TABLES["FEAT_TOWNS"]
+        self.assertEqual(towns["town_zone_0_radius_square"]["var"], 0x94)
+        self.assertEqual(towns["percent_transported_passengers"]["var"], 0xCA)
+        self.assertEqual(towns["cities_enabled"]["start"], 1)
+        self.assertEqual(towns["num_houses"]["var"], 0xB6)
+
+    def test_convert_house_and_town_variables(self) -> None:
+        source = (
+            "ref_house = Define(feature=HOUSE, id=1, props={'substitute': 1})\n"
+            "ref_industry = Define(feature=INDUSTRY, id=2, props={})\n"
+            "Switch(feature=HOUSE, ref_id=1, related_scope=False, "
+            "code='var[0x7D, 0, 0xFFFF, 0xFF]', "
+            "ranges={0: Ref(2)}, default=Ref(2))\n"
+            "Switch(feature=INDUSTRY, ref_id=2, related_scope=True, "
+            "code='var(0x94, 0, 0xFFFF)', "
+            "ranges={0: Ref(1)}, default=Ref(1))\n"
+            "Switch(feature=INDUSTRY, ref_id=2, related_scope=True, "
+            "code='var(0x7C, param=(0))', "
+            "ranges={0: Ref(1)}, default=Ref(1))\n"
+        )
+        with TemporaryDirectory() as d:
+            input_path = Path(d) / "input.py"
+            output_path = Path(d) / "output.nml"
+            input_path.write_text(source, encoding="utf-8")
+            convert(str(input_path), str(output_path))
+            output = output_path.read_text(encoding="utf-8")
+
+        self.assertIn("relative_pos", output)
+        self.assertIn("town_zone_0_radius_square", output)
+        self.assertIn("LOAD_PERM(0x00)", output)
+        self.assertNotIn("TODO: Persistent Storage", output)

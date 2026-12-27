@@ -1357,9 +1357,10 @@ def _format_switch_expression(
         code = _normalize_var_bracket_expression(code)
     expression = _normalize_var_bracket_expression_3(code.strip())
     lookup_feature = variable_feature or feature
+    # TOWN is the legacy singular alias and keeps the conservative raw
+    # persistent-storage behavior; FEAT_TOWNS supports persistent storage.
     allow_persistent_storage = (
-        allow_persistent_storage
-        and feature not in {"FEAT_TOWNS", "TOWN", "TOWNS"}
+        allow_persistent_storage and feature != "TOWN"
     )
     statements = _split_switch_statements(expression)
     if len(statements) > 1:

@@ -140,6 +140,10 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
                 elif entry_key == "replaced_by":
                     if isinstance(entry_value_node, ast.Constant):
                         entry[entry_key] = entry_value_node.value
+                elif entry_key == "param":
+                    integer = _ast_integer(entry_value_node)
+                    if integer is not None:
+                        entry[entry_key] = integer
                 elif entry_key in {"param_function", "value_function"}:
                     if isinstance(entry_value_node, ast.Name):
                         entry[entry_key] = entry_value_node.id
@@ -275,6 +279,10 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
                 elif entry_key == "replaced_by":
                     if isinstance(entry_value_node, ast.Constant):
                         entry[entry_key] = entry_value_node.value
+                elif entry_key == "param":
+                    integer = _ast_integer(entry_value_node)
+                    if integer is not None:
+                        entry[entry_key] = integer
                 elif entry_key in {"param_function", "value_function"}:
                     if isinstance(entry_value_node, ast.Name):
                         entry[entry_key] = entry_value_node.id
@@ -303,6 +311,7 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
         "FEAT_AIRCRAFT": "NML_VA2_AIRCRAFT",
         "FEAT_STATIONS": "NML_VA2_STATIONS",
         "FEAT_HOUSES": "NML_VA2_HOUSES",
+        "FEAT_TOWNS": "NML_VA2_TOWNS",
         "FEAT_INDUSTRYTILES": "NML_VA2_INDUSTRY_TILES",
         "FEAT_INDUSTRIES": "NML_VA2_INDUSTRIES",
         "FEAT_OBJECTS": "NML_VA2_OBJECTS",
