@@ -494,7 +494,12 @@ def _format_var_inner(
             )
 
     global_result = resolve_global_var(
-        variable_id, start, mask, mask_explicit, param
+        variable_id,
+        start,
+        mask,
+        mask_explicit,
+        param,
+        action79=None if feature == "FEAT_GLOBALVARS" else False,
     )
     if global_result is not None:
         return global_result

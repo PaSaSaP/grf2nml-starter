@@ -234,7 +234,12 @@ def _constant_context_for_expression(
                     return next(iter(contexts))
 
         global_name = resolve_global_var(
-            variable_id, start, mask, True, param
+            variable_id,
+            start,
+            mask,
+            True,
+            param,
+            action79=None if feature == "FEAT_GLOBALVARS" else False,
         )
         if global_name is not None:
             return _variable_constant_context(

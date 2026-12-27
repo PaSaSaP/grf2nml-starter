@@ -57,6 +57,13 @@ _GLOBAL_VARIABLES: tuple[_GlobalVariable, ...] = (
     _GlobalVariable(0x85, 0, 8, "ttdpatch_flags"),
 )
 
+_VA2_GLOBALS: tuple[_GlobalVariable, ...] = tuple(
+    entry for entry in _GLOBAL_VARIABLES if entry.var < 0x80
+)
+_ACTION79_GLOBALS: tuple[_GlobalVariable, ...] = tuple(
+    entry for entry in _GLOBAL_VARIABLES if entry.var >= 0x80
+)
+
 
 def _matches(
     entry: _GlobalVariable,
@@ -84,12 +91,31 @@ def resolve_global_var(
     mask: int,
     mask_explicit: bool,
     param: object,
+    *,
+    action79: bool | None = None,
 ) -> str | None:
-    """Return the NML name for an exact global variable slice, or None."""
+    """Return the NML name for an exact global variable slice, or None.
+
+    ``action79`` selects the global-variable numbering space:
+    - ``None``: search both VarAction2 and Action 7/9/D entries (the
+      historical default; used by Action 7/9/D condition formatting and the
+      generic ``FEAT_GLOBALVARS`` feature).
+    - ``False``: search only VarAction2-numbered entries (``var < 0x80``).
+      An Action 7/9/D number (``0x80 + param``) is never matched here, so a
+      VarAction2 variable such as ``0x92`` is not confused with
+      ``game_mode``.
+    - ``True``: search only Action 7/9/D-numbered entries (``var >= 0x80``).
+    """
 
     if param is not None:
         return None
-    for entry in _GLOBAL_VARIABLES:
+    if action79 is None:
+        entries = _GLOBAL_VARIABLES
+    elif action79:
+        entries = _ACTION79_GLOBALS
+    else:
+        entries = _VA2_GLOBALS
+    for entry in entries:
         if _matches(entry, variable_id, start, mask, mask_explicit):
             return entry.name
     return None
