@@ -7,6 +7,7 @@ from ..parser import Node, get_arguments
 from .comments import _feature
 from .expressions import _format_switch_expression
 from .references import resolve_action2_name
+from .switches import _switch_return_value
 from .variable_sizes import resolve_size_override_set
 
 
@@ -31,11 +32,18 @@ def _format_random_switch_var(
     return formatted
 
 
-def _is_var_subscript(value: object) -> bool:
+def _is_var_expression(value: object) -> bool:
     return (
-        isinstance(value, ast.Subscript)
-        and isinstance(value.value, ast.Name)
-        and value.value.id == "var"
+        (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "var"
+        )
+        or (
+            isinstance(value, ast.Subscript)
+            and isinstance(value.value, ast.Name)
+            and value.value.id == "var"
+        )
     )
 
 
@@ -48,18 +56,18 @@ def _random_switch_return_value(
     variable_index=None,
     object_new_names: dict[str, str] | None = None,
 ) -> str:
-    """Convert a random_switch group reference to NML return value."""
-    if isinstance(value, ast.Name):
-        name = value.id
-        if object_new_names and name in object_new_names:
-            name = object_new_names[name]
-        return f"{name};"
-    if isinstance(value, ast.Constant):
-        if isinstance(value.value, int):
-            return f"return {value.value};"
-        if isinstance(value.value, str):
-            return f'return "{value.value}";'
-    if _is_var_subscript(value):
+    """Format a random_switch group using the shared switch value mechanism.
+
+    ``var`` expressions use the random switch's own scope/size context.  Every
+    other value is delegated to ``_switch_return_value``, the same formatter
+    used by regular switches.  In particular ``CB(x)`` is unwrapped to ``x``:
+    random_switch branches return values, they do not call callbacks.
+    """
+    if value is None:
+        return "// TODO: Cannot decode random switch group: None"
+    if isinstance(value, ast.List):
+        return f"// TODO: Cannot decode list group: {ast.unparse(value)}"
+    if _is_var_expression(value):
         formatted = _format_random_switch_var(
             value,
             feature or "",
@@ -69,52 +77,12 @@ def _random_switch_return_value(
         if formatted is not None:
             return f"return {formatted};"
         return f"// TODO: Cannot decode random switch group: {ast.unparse(value)}"
-    if (
-        isinstance(value, ast.Call)
-        and isinstance(value.func, ast.Name)
-        and value.func.id == "var"
-    ):
-        formatted = _format_random_switch_var(
-            value,
-            feature or "",
-            action2_tables=action2_tables,
-            variable_index=variable_index,
-        )
-        if formatted is not None:
-            return f"return {formatted};"
-    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
-        if value.func.id == "Ref" and len(value.args) == 1:
-            target_name = resolve_action2_name(
-                value, nodes_by_name, action2_by_ref_id
-            )
-            if target_name is not None:
-                if object_new_names and target_name in object_new_names:
-                    target_name = object_new_names[target_name]
-                return f"{target_name};"
-            try:
-                result = ast.literal_eval(value.args[0])
-            except (ValueError, TypeError):
-                result = ast.unparse(value.args[0])
-            if (
-                isinstance(result, int)
-                and not isinstance(result, bool)
-                and 0 <= result <= 0xFF
-            ):
-                reference = f"ref_{result}_XX"
-                if object_new_names and reference in object_new_names:
-                    reference = object_new_names[reference]
-                return (
-                    f"{reference}; // TODO: Manually find the matching "
-                    f"switch with ref_id={result} and replace {reference}."
-                )
-            return f"// TODO: Cannot decode Ref target {result!r}"
-        call = ast.unparse(value)
-        if call.startswith("Ref("):
-            return f"// TODO: Cannot decode Ref value: {call}"
-        return f"return {call};"
-    if isinstance(value, ast.List):
-        return f"// TODO: Cannot decode list group: {ast.unparse(value)}"
-    return f"// TODO: Cannot decode random switch group: {ast.unparse(value) if hasattr(value, 'lineno') else str(value)}"
+    return _switch_return_value(
+        value,
+        nodes_by_name=nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        object_new_names=object_new_names,
+    )
 
 
 def generate_random_switch(
