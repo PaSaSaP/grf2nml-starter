@@ -4,18 +4,19 @@ import unittest
 
 from grf2nml.generator.constants import GLOBAL_SPRITE_NAMES
 
-DOC_PATH = pathlib.Path(
-    __file__
-).resolve().parent.parent.parent / "external_doc" / "global_constants.py"
+DATA_PATH = (
+    pathlib.Path(__file__).resolve().parent.parent
+    / "generator" / "data" / "global_constants.py"
+)
 
 
 def _load_ground_sprite_ids() -> dict[int, set[str]]:
-    """Parse external_doc/global_constants.py and return ground sprite IDs.
+    """Parse the bundled global_constants data and return ground sprite IDs.
 
     Returns a mapping of sprite ID -> set of documented names for that ID.
     Multiple names can map to the same ID (aliases).
     """
-    tree = ast.parse(DOC_PATH.read_text(encoding="utf-8"))
+    tree = ast.parse(DATA_PATH.read_text(encoding="utf-8"))
 
     ground_sprites: dict[int, set[str]] = {}
 

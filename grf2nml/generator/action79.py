@@ -23,16 +23,7 @@ Documentation references:
 
 from ..parser import Node, get_arguments, get_positional
 from .comments import generate_stub
-
-import os
-import sys
-
-_constants_dir = os.path.normpath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "external_doc")
-)
-if _constants_dir not in sys.path:
-    sys.path.insert(0, _constants_dir)
-from global_constants import constant_numbers as _ALL_CONSTANT_NUMBERS  # noqa: E402
+from .data.global_constants import constant_numbers as _ALL_CONSTANT_NUMBERS
 from .global_variables import resolve_global_var
 
 
@@ -146,7 +137,7 @@ def _format_openttd_version_comparison(
 
 # Variable names that have documented symbolic constants, together with the
 # constant names that apply to each variable.  Built from the comment blocks
-# in external_doc/global_constants.py (e.g. "# loading stages", "# climates").
+# in the bundled global_constants table (e.g. "# loading stages", "# climates").
 # Names are listed in priority order: when several names map to the same value
 # within a variable, the first name in the list wins.  The order reflects
 # documentation recommendation (current/non-deprecated name first, then

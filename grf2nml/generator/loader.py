@@ -1,8 +1,9 @@
-"""Ładowanie tabel zmiennych i stałych z plików w ``external_doc/``.
+"""Ładowanie tabel zmiennych i stałych z vendored plików w ``grf2nml/generator/data/``.
 
-Funkcje w tym module parsują pliki Pythona z dokumentacją GRF (przy użyciu
-``ast`` — nie wykonują kodu) i budują tablice używane przez generator.
-Wszystkie ścieżki są wyliczane względem katalogu głównego projektu.
+Funkcje w tym module parsują pliki Pythona z tabelami referencyjnymi
+(przy użyciu ``ast`` — nie wykonują kodu) i budują tablice używane przez
+generator.  Dane są częścią pakietu, więc generator nie wymaga katalogu
+``external_doc/``.
 """
 
 import ast
@@ -11,21 +12,20 @@ from pathlib import Path
 from .ast_helpers import _ast_integer
 from .constants import ACTION3_FEATURE_NAMES
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+DATA_DIR = Path(__file__).parent / "data"
+
+
+def _read_data(filename: str) -> str:
+    path = DATA_DIR / filename
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"Brak pliku z vendored tabelami: {path}") from exc
 
 
 def _load_global_constants() -> tuple[dict[str, int], set[str]]:
-    constants_file = PROJECT_ROOT / "external_doc" / "global_constants.py"
-    if not constants_file.is_file():
-        return {}, set()
-
-    try:
-        tree = ast.parse(
-            constants_file.read_text(encoding="utf-8"),
-            filename=str(constants_file),
-        )
-    except (OSError, SyntaxError):
-        return {}, set()
+    source = _read_data("global_constants.py")
+    tree = ast.parse(source, filename="global_constants.py")
 
     constants_node = next(
         (
@@ -82,16 +82,8 @@ def _load_global_constants() -> tuple[dict[str, int], set[str]]:
 
 
 def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
-    variable_file = PROJECT_ROOT / "external_doc" / "action2var_variables.py"
-    if not variable_file.is_file():
-        return {}
-
-    try:
-        tree = ast.parse(
-            variable_file.read_text(encoding="utf-8"), filename=str(variable_file)
-        )
-    except (OSError, SyntaxError):
-        return {}
+    source = _read_data("action2_variables.py")
+    tree = ast.parse(source, filename="action2_variables.py")
 
     assignments: dict[str, ast.Dict] = {}
     for statement in tree.body:
@@ -219,17 +211,8 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
 
 
 def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
-    variable_file = PROJECT_ROOT / "external_doc" / "va2vars.py"
-    if not variable_file.is_file():
-        return {}
-
-    try:
-        tree = ast.parse(
-            variable_file.read_text(encoding="utf-8"),
-            filename=str(variable_file),
-        )
-    except (OSError, SyntaxError):
-        return {}
+    source = _read_data("va2_variables.py")
+    tree = ast.parse(source, filename="va2_variables.py")
 
     assignments: dict[str, ast.Dict] = {}
     for statement in tree.body:
@@ -333,17 +316,8 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
 
 
 def _load_action3_callback_names() -> dict[str, dict[int, str | None]]:
-    callback_file = PROJECT_ROOT / "external_doc" / "action3_callbacks.py"
-    if not callback_file.is_file():
-        return {}
-
-    try:
-        tree = ast.parse(
-            callback_file.read_text(encoding="utf-8"),
-            filename=str(callback_file),
-        )
-    except (OSError, SyntaxError):
-        return {}
+    source = _read_data("action3_callbacks.py")
+    tree = ast.parse(source, filename="action3_callbacks.py")
 
     named_tables: dict[str, ast.Dict] = {}
     callback_tables: dict[int, dict[str, ast.AST]] = {}

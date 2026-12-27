@@ -22,7 +22,7 @@ grf2nml_starter/                 # repository root / working directory
 │   └── file_cut_lines_from_to.py
 ├── .kilo/                       # Kilo agent-manager runtime (run-script.ps1 only)
 │   └── run-script.ps1
-├── external_doc/                # reference documentation + source tables (read-only, untracked)
+├── external_doc/                # read-only reference docs + source tables (not used at runtime)
 │   ├── GRFSpecs/                # ~477 GRF/NML spec text files (actions, callbacks, constants, defaults)
 │   ├── global_constants.py      # NML constant_numbers table (source: NML project)
 │   ├── action2var_variables.py  # Action2 variable tables (source: NML project)
@@ -39,6 +39,7 @@ grf2nml_starter/                 # repository root / working directory
     ├── generator.py             # package __init__ re-export surface + FEATURE_NAMES / ACTION3_FEATURE_NAMES /
     │                              big block of shared constants/tables (also duplicated in generator/constants.py)
     ├── generator/               # NML generation modules (see 1.2)
+    │   ├── data/                # vendored reference tables (AST-parsed, not executed)
     └── tests/                   # pytest test suite + samples/
 ```
 
@@ -62,7 +63,7 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/variables.py` | Var spec -> NML var/getbits | `_format_var_inner()`, `_format_var_expression()`, VA2/Action2 table lookup, persistent/temp/parameter storage reads | production |
 | `generator/expressions.py` | Expression formatting | `_format_switch_expression()`, `_format_contextual_constant()`, `_format_expression_constants()`, pseudo-operator handling | production |
 | `generator/references.py` | Action2 reference resolution | `build_action2_maps()`, `resolve_action2_name()`, `is_action2_node()` | production |
-| `generator/loader.py` | External table loading | Loads `global_constants.py`, `action2var_variables.py`, `va2vars.py`, `action3_callbacks.py` from `external_doc/` via AST (no execution) | production |
+| `generator/loader.py` | Vendored table loading | Loads `global_constants.py`, `action2_variables.py`, `va2_variables.py`, `action3_callbacks.py` from `grf2nml/generator/data/` via AST (no execution) | production |
 | `generator/constants.py` | Static mapping data | `FEATURE_NAMES`, `ACTION3_FEATURE_NAMES`, `DEFINE_PROPERTY_MAP`, `INDUSTRY_*_MAP/FLAGS`, `BITMASK_PROPERTIES`, `CARGO_ACCEPTANCE_PROPERTIES`, `CONSTANT_CONTEXT_PREFIXES`, `VARIABLE_CONSTANT_CONTEXTS`, `SOURCE_ZOOM_LEVELS`, `GLOBAL_SPRITE_NAMES`, `SPRITE_PALETTE_NAMES`, `ACTION2_FEATURE_PARENTS`, `FEATURE_ABBREVIATIONS` | production |
 | `generator/callback_results.py` | Callback return-code constants | `CALLBACK_RESULT_CODES`, `callback_return_constant()`, `apply_callback_return_codes()` — numeric->named constant mapping | production |
 | `generator/bitmask.py` | Bitmask formatting | `_format_bitmask()`, `_decode_random_sounds()` | production |
@@ -204,7 +205,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | IndustryProductionCallback (version 0/1/2) | `defines.py` `generate_industry_production_callback()` | `produce(name, [consume], [produce], run_again)` | Implemented; version 2 uses cargo/register pairs. |
 | Action3 (feature, ids, default/maps/wagon_override) | `generator/action3.py` `generate_action3()` | `item(FEAT_*, name, id) { graphics { callback: target; default: target } }` | Implemented via Action2 dispatcher (callback ranges). Maps/wagon_override -> TODO. |
 | Action3 callback return codes | `generator/callback_results.py` | named constants (e.g. `CB_RESULT_LOCATION_ALLOW`) | Implemented when all associated callbacks agree; production bit 7/8 split. |
-| Var() / var[] expressions | `generator/variables.py`, `expressions.py` | NML variable name or `var[0xXX, shift=, and=]` / `getbits(name, rel, width)` | Implemented via VA2 + Action2 tables from `external_doc/`. |
+| Var() / var[] expressions | `generator/variables.py`, `expressions.py` | NML variable name or `var[0xXX, shift=, and=]` / `getbits(name, rel, width)` | Implemented via VA2 + Action2 tables vendored in `grf2nml/generator/data/`. |
 | Persistent storage (var 0x7C), temp storage (0x7D), GRF param (0x7F) | `variables.py` | `LOAD_PERM(0xXX)`, `LOAD_TEMP(0xXX)`, `param[0xXX]` | Implemented when register/shift/mask are constants. |
 | Global constants (CLIMATE_*, GROUNDSPRITE_*, SOUND_*, etc.) | `loader.py` loads `global_constants.py` | named constant when unambiguous per context | Implemented via `CONSTANT_CONTEXT_PREFIXES` / `_global_constant_name()`. |
 | Cargo labels | `cargotable.py` + `--cargotable` CLI flag | `CARGO_0xXX` replaced by label (quoted or identifier) | Optional; numeric IDs kept when no table. |
@@ -221,18 +222,18 @@ The table below reflects the **actual** implementation. "Partially" means only a
 
 ### 3.3 Callback mapping
 
-- `ACTION3_CALLBACK_NAMES` / `INDUSTRY_CALLBACK_NAMES` (loaded from `external_doc/action3_callbacks.py` by `loader._load_action3_callback_names()`) map `(feature, callback_id)` -> NML callback name.
+- `ACTION3_CALLBACK_NAMES` / `INDUSTRY_CALLBACK_NAMES` (loaded from `grf2nml/generator/data/action3_callbacks.py` by `loader._load_action3_callback_names()`) map `(feature, callback_id)` -> NML callback name.
 - `_collect_switch_callback_names()` walks Action3 dispatcher ranges and propagates callback names through referenced Action2 switches (cycle-safe).
 - `_collect_object_callback_names()` extends this to sprite layouts referenced by switch code/ranges/default.
 - `_build_object_new_names()` renames objects with exactly one unambiguous callback context.
 
 ### 3.4 Var / constant mapping sources
 
-All three table files in `external_doc/` are loaded at import time by `generator/loader.py` (AST parse, no execution):
+The four source tables below are vendored under `grf2nml/generator/data/` and loaded at import time by `generator/loader.py` (AST parse, no execution):
 
-- `va2vars.py` (from **grf-py**) — VA2 variable tables: `NML_VA2_GLOBALVARS` + per-feature `NML_VA2_*` tables (`var`/`start`/`size`/`param_function`/`value_function`).
-- `action2var_variables.py` (from **NML**) — Action2 variable tables: `varact2_globalvars` + per-feature `varact2vars_*` and `60x` variants.
-- `global_constants.py` (from **NML**) — `constant_numbers` dict of name->int (with string aliases resolved at load).
+- `va2_variables.py` (from **grf-py**, vendored from `external_doc/va2vars.py`) — VA2 variable tables: `NML_VA2_GLOBALVARS` + per-feature `NML_VA2_*` tables (`var`/`start`/`size`/`param_function`/`value_function`).
+- `action2_variables.py` (from **NML**, vendored from `external_doc/action2var_variables.py`) — Action2 variable tables: `varact2_globalvars` + per-feature `varact2vars_*` and `60x` variants.
+- `global_constants.py` (from **NML**, vendored from `external_doc/global_constants.py`) — `constant_numbers` dict of name->int (with string aliases resolved at load).
 
 The generator prefers Action2 table entries over VA2 entries; VA2 entries produce `/* based on VA2 variable … */` comments.
 
@@ -282,16 +283,16 @@ The generator prefers Action2 table entries over VA2 entries; VA2 entries produc
 
 ## 5. Dokumentacja zewnętrzna — `external_doc/`
 
-`external_doc/` is **read-only reference material** (untracked, has its own nested `.git`). Never modify it. It is loaded at runtime by `generator/loader.py`.
+`external_doc/` is **read-only reference material** (untracked, has its own nested `.git`). Never modify it. It is not loaded at runtime: the four source tables below are vendored under `grf2nml/generator/data/` and parsed by `generator/loader.py` with `ast` (no execution). `external_doc/GRFSpecs/` remains the reference for semantics.
 
-### 5.1 Source reference files (loaded by the generator)
+### 5.1 Vendored source tables (loaded by the generator)
 
-| File | Origin | Role |
-|------|--------|------|
-| `external_doc/va2vars.py` | grf-py | VA2 variable tables (`var`/`start`/`size`/`param_function`). Loaded into `VA2_VARIABLE_TABLES`. Used by `variables.py` for var name resolution. |
-| `external_doc/action2var_variables.py` | NML | Action2 variable tables (`varact2vars_*`, `60x` variants). Loaded into `ACTION2_VARIABLE_TABLES`. Primary source for NML variable names. |
-| `external_doc/global_constants.py` | NML | `constant_numbers` name->int table. Loaded into `GLOBAL_CONSTANT_NUMBERS` / `GLOBAL_CONSTANT_NUMERIC_NAMES`. Used for contextual constant replacement (ground sprites, palettes, sounds, climates, etc.). |
-| `external_doc/action3_callbacks.py` | NML | Callback name->number mapping per feature ID. Loaded into `ACTION3_CALLBACK_NAMES` / `INDUSTRY_CALLBACK_NAMES`. Used by `action3.py` and `callback_results.py`. |
+| Bundled file | Origin | Role |
+|--------------|--------|------|
+| `grf2nml/generator/data/va2_variables.py` | grf-py (from `external_doc/va2vars.py`) | VA2 variable tables (`var`/`start`/`size`/`param_function`). Loaded into `VA2_VARIABLE_TABLES`. Used by `variables.py` for var name resolution. |
+| `grf2nml/generator/data/action2_variables.py` | NML (from `external_doc/action2var_variables.py`) | Action2 variable tables (`varact2vars_*`, `60x` variants). Loaded into `ACTION2_VARIABLE_TABLES`. Primary source for NML variable names. |
+| `grf2nml/generator/data/global_constants.py` | NML (from `external_doc/global_constants.py`) | `constant_numbers` name->int table. Loaded into `GLOBAL_CONSTANT_NUMBERS` / `GLOBAL_CONSTANT_NUMERIC_NAMES`. Used for contextual constant replacement (ground sprites, palettes, sounds, climates, etc.). |
+| `grf2nml/generator/data/action3_callbacks.py` | NML (from `external_doc/action3_callbacks.py`) | Callback name->number mapping per feature ID. Loaded into `ACTION3_CALLBACK_NAMES` / `INDUSTRY_CALLBACK_NAMES`. Used by `action3.py` and `callback_results.py`. |
 
 ### 5.2 Spec text files (`external_doc/GRFSpecs/`)
 
@@ -304,11 +305,13 @@ The generator prefers Action2 table entries over VA2 entries; VA2 entries produc
 - `NML_Cargos.txt`, `NML_Item.txt`, `NML_Spriteset.txt`, `NML_Spritelayout.txt`, `NML_Switch.txt`, `NML_Produce.txt` — NML target syntax.
 - `CargoDefaultProps.txt`, `IndustryDefaultProps.txt`, `IndustryTileDefaultProps.txt` — default property values.
 
-**Rule:** Before implementing or changing any NewGRF/NFO/NML behavior, check `external_doc/GRFSpecs/` and the four source tables above instead of guessing semantics.
+**Rule:** Before implementing or changing any NewGRF/NFO/NML behavior, check `external_doc/GRFSpecs/` and the vendored source tables above (or their `external_doc/` copies) instead of guessing semantics.
 
 ### 5.3 Which material to consult per area
 
-| Generator area | Primary external_doc references |
+The names below refer to the `external_doc/` sources; the runtime copies are vendored under `grf2nml/generator/data/` (see 5.1).
+
+| Generator area | Primary reference (runtime data vendored) |
 |----------------|---------------------------------|
 | Variable resolution (`variables.py`) | `va2vars.py`, `action2var_variables.py` |
 | Constant replacement (`expressions.py`, `constants.py`) | `global_constants.py` |
@@ -365,7 +368,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 - **Encoding:** UTF-8 (files with BOM accepted on input for cargotable via `utf-8-sig`).
 - **Comments in code:** English only.
 - **Docstrings/comments in modules:** Polish is used in many module docstrings; code identifiers and comments are mixed. New code should use English comments.
-- **NewGRF/NFO/NML documentation:** `external_doc/` (read-only).
+- **NewGRF/NFO/NML documentation:** `external_doc/` (read-only reference). Runtime tables: `grf2nml/generator/data/`.
 
 ### 7.2 Running the project
 
@@ -394,7 +397,7 @@ No lint/typecheck tooling is configured in the repo (`.gitignore` only ignores `
 
 1. **Read `PROJECT_GUIDE.md` before making changes.** If the architecture or mappings have changed, update this document accordingly.
 2. **Verify the current implementation.** Do not assume the documentation is up to date. The code in `grf2nml/` is the source of truth.
-3. **For NewGRF/NFO/NML-related topics, consult `external_doc/` first** (GRFSpecs and the four source-code reference files). Do not guess semantics.
+3. **For NewGRF/NFO/NML-related topics, consult `external_doc/` first** (GRFSpecs and the four source-code reference files); runtime tables are vendored under `grf2nml/generator/data/`. Do not guess semantics.
 4. **Do not create a new mechanism if a similar one already exists.** For example: bitmask formatting in `bitmask.py`, variable resolution in `variables.py`, and reference resolution in `references.py`.
 5. **Avoid unrelated refactoring.** Change only what is required by the task.
 6. **Never weaken or remove tests.** Add tests for new behavior. Tests should assert the exact generated NML output.
