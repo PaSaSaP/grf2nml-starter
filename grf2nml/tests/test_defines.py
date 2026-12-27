@@ -312,9 +312,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "IND_FLAG_RANDOM_BITS_IN_PRODUCTION_CALLBACK);",
             output,
         )
-        self.assertIn("name: string(STR_INDUSTRY_29_0xDC75);", output)
+        self.assertIn("name: string(STR_INDUSTRY_DC75);", output)
         self.assertIn("prospect_chance: 0.75;", output)
-        self.assertIn("nearby_station_name: string(STR_INDUSTRY_29_0xDC76);", output)
+        self.assertIn("nearby_station_name: string(STR_INDUSTRY_DC76);", output)
         self.assertIn("Legacy callback flags:", output)
         self.assertIn("IND_CBF_PROD_CB_256_TICKS", output)
         self.assertIn("Legacy extra callback flags:", output)

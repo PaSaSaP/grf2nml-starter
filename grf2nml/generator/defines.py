@@ -157,7 +157,15 @@ def _decode_industry_cargos(
     return [cargo for cargo in cargos[:cargo_count] if cargo != 0xFF]
 
 
-def _format_industry_text_id(value: object, industry_id: object) -> str | None:
+def _format_text_id_placeholder(prefix: str, value: object) -> str | None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not 0 <= value <= 0xFFFF or value == 0xFFFF:
+        return None
+    return f"string(STR_{prefix}_{value:04X})"
+
+
+def _format_industry_text_id(value: object) -> str | None:
     if not isinstance(value, int) or isinstance(value, bool):
         return None
     if not 0 <= value <= 0xFFFF or value == 0xFFFF:
@@ -165,7 +173,7 @@ def _format_industry_text_id(value: object, industry_id: object) -> str | None:
     text_constant = _global_constant_name(value, "text_string")
     if text_constant is not None:
         return text_constant
-    return f"string(STR_INDUSTRY_{industry_id}_0x{value:04X})"
+    return _format_text_id_placeholder("INDUSTRY", value)
 
 
 def _parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | None:
@@ -541,7 +549,7 @@ def _generate_industry_define(
 
         target_name = INDUSTRY_TEXT_PROPERTIES.get(source_name)
         if target_name is not None:
-            string_value = _format_industry_text_id(value, industry_id)
+            string_value = _format_industry_text_id(value)
             if string_value is None:
                 lines.append(
                     f"        // TODO: Cannot create string stub for "
@@ -887,12 +895,8 @@ def _format_house_animation_frames(value: object) -> tuple[str | None, str | Non
     return f"[{mode}, {frames}]", None
 
 
-def _format_house_text_id(value: object, item_id: object) -> str | None:
-    if not isinstance(value, int) or isinstance(value, bool):
-        return None
-    if not 0 <= value <= 0xFFFF or value == 0xFFFF:
-        return None
-    return f"string(STR_HOUSE_{item_id}_0x{value:04X})"
+def _format_house_text_id(value: object) -> str | None:
+    return _format_text_id_placeholder("HOUSE", value)
 
 
 def _format_house_probability(value: object) -> tuple[str | None, str | None]:
@@ -1211,7 +1215,7 @@ def _generate_house_define(
 
     name_value = get("name")
     name_str = (
-        _format_house_text_id(name_value, item_id)
+        _format_house_text_id(name_value)
         if name_value is not None
         else None
     )

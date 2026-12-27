@@ -159,8 +159,8 @@ class HouseDefineMultipleTests(unittest.TestCase):
         self.assertIn("minimum_lifetime: 20;", out)
         self.assertIn("[[CARGO_0x00, 3], [CARGO_0x01, 2], [CARGO_0x02, 2]]", out)
         self.assertIn("[[CARGO_0x00, 3], [CARGO_0x03, 2], [CARGO_0x05, 8]]", out)
-        self.assertIn("name: string(STR_HOUSE_8_0xDC08);", out)
-        self.assertIn("name: string(STR_HOUSE_9_0xDC08);", out)
+        self.assertIn("name: string(STR_HOUSE_DC08);", out)
+        self.assertIn("name: string(STR_HOUSE_DC08);", out)
 
     def test_count_one_emits_zeros(self):
         src = (
