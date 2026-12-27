@@ -167,6 +167,7 @@ def _constant_context_for_expression(
         tuple[str, int], list[tuple[str, dict[str, object]]]
     ]
     | None = None,
+    allow_logical_mask: bool = True,
 ) -> str | None:
     if not isinstance(code, str):
         return None
@@ -240,6 +241,7 @@ def _constant_context_for_expression(
             True,
             param,
             action79=None if feature == "FEAT_GLOBALVARS" else False,
+            allow_logical_mask=allow_logical_mask,
         )
         if global_name is not None:
             return _variable_constant_context(

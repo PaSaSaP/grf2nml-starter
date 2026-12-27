@@ -12,6 +12,7 @@ class _GlobalVariable:
     size: int
     name: str
     full_dword: bool = False
+    logical_mask: int | None = None
 
 
 _GLOBAL_VARIABLES: tuple[_GlobalVariable, ...] = (
@@ -23,8 +24,10 @@ _GLOBAL_VARIABLES: tuple[_GlobalVariable, ...] = (
     _GlobalVariable(0x82, 8, 5, "current_day_of_month"),
     _GlobalVariable(0x82, 15, 1, "is_leapyear"),
     _GlobalVariable(0x82, 16, 9, "current_day_of_year"),
-    _GlobalVariable(0x03, 0, 8, "climate", full_dword=True),
-    _GlobalVariable(0x83, 0, 8, "climate", full_dword=True),
+    # Climate is documented as values 0-3; the low nibble is the canonical
+    # logical mask.  Full byte/dword forms remain accepted as before.
+    _GlobalVariable(0x03, 0, 8, "climate", full_dword=True, logical_mask=0xF),
+    _GlobalVariable(0x83, 0, 8, "climate", full_dword=True, logical_mask=0xF),
     _GlobalVariable(0x06, 4, 1, "traffic_side"),
     _GlobalVariable(0x86, 4, 1, "traffic_side"),
     _GlobalVariable(0x0A, 0, 16, "animation_counter"),
@@ -71,6 +74,7 @@ def _matches(
     start: int,
     mask: int,
     mask_explicit: bool,
+    allow_logical_mask: bool = True,
 ) -> bool:
     if entry.var != variable_id:
         return False
@@ -81,6 +85,12 @@ def _matches(
     if mask == 0xFFFFFFFF and entry.size == 32:
         return True
     if entry.full_dword and start == 0 and mask == 0xFFFFFFFF:
+        return True
+    if (
+        allow_logical_mask
+        and entry.logical_mask is not None
+        and mask == entry.logical_mask
+    ):
         return True
     return mask == (1 << entry.size) - 1 and entry.size == mask.bit_length()
 
@@ -93,6 +103,7 @@ def resolve_global_var(
     param: object,
     *,
     action79: bool | None = None,
+    allow_logical_mask: bool = True,
 ) -> str | None:
     """Return the NML name for an exact global variable slice, or None.
 
@@ -105,10 +116,13 @@ def resolve_global_var(
       VarAction2 variable such as ``0x92`` is not confused with
       ``game_mode``.
     - ``True``: search only Action 7/9/D-numbered entries (``var >= 0x80``).
+    ``allow_logical_mask`` enables a variable's canonical logical mask in
+    addition to its full storage mask (e.g. the low nibble of climate).
     """
 
     if param is not None:
         return None
+
     if action79 is None:
         entries = _GLOBAL_VARIABLES
     elif action79:
@@ -116,6 +130,13 @@ def resolve_global_var(
     else:
         entries = _VA2_GLOBALS
     for entry in entries:
-        if _matches(entry, variable_id, start, mask, mask_explicit):
+        if _matches(
+            entry,
+            variable_id,
+            start,
+            mask,
+            mask_explicit,
+            allow_logical_mask=allow_logical_mask,
+        ):
             return entry.name
     return None

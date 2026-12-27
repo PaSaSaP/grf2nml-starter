@@ -108,5 +108,88 @@ class GlobalVariableNumberingTests(unittest.TestCase):
         self.assertIn("var[0x82, 0, 0xFFFFFFFF]", output)
 
 
+class GlobalVariableLogicalMaskTests(unittest.TestCase):
+
+    def test_climate_nibble_maps_in_house_switch(self) -> None:
+        source = (
+            "ref_8_1 = Switch(\n"
+            "    feature=HOUSE,\n"
+            "    ref_id=8,\n"
+            "    related_scope=False,\n"
+            "    code='var(0x03, shift=0, and=0xf)',\n"
+            "    ranges={2: ref_6_1},\n"
+            "    default=ref_3_9,\n"
+            ")\n"
+        )
+        output = convert_source(source)
+        self.assertIn(
+            "switch(FEAT_HOUSES, SELF, ref_8_1, climate) {\n"
+            "    2: ref_6_1;\n"
+            "    ref_3_9;\n"
+            "}",
+            output,
+        )
+        self.assertNotIn("var[0x3", output)
+
+    def test_climate_partial_slice_stays_raw(self) -> None:
+        output = convert_source(
+            switch_source("var(0x03, 0, 0x7F)", "FEAT_HOUSES")
+        )
+        self.assertIn("var[0x3, 0, 0x7F]", output)
+        self.assertNotIn("climate", output)
+
+    def test_climate_shift_is_not_dropped(self) -> None:
+        output = convert_source(
+            switch_source("var(0x03, 4, 0xF)", "FEAT_HOUSES")
+        )
+        self.assertIn("var[0x3, 4, 0xF]", output)
+        self.assertNotIn("climate", output)
+
+    def test_climate_full_width_maps_in_both_numbering_spaces(self) -> None:
+        cases = (
+            ("FEAT_HOUSES", "var(0x03, 0, 0xFF)", "climate"),
+            ("FEAT_HOUSES", "var(0x03, 0, 0xFFFFFFFF)", "climate"),
+            ("FEAT_GLOBALVARS", "var(0x83, 0, 0xF)", "climate"),
+        )
+        for feature, code, expected in cases:
+            with self.subTest(feature=feature, code=code):
+                output = convert_source(switch_source(code, feature))
+                self.assertIn(f", {expected})", output)
+                self.assertNotIn("var[0x", output)
+
+    def test_climate_numbering_spaces_distinguish_0x03_and_0x83(self) -> None:
+        houses = convert_source(
+            switch_source("var(0x83, 0, 0xF)", "FEAT_HOUSES")
+        )
+        self.assertIn("var[0x83, 0, 0xF]", houses)
+        self.assertNotIn("climate", houses)
+
+        global_vars = convert_source(
+            switch_source("var(0x83, 0, 0xF)", "FEAT_GLOBALVARS")
+        )
+        self.assertIn(", climate)", global_vars)
+
+    def test_existing_global_variable_mappings_still_work(self) -> None:
+        code = (
+            "var(0x02, 0, 0xFF) + var(0x02, 8, 0x1F) + "
+            "var(0x02, 15, 1) + var(0x02, 16, 0x1FF) + "
+            "var(0x82, 0, 0xFF) + var(0x82, 8, 0x1F) + "
+            "var(0x06, 4, 1) + var(0x86, 4, 1) + "
+            "var(0x0A, 0, 0xFFFF) + var(0x0B, 0, 0xFFFFFFFF)"
+        )
+        output = convert_source(switch_source(code, "FEAT_GLOBALVARS"))
+        for name in (
+            "current_month",
+            "current_day_of_month",
+            "is_leapyear",
+            "current_day_of_year",
+            "traffic_side",
+            "animation_counter",
+            "ttdpatch_version",
+        ):
+            self.assertIn(name, output)
+        self.assertNotIn("var[0x", output)
+
+
 if __name__ == "__main__":
     unittest.main()
