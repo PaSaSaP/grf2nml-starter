@@ -441,6 +441,7 @@ def generate_switch(
     size_config=None,
     callback_names: frozenset[str] | None = None,
     object_new_names: dict[str, str] | None = None,
+    naming_diagnostics: dict[str, str] | None = None,
     acceptance_cargo_ids: list[int] | None = None,
     production_cargo_ids: list[int] | None = None,
 ) -> str:
@@ -725,6 +726,10 @@ def generate_switch(
         for todo_line in expression_todo.split("\n"):
             lines.append(todo_line)
         lines.append("")
+    if naming_diagnostics is not None:
+        diagnostic = naming_diagnostics.get(original_switch_name)
+        if diagnostic:
+            lines.append(f"// Switch {original_switch_name}: no callback name - {diagnostic}")
     lines.append(
         f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
     )

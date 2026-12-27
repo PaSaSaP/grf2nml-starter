@@ -3,6 +3,7 @@
 from .action3 import (
     _collect_switch_callback_contexts,
     _collect_switch_callback_names,
+    _collect_switch_naming_diagnostics,
     generate_action3,
 )
 from .action79 import (
@@ -57,6 +58,7 @@ def generate_node(
     size_config=None,
     switch_callback_names: dict[str, frozenset[str | None]] | None = None,
     object_new_names: dict[str, str] | None = None,
+    switch_naming_diagnostics: dict[str, str] | None = None,
     sprite_index: dict[int, int] | None = None,
     sorted_sprites: list[int] | None = None,
     label_sprite_map: dict[int, int] | None = None,
@@ -146,6 +148,10 @@ def generate_node(
             candidate.kind == "Action3" for candidate in all_nodes
         ):
             switch_callback_names = _collect_switch_callback_names(all_nodes)
+        if switch_naming_diagnostics is None:
+            switch_naming_diagnostics = _collect_switch_naming_diagnostics(
+                all_nodes, switch_callback_names, object_new_names
+            )
         contexts = None
         if switch_callback_contexts and node.name:
             contexts = switch_callback_contexts.get(node.name)
@@ -166,6 +172,7 @@ def generate_node(
             size_config=size_overrides,
             callback_names=callback_names,
             object_new_names=object_new_names,
+            naming_diagnostics=switch_naming_diagnostics,
             acceptance_cargo_ids=acceptance_cargo_ids,
             production_cargo_ids=production_cargo_ids,
         )

@@ -14,6 +14,7 @@ from .generator import (
     _collect_object_callback_names,
     _collect_switch_callback_contexts,
     _collect_switch_callback_names,
+    _collect_switch_naming_diagnostics,
     _build_object_new_names,
     build_label_sprite_map,
     build_sprite_index,
@@ -755,6 +756,9 @@ def convert(
     switch_callback_names = _collect_switch_callback_names(tree_nodes)
     object_callback_names = _collect_object_callback_names(tree_nodes)
     object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
+    switch_naming_diagnostics = _collect_switch_naming_diagnostics(
+        tree_nodes, switch_callback_names, object_new_names
+    )
     logger.debug(
         "Rozwiązano %d kontekstów switch dla callbacków",
         len(switch_callback_contexts),
@@ -913,6 +917,7 @@ def convert(
                 size_config=size_overrides,
                 switch_callback_names=switch_callback_names,
                 object_new_names=object_new_names,
+                switch_naming_diagnostics=switch_naming_diagnostics,
                 sprite_index=sprite_index,
                 sorted_sprites=sorted_sprites,
                 label_sprite_map=label_sprite_map,
@@ -947,6 +952,7 @@ def convert(
                 size_config=size_overrides,
                 switch_callback_names=switch_callback_names,
                 object_new_names=object_new_names,
+                switch_naming_diagnostics=switch_naming_diagnostics,
                 sprite_index=sprite_index,
                 sorted_sprites=sorted_sprites,
                 label_sprite_map=label_sprite_map,

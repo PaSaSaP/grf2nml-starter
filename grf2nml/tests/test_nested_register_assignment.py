@@ -34,10 +34,10 @@ def _without_original_expression(output: str) -> str:
     start = output.find(marker)
     if start < 0:
         return output
-    end = output.find("\n\nswitch(", start)
+    end = output.find("\nswitch(", start)
     if end < 0:
         return output
-    return output[:start] + output[end + 2 :]
+    return output[:start] + output[end + 1 :]
 
 
 def _store_targets(output: str) -> list[str]:
