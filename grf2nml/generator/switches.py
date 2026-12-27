@@ -551,10 +551,6 @@ def generate_switch(
             switch_ranges,
             callback_variable_contexts,
             variable_index,
-            # Keep switch range keys numeric when the expression uses a
-            # canonical logical mask (e.g. climate's low nibble), preserving
-            # the original key spelling from the input.
-            allow_logical_mask=False,
         )
         scale_pct = _is_raw_transported_pct_expression(
             variable_feature, effective_code, ranges_node

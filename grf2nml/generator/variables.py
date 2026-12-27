@@ -12,7 +12,7 @@ from .ast_helpers import (
     _known_expression_bitmask,
 )
 from .constants import INDUSTRY_VARIABLE_ALIASES
-from .global_variables import resolve_global_var
+from .global_variables import resolve_global_var, resolve_global_var_expression
 from .loader import ACTION2_VARIABLE_TABLES, VA2_VARIABLE_TABLES
 
 
@@ -520,6 +520,17 @@ def _format_var_inner(
                 "GRF parameter access requires parameter 0..255, "
                 "shift 0..31, and a 32-bit mask"
             )
+
+    global_expr = resolve_global_var_expression(
+        variable_id,
+        start,
+        mask,
+        mask_explicit,
+        param,
+        action79=None if feature == "FEAT_GLOBALVARS" else False,
+    )
+    if global_expr is not None:
+        return global_expr
 
     global_result = resolve_global_var(
         variable_id,

@@ -124,7 +124,7 @@ class GlobalVariableLogicalMaskTests(unittest.TestCase):
         output = convert_source(source)
         self.assertIn(
             "switch(FEAT_HOUSES, SELF, ref_8_1, climate) {\n"
-            "    2: ref_6_1;\n"
+            "    CLIMATE_TROPIC: ref_6_1;\n"
             "    ref_3_9;\n"
             "}",
             output,
@@ -189,6 +189,100 @@ class GlobalVariableLogicalMaskTests(unittest.TestCase):
         ):
             self.assertIn(name, output)
         self.assertNotIn("var[0x", output)
+
+
+class GlobalVariableClimateAndYearTests(unittest.TestCase):
+
+    def test_current_year_offset_basic(self) -> None:
+        output = convert_source(
+            switch_source("var(0x01, 0, 0xFF)", "FEAT_HOUSES")
+        )
+        self.assertIn("((current_year - 1920) & 0xFF)", output)
+        self.assertNotIn("var[0x1", output)
+
+    def test_current_year_offset_shift(self) -> None:
+        output = convert_source(
+            switch_source("var(0x01, 8, 0xFF)", "FEAT_HOUSES")
+        )
+        self.assertIn("(((current_year - 1920) >> 8) & 0xFF)", output)
+        self.assertNotIn("var[0x1", output)
+
+    def test_current_year_offset_mask(self) -> None:
+        output = convert_source(
+            switch_source("var(0x01, 0, 0x0F)", "FEAT_HOUSES")
+        )
+        self.assertIn("((current_year - 1920) & 0xF)", output)
+        self.assertNotIn("var[0x1", output)
+
+    def test_current_year_offset_full_mask(self) -> None:
+        output = convert_source(
+            switch_source("var(0x01, 0, 0xFFFFFFFF)", "FEAT_HOUSES")
+        )
+        self.assertIn("(current_year - 1920)", output)
+        self.assertNotIn("var[0x1", output)
+
+    def test_current_year_offset_bare(self) -> None:
+        output = convert_source(
+            switch_source("var(0x01)", "FEAT_HOUSES")
+        )
+        self.assertIn("(current_year - 1920)", output)
+        self.assertNotIn("var[0x1", output)
+
+    def test_current_year_offset_numbering_spaces(self) -> None:
+        houses = convert_source(
+            switch_source("var(0x81, 0, 0xFF)", "FEAT_HOUSES")
+        )
+        self.assertIn("var[0x81, 0, 0xFF]", houses)
+        self.assertNotIn("current_year", houses)
+
+        global_vars = convert_source(
+            switch_source("var(0x81, 0, 0xFF)", "FEAT_GLOBALVARS")
+        )
+        self.assertIn("((current_year - 1920) & 0xFF)", global_vars)
+
+    def test_current_year_native_still_maps(self) -> None:
+        output = convert_source(
+            switch_source("var(0x24, 0, 0xFFFFFFFF)", "FEAT_GLOBALVARS")
+        )
+        self.assertIn("current_year", output)
+        self.assertNotIn("var[0x24", output)
+
+    def test_climate_constants_in_ranges(self) -> None:
+        source = (
+            "ref_9 = Switch(\n"
+            "    feature=HOUSE,\n"
+            "    ref_id=9,\n"
+            "    related_scope=False,\n"
+            "    code='var(0x03, shift=0, and=0xf)',\n"
+            "    ranges={0: ref_0, 1: ref_1, 2: ref_2, 3: ref_3},\n"
+            "    default=ref_default,\n"
+            ")\n"
+        )
+        output = convert_source(source)
+        self.assertIn("CLIMATE_TEMPERATE: ref_0;", output)
+        self.assertIn("CLIMATE_ARCTIC: ref_1;", output)
+        self.assertIn("CLIMATE_TROPIC: ref_2;", output)
+        self.assertIn("CLIMATE_TOYLAND: ref_3;", output)
+        self.assertIn("ref_default;", output)
+        self.assertNotIn("    0: ref_0;", output)
+        self.assertNotIn("    1: ref_1;", output)
+        self.assertNotIn("    2: ref_2;", output)
+        self.assertNotIn("    3: ref_3;", output)
+
+    def test_climate_constants_not_applied_to_other_switches(self) -> None:
+        output = convert_source(
+            switch_source("1", "FEAT_GLOBALVARS")
+        )
+        # Use a non-optimizable switch to verify numeric keys survive.
+        source = (
+            "ref_1 = Switch(\n"
+            "    feature=FEAT_GLOBALVARS, ref_id=1, related_scope=False,\n"
+            "    code='1', ranges={0: 10, 1: 20}, default=30)\n"
+        )
+        output = convert_source(source)
+        self.assertIn("    0: return 10;", output)
+        self.assertIn("    1: return 20;", output)
+        self.assertNotIn("CLIMATE_", output)
 
 
 if __name__ == "__main__":

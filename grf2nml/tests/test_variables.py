@@ -854,8 +854,6 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "var[0x0E, 0, 0xFFFFFFFF]",
             "var[0x00, 0, 0xFFFFFFFF]",
             "var[0x00]",
-            "var[0x01, 0, 0xFFFFFFFF]",
-            "var[0x01]",
             "var[0x0F, 0, 0xFFFFFFFF]",
             "var[0x11, 0, 0xFF]",
             "var[0x13, 0, 0xFFFFFFFF]",

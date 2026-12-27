@@ -140,3 +140,61 @@ def resolve_global_var(
         ):
             return entry.name
     return None
+
+
+def resolve_global_var_expression(
+    variable_id: int,
+    start: int,
+    mask: int,
+    mask_explicit: bool,
+    param: object,
+    *,
+    action79: bool | None = None,
+) -> str | None:
+    """Return an NML expression for global variables whose NML form is
+    not a simple name, or None.
+
+    ``0x01`` / ``0x81`` hold the current year counted from 1920, while
+    NML's ``current_year`` is the calendar year, so the value is
+    ``current_year - 1920`` (with the requested shift and mask applied).
+    """
+    if param is not None:
+        return None
+    if action79 is None:
+        allowed = {0x01, 0x81}
+    elif action79:
+        allowed = {0x81}
+    else:
+        allowed = {0x01}
+    if variable_id not in allowed:
+        return None
+    base = "(current_year - 1920)"
+    if not mask_explicit:
+        if start == 0:
+            return base
+        return f"({base} >> {start})"
+    if mask == 0xFFFFFFFF:
+        if start == 0:
+            return base
+        return f"({base} >> {start})"
+    if start == 0:
+        return f"({base} & 0x{mask:X})"
+    return f"(({base} >> {start}) & 0x{mask:X})"
+
+    if action79 is None:
+        entries = _GLOBAL_VARIABLES
+    elif action79:
+        entries = _ACTION79_GLOBALS
+    else:
+        entries = _VA2_GLOBALS
+    for entry in entries:
+        if _matches(
+            entry,
+            variable_id,
+            start,
+            mask,
+            mask_explicit,
+            allow_logical_mask=allow_logical_mask,
+        ):
+            return entry.name
+    return None
