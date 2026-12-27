@@ -51,6 +51,10 @@ OPENTTD_VERSION_VAR = 161
 # Variable ID for GRF parameters / GRFIDs (0x58 = 88)
 GRFID_VAR = 88
 
+# In static (Action 9) conditions, variable 0 refers to the loading_stage
+# global variable (0x84) rather than GRF parameter 0.
+STATIC_LOADING_STAGE_VAR = 0x84
+
 # Condition type for "greater than"
 CONDITION_GREATER_THAN = 0x05
 
@@ -209,12 +213,28 @@ def _build_variable_constants() -> dict[str, dict[int, str]]:
 VARIABLE_CONSTANTS: dict[str, dict[int, str]] = _build_variable_constants()
 
 
-def _format_value_with_constant(var_name: str, value: int) -> str:
+def _format_value_with_constant(
+    var_name: str, value: int, varsize: int = 4, is_static: bool = False
+) -> str:
     """Return the symbolic constant name for ``value`` if unambiguous for
-    ``var_name``, otherwise the numeric value as a string."""
+    ``var_name``, otherwise the numeric value as a string.
+
+    For static conditions (``is_static``) with a narrow ``varsize`` (< 4), an
+    exact match may not exist but the comparison value may still correspond
+    to the low ``varsize`` bytes of a constant; the first matching constant
+    in priority order is used (e.g. value 1 with one byte resolves to
+    LOADING_STAGE_RESERVE).  Exact matches apply regardless of ``is_static``;
+    the low-byte fallback is scoped to static conditions so dynamic behaviour
+    is unchanged.
+    """
     value_map = VARIABLE_CONSTANTS.get(var_name)
     if value_map is not None and value in value_map:
         return value_map[value]
+    if is_static and value_map is not None and varsize < 4:
+        mask = (1 << (varsize * 8)) - 1
+        for const_val, const_name in value_map.items():
+            if (const_val & mask) == value:
+                return const_name
     return str(value)
 
 
@@ -359,13 +379,22 @@ def _split_grf_value(value: object, size: int):
 
 
 def format_condition(
-    variable_id: int, varsize: int, condition_type: int, value: object
+    variable_id: int,
+    varsize: int,
+    condition_type: int,
+    value: object,
+    is_static: bool = False,
 ) -> str | None:
     """Format an Action 7/9 condition as an NML expression.
 
     Supports numeric/bit conditions (0x00-0x05), GRFID status conditions
     (0x06-0x0A) and label availability conditions (0x0B-0x12).  Returns None
     when the combination is not supported.
+
+    When ``is_static`` is True, ``variable_id == 0`` refers to the
+    ``loading_stage`` variable (0x84) and the comparison value is interpreted
+    with ``varsize`` (including low-byte constant matching).  Comparison
+    operators are preserved exactly as given by ``condition_type``.
     """
     if not isinstance(variable_id, int) or isinstance(variable_id, bool):
         return None
@@ -373,6 +402,8 @@ def format_condition(
         return None
     if not isinstance(condition_type, int) or isinstance(condition_type, bool):
         return None
+    if is_static and variable_id == 0:
+        variable_id = STATIC_LOADING_STAGE_VAR
 
     var_name = _format_variable_name(variable_id)
 
@@ -396,7 +427,9 @@ def format_condition(
             if result is not None:
                 return result
 
-        value_expr = _format_value_with_constant(var_name, value)
+        value_expr = _format_value_with_constant(
+            var_name, value, varsize, is_static
+        )
         return f"({var_name} {op} {value_expr})"
 
     if condition_type in GRFID_CONDITION_TYPES:
@@ -586,7 +619,9 @@ def generate_if_action(
             ),
         )
 
-    condition = format_condition(variable, varsize, condition_type, value)
+    condition = format_condition(
+        variable, varsize, condition_type, value, bool(is_static)
+    )
     if condition is None:
         return generate_stub(
             node,

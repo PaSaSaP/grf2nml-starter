@@ -946,5 +946,107 @@ class SymbolicConstantTests(unittest.TestCase):
         )
 
 
+class StaticLoadingStageTests(unittest.TestCase):
+    """Static (Action 9) conditions remap variable 0 to loading_stage and
+    interpret the value with varsize, but preserve comparison operators."""
+
+    def test_static_variable_0_eq_preserved(self):
+        # is_static=True, variable=0, condition=2 (==), value=1, varsize=1.
+        # Variable 0 -> loading_stage (0x84); 0x01 truncates to
+        # LOADING_STAGE_RESERVE (0x0101); operator == is preserved.
+        out = format_condition(0, 1, 2, 1, is_static=True)
+        self.assertEqual(out, '(loading_stage == LOADING_STAGE_RESERVE)')
+
+    def test_static_variable_0_ne_preserved(self):
+        out = format_condition(0, 1, 3, 1, is_static=True)
+        self.assertEqual(out, '(loading_stage != LOADING_STAGE_RESERVE)')
+
+    def test_static_variable_0_lt_preserved(self):
+        out = format_condition(0, 1, 4, 1, is_static=True)
+        self.assertEqual(out, '(loading_stage < LOADING_STAGE_RESERVE)')
+
+    def test_static_variable_0_gt_preserved(self):
+        out = format_condition(0, 1, 5, 1, is_static=True)
+        self.assertEqual(out, '(loading_stage > LOADING_STAGE_RESERVE)')
+
+    def test_static_variable_0_exact_4byte_value(self):
+        # 257 = 0x0101 = LOADING_STAGE_RESERVE with varsize=4 (exact match).
+        out = format_condition(0, 4, 2, 257, is_static=True)
+        self.assertEqual(out, '(loading_stage == LOADING_STAGE_RESERVE)')
+
+    def test_static_explicit_loading_stage_preserved_operator(self):
+        # Explicit 0x84 with is_static keeps the operator (no inversion).
+        out = format_condition(0x84, 4, 2, 1025, is_static=True)
+        self.assertEqual(out, '(loading_stage == LOADING_STAGE_TEST)')
+
+    def test_dynamic_variable_0_not_remapped(self):
+        # is_static=False must not apply the static variable-0 special case;
+        # this output is unchanged from before the fix.
+        out = format_condition(0, 1, 2, 1, is_static=False)
+        self.assertEqual(out, '(0x0 == 1)')
+
+    def test_dynamic_loading_stage_does_not_truncate(self):
+        # Dynamic loading_stage with a value that only matches via low-byte
+        # truncation must stay numeric: the truncation is static-only.
+        out = format_condition(0x84, 1, 2, 1, is_static=False)
+        self.assertEqual(out, '(loading_stage == 1)')
+
+    def test_convert_static_variable_0_eq(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (loading_stage == LOADING_STAGE_RESERVE) "
+            "{ /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_variable_0_ne(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, condition=3, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (loading_stage != LOADING_STAGE_RESERVE) "
+            "{ /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_variable_0_lt(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, condition=4, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (loading_stage < LOADING_STAGE_RESERVE) "
+            "{ /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_variable_0_gt(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, condition=5, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (loading_stage > LOADING_STAGE_RESERVE) "
+            "{ /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_dynamic_variable_0_keeps_number(self):
+        source = source_with_sprites(
+            (100, "If(is_static=False, variable=0, varsize=1, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn("if (0x0 == 1) { /* skip=1 sprites */ }", output)
+
+
 if __name__ == "__main__":
     unittest.main()
