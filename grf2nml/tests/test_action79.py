@@ -1048,5 +1048,98 @@ class StaticLoadingStageTests(unittest.TestCase):
         self.assertIn("if (0x0 == 1) { /* skip=1 sprites */ }", output)
 
 
+class StaticClimateTests(unittest.TestCase):
+    """Static (Action 9) conditions on climate variable (0x83) map to native
+    NML climate with its constants and preserved comparison operators."""
+
+    def test_convert_static_climate_eq_tropic(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=131, varsize=1, "
+                  "condition=2, value=2, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (climate == CLIMATE_TROPIC) { /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_climate_all_values(self):
+        expected = {
+            0: "CLIMATE_TEMPERATE",
+            1: "CLIMATE_ARCTIC",
+            2: "CLIMATE_TROPIC",
+            3: "CLIMATE_TOYLAND",
+        }
+        for value, constant in expected.items():
+            with self.subTest(value=value):
+                source = source_with_sprites(
+                    (100, f"If(is_static=True, variable=131, varsize=1, "
+                          f"condition=2, value={value}, skip=1)")
+                )
+                output = _convert(source)
+                self.assertIn(
+                    f"if (climate == {constant}) {{ /* skip=1 sprites */ }}",
+                    output,
+                )
+
+    def test_convert_static_climate_operators(self):
+        operators = {2: "==", 3: "!=", 4: "<", 5: ">"}
+        for condition, op in operators.items():
+            with self.subTest(condition=condition):
+                source = source_with_sprites(
+                    (100, f"If(is_static=True, variable=131, varsize=1, "
+                          f"condition={condition}, value=2, skip=1)")
+                )
+                output = _convert(source)
+                self.assertIn(
+                    f"if (climate {op} CLIMATE_TROPIC) {{ /* skip=1 sprites */ }}",
+                    output,
+                )
+
+    def test_convert_static_climate_unknown_value_stays_number(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=131, varsize=1, "
+                  "condition=2, value=5, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn("if (climate == 5) { /* skip=1 sprites */ }", output)
+
+    def test_convert_static_other_global_variable_unchanged(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, "
+                  "condition=2, value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (loading_stage == LOADING_STAGE_RESERVE) { /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_dynamic_climate_not_action9(self):
+        # VarAction2 climate (0x03) without static flag is not remapped to
+        # loading_stage; it resolves to native climate like any other climate.
+        source = source_with_sprites(
+            (100, "If(is_static=False, variable=3, varsize=1, "
+                  "condition=2, value=2, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (climate == CLIMATE_TROPIC) { /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_switch_climate_not_regressed(self):
+        source = source_with_sprites(
+            (100, "ref_1 = Switch(feature=HOUSE, ref_id=1, "
+                  "related_scope=False, code='var(0x03, shift=0, and=0xf)', "
+                  "ranges={2: 10, 0: 20}, default=30)")
+        )
+        output = _convert(source)
+        self.assertIn("switch(FEAT_HOUSES, SELF, ref_1, climate) {", output)
+        self.assertIn("CLIMATE_TROPIC: return 10;", output)
+        self.assertIn("CLIMATE_TEMPERATE: return 20;", output)
+        self.assertIn("return 30;", output)
+
+
 if __name__ == "__main__":
     unittest.main()
