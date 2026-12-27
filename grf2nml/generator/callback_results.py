@@ -180,6 +180,15 @@ _HEX_FORMAT_MIN_VALUE = 1
 _CARGO_CALLBACK_NAMES = frozenset({"cargo_input", "cargo_output"})
 _CARGO_TERMINATOR = 0xFF
 
+# HOUSE cargo_production returns (cargo_type << 8) | amount, where cargo_type
+# occupies bits 8-14 and amount bits 0-7.  The special value 0x20FF means
+# "no more production" and must be recognized before decoding a regular pair.
+_HOUSE_CARGO_PRODUCTION_CALLBACK_NAMES = frozenset({"cargo_production"})
+_HOUSE_CARGO_PRODUCTION_NO_MORE = 0x20FF
+_HOUSE_CARGO_PRODUCTION_SPECIAL_CODES = {
+    _HOUSE_CARGO_PRODUCTION_NO_MORE: "CB_RESULT_HOUSE_NO_MORE_PRODUCTION",
+}
+
 
 _RETURN_STATEMENT = re.compile(r"return\s+(?P<expression>[^;]+);")
 
@@ -354,6 +363,41 @@ def _format_cargo_return(
     return f"return {text};"
 
 
+def _format_house_cargo_production_return(
+    value: int,
+    callback_names: Collection[str] | None,
+    cargo_labels: object,
+) -> str | None:
+    """Map a HOUSE cargo_production return value to cargo_type + amount.
+
+    The return value is ``(cargo_type << 8) | amount``: cargo_type occupies
+    bits 8-14 and amount bits 0-7.  The special value 0x20FF means "no more
+    production" and is recognized before any regular pair is decoded.
+
+    Returns ``return CB_RESULT_HOUSE_NO_MORE_PRODUCTION;`` for the special
+    value, ``return (LABEL << 8) | amount;`` when the cargo type resolves to
+    a NML cargo symbol, or ``None`` when the mapping cannot be applied.
+    """
+    if not callback_names:
+        return None
+    if not all(
+        name in _HOUSE_CARGO_PRODUCTION_CALLBACK_NAMES for name in callback_names
+    ):
+        return None
+    if value in _HOUSE_CARGO_PRODUCTION_SPECIAL_CODES:
+        return (
+            f"return {_HOUSE_CARGO_PRODUCTION_SPECIAL_CODES[value]};"
+        )
+    cargo_type = (value >> 8) & 0x7F
+    amount = value & 0xFF
+    text, replaced = resolve_cargo_label(
+        cargo_labels, cargo_type, quoted=False, fallback=None
+    )
+    if not replaced:
+        return None
+    return f"return ({text} << 8) | {amount};"
+
+
 def apply_callback_return_codes(
     return_value: str,
     callback_names: Collection[str] | None,
@@ -387,6 +431,11 @@ def apply_callback_return_codes(
     cargo_formatted = _format_cargo_return(value, callback_names, cargo_labels)
     if cargo_formatted is not None:
         return cargo_formatted
+    house_cargo = _format_house_cargo_production_return(
+        value, callback_names, cargo_labels
+    )
+    if house_cargo is not None:
+        return house_cargo
     constant = callback_return_constant(value, callback_names)
     if constant is not None:
         return f"return {constant};"
