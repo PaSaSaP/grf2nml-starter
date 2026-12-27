@@ -580,7 +580,7 @@ class SwitchNamingDiagnosticTests(unittest.TestCase):
                 "shared = Switch(feature=INDUSTRY, ref_id=70, "
                 "related_scope=False, code='build_type', ranges={1: CB(1)}, default=CB(0))",
                 "disp = Switch(feature=INDUSTRY, ref_id=71, related_scope=False, "
-                "code='current_callback', ranges={0: shared, 0x7FFF: shared}, default=CB(0))",
+                "code='current_callback', ranges={0x7FFF: shared, 0x7FFE: shared}, default=CB(0))",
                 "Action3(feature=INDUSTRY, ids=[10], default=disp)",
             ]
         )

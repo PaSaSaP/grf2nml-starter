@@ -2,6 +2,7 @@
 
 import ast
 import logging
+import re
 
 from .ast_helpers import _ast_integer
 from .callback_results import apply_callback_return_codes
@@ -739,6 +740,30 @@ def _collect_contexts_by_node(
         for root_name, context in node_seeds:
             walk(root_name, context)
 
+    # Item graphics sections (e.g. ``graphics { default: ref; }``) also
+    # reference switches.  Treat each entry as a callback-context seed so
+    # that a switch used only as ``graphics.default`` receives the
+    # ``default`` context (and other graphic callbacks receive theirs).
+    for node in all_nodes:
+        if node.kind != "Define":
+            continue
+        source = getattr(node, "source", None)
+        if not isinstance(source, str):
+            continue
+        for graphics_match in re.finditer(
+            r"graphics\s*\{([^}]*)\}", source
+        ):
+            block = graphics_match.group(1)
+            for entry_match in re.finditer(
+                r"(\w+)\s*:\s*(\w+)\s*;", block
+            ):
+                key = entry_match.group(1)
+                ref_name = entry_match.group(2)
+                if ref_name not in nodes_by_name:
+                    continue
+                context = "default" if key == "default" else key
+                walk(ref_name, context)
+
     for name, contexts in contexts_by_node.items():
         logger.debug("callback context for %s: %r", name, contexts)
 
@@ -789,8 +814,11 @@ def _plan_callback_name_seeds(
                 continue
             low, high = bounds
             for callback_id in range(low, high + 1):
+                callback_name = _callback_name_for_feature(feature, callback_id)
+                if callback_name is None and callback_id == 0:
+                    callback_name = "default"
                 seeds.append(
-                    (target_name, _callback_name_for_feature(feature, callback_id))
+                    (target_name, callback_name)
                 )
     else:
         # Action3 bez rozpoznawanego dyspozytora (nie jest current_callback
