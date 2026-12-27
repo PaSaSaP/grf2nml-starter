@@ -357,7 +357,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         )
         self.assertIn("0: ref_96_4;", output)
         self.assertIn("ref_111_4;", output)
-        self.assertIn("NOTE: Converted var[0x64] == 0xFFFF", output)
+        self.assertIn("TODO: Converted var[0x64] == 0xFFFF", output)
 
         count_full = make_node(
             "ref_111_6 = Switch(feature=INDUSTRY, ref_id=111, "

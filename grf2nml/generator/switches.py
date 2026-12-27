@@ -356,7 +356,7 @@ def _rewrite_industry_var_64_switch(
         and parsed_ranges[0] == (mask, mask)
     ):
         note = (
-            f"// NOTE: Converted var[0x64] == 0x{mask:X} (no instance found) "
+            f"// TODO: Converted var[0x64] == 0x{mask:X} (no instance found) "
             f"to industry_count({arg_text}) == 0; var 0x64 ignores the "
             f"current industry instance if already built."
         )
