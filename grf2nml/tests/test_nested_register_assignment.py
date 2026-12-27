@@ -178,7 +178,7 @@ class PlainReadTests(unittest.TestCase):
             "getbits(LOAD_PERM(0x0), 0, 8)"
         )
         output = _convert(source)
-        self.assertIn("getbits(LOAD_PERM(0x0), 0, 8)", output)
+        self.assertIn("getbits(LOAD_PERM(0x00), 0, 8)", output)
         self.assertNotIn("STORE_PERM", output)
         self.assertNotIn("TODO: Original expression", output)
         self.assertNotIn("cannot be extracted", output)
@@ -189,7 +189,7 @@ class PlainReadTests(unittest.TestCase):
             "getbits(LOAD_TEMP(0x1), 0, 8)"
         )
         output = _convert(source)
-        self.assertIn("getbits(LOAD_TEMP(0x1), 0, 8)", output)
+        self.assertIn("getbits(LOAD_TEMP(0x01), 0, 8)", output)
         self.assertNotIn("STORE_TEMP", output)
         self.assertNotIn("TODO: Original expression", output)
         self.assertNotIn("cannot be extracted", output)
@@ -272,12 +272,12 @@ class ExactCase1RegressionTests(unittest.TestCase):
         _assert_no_illegal_assignments(self, output)
 
         self.assertIn(
-            "STORE_PERM(getbits(LOAD_PERM(0x0), 0, 31) * 556 / 553, 0x00)",
+            "STORE_PERM(getbits(LOAD_PERM(0x00), 0, 31) * 556 / 553, 0x00)",
             output,
         )
         self.assertIn(
             "STORE_TEMP(max(min(max(LOAD_PERM(0x00) - 52815, 0) "
-            "+ getbits(LOAD_TEMP(0x3), 0, 31), 4096), 0), 0x03)",
+            "+ getbits(LOAD_TEMP(0x03), 0, 31), 4096), 0), 0x03)",
             output,
         )
         self.assertIn("LOAD_TEMP(0x03)", output)
@@ -315,14 +315,14 @@ class ExactCase2RegressionTests(unittest.TestCase):
             ],
         )
         self.assertIn(
-            "STORE_TEMP(LOAD_TEMP(0x07) + LOAD_TEMP(0x0), 0x00)", code
+            "STORE_TEMP(LOAD_TEMP(0x07) + LOAD_TEMP(0x00), 0x00)", code
         )
         self.assertIn(
-            "STORE_TEMP(LOAD_TEMP(0x7) * 41 / 50 + LOAD_TEMP(0x8), 0x08)",
+            "STORE_TEMP(LOAD_TEMP(0x07) * 41 / 50 + LOAD_TEMP(0x08), 0x08)",
             code,
         )
         self.assertIn(
-            "STORE_TEMP(LOAD_TEMP(0x7) * 40 / 43 + LOAD_TEMP(0x8), 0x08)])",
+            "STORE_TEMP(LOAD_TEMP(0x07) * 40 / 43 + LOAD_TEMP(0x08), 0x08)])",
             code,
         )
         self.assertLess(

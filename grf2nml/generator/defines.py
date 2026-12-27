@@ -6,7 +6,7 @@ import logging
 from typing import Mapping
 
 from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer
+from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _format_register_address
 from .bitmask import _format_bitmask, _decode_random_sounds
 from .comments import _mark_generator_comments, _feature
 from .constants import (
@@ -1318,7 +1318,7 @@ def _format_callback_register_amount(register: object) -> str | None:
     if isinstance(register, bool):
         return None
     if isinstance(register, int):
-        return f"LOAD_TEMP(0x{register:X})"
+        return f"LOAD_TEMP({_format_register_address(str(register))})"
     if isinstance(register, str):
         return register
     return None
@@ -2250,7 +2250,7 @@ def generate_industry_production_callback(
                         produce_pairs.append(pair)
 
         if isinstance(do_again, int) and not isinstance(do_again, bool):
-            run_again = f"LOAD_TEMP(0x{do_again:X})"
+            run_again = f"LOAD_TEMP({_format_register_address(str(do_again))})"
         else:
             run_again = _format_callback_amount(do_again)
 
@@ -2287,7 +2287,7 @@ def generate_industry_production_callback(
                             missing=missing,
                         )
                         consume_pairs.append(
-                            f"{label}: LOAD_TEMP({register});"
+                            f"{label}: LOAD_TEMP({_format_register_address(str(register))});"
                         )
         produce_pairs = []
         if isinstance(outputs, (tuple, list)):
@@ -2303,7 +2303,7 @@ def generate_industry_production_callback(
                             missing=missing,
                         )
                         produce_pairs.append(
-                            f"{label}: LOAD_TEMP({register});"
+                            f"{label}: LOAD_TEMP({_format_register_address(str(register))});"
                         )
 
         if consume_pairs or produce_pairs:
@@ -2321,7 +2321,7 @@ def generate_industry_production_callback(
             lines.append("    [" + " ".join(consume_pairs) + "],")
             lines.append("    [" + " ".join(produce_pairs) + "]")
             if isinstance(do_again, int):
-                lines.append(f"    , LOAD_TEMP({do_again}))")
+                lines.append(f"    , LOAD_TEMP({_format_register_address(str(do_again))}))")
             else:
                 lines.append(")")
         else:

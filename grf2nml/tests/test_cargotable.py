@@ -297,9 +297,9 @@ class ProductionCallbackTests(unittest.TestCase):
 
         output = generate_industry_production_callback(node, cargo_labels=TABLE)
 
-        self.assertIn("PASS: LOAD_TEMP(0);", output)
-        self.assertIn("TREE: LOAD_TEMP(1);", output)
-        self.assertIn("METAL: LOAD_TEMP(2);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", output)
+        self.assertIn("TREE: LOAD_TEMP(0x01);", output)
+        self.assertIn("METAL: LOAD_TEMP(0x02);", output)
         self.assertNotIn("CARGO_0x", output)
 
     def test_version_two_missing_index_keeps_placeholder_and_warns(self) -> None:
@@ -310,8 +310,8 @@ class ProductionCallbackTests(unittest.TestCase):
 
         output = generate_industry_production_callback(node, cargo_labels=TABLE)
 
-        self.assertIn("CARGO_0x63: LOAD_TEMP(0);", output)
-        self.assertIn("METAL: LOAD_TEMP(1);", output)
+        self.assertIn("CARGO_0x63: LOAD_TEMP(0x00);", output)
+        self.assertIn("METAL: LOAD_TEMP(0x01);", output)
         self.assertIn("WARNING: cargo index/indices 0x63", output)
 
 
@@ -460,8 +460,8 @@ class CompatibilityAndCliTests(unittest.TestCase):
             text = output.read_text(encoding="utf-8")
             self.assertIn("accepted_cargos: [[CERE, 8], [FOOD, 4]];", text)
             self.assertIn('produce_cargo("TREE", 8)', text)
-            self.assertIn("PASS: LOAD_TEMP(0);", text)
-            self.assertIn("METAL: LOAD_TEMP(1);", text)
+            self.assertIn("PASS: LOAD_TEMP(0x00);", text)
+            self.assertIn("METAL: LOAD_TEMP(0x01);", text)
 
     def test_cli_without_cargotable_matches_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

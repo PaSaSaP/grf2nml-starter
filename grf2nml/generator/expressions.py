@@ -762,18 +762,6 @@ def _is_single_temp_perm_assignment(code: str) -> bool:
     return re.fullmatch(r"(TEMP|PERM)\s*\[[^\]]*\]", targets[0]) is not None
 
 
-def _is_simple_literal_address(address: str) -> bool:
-    try:
-        value = ast.literal_eval(address.strip())
-    except (ValueError, SyntaxError):
-        return False
-    return (
-        isinstance(value, int)
-        and not isinstance(value, bool)
-        and 0 <= value <= 0xFFFFFFFF
-    )
-
-
 def _contains_store_or_assignment(code: object) -> bool:
     if not isinstance(code, str):
         return False
@@ -1089,6 +1077,116 @@ def _format_load_addresses(expression: str) -> str:
         ),
         expression,
     )
+
+
+_TEMP_PERM_CALL_RE = re.compile(r"\b(LOAD|STORE)_(TEMP|PERM)\(")
+_NUMBER_ADDRESS_RE = re.compile(r"0[xX][0-9A-Fa-f]+|[0-9]+")
+
+
+def _replace_address_token(text: str, address: str) -> str:
+    leading = len(text) - len(text.lstrip())
+    trailing = len(text) - len(text.rstrip())
+    return (
+        text[:leading]
+        + _format_register_address(address)
+        + text[len(text) - trailing:]
+    )
+
+
+def _rewrite_temp_perm_address(inner: str, is_load: bool) -> str:
+    if is_load:
+        stripped = inner.strip()
+        if _NUMBER_ADDRESS_RE.fullmatch(stripped):
+            return _replace_address_token(inner, stripped)
+        return inner
+    last_comma = _top_level_comma(inner)
+    if last_comma == -1:
+        return inner
+    tail = inner[last_comma + 1:]
+    stripped = tail.strip()
+    if _NUMBER_ADDRESS_RE.fullmatch(stripped):
+        return inner[:last_comma + 1] + _replace_address_token(tail, stripped)
+    return inner
+
+
+def _normalize_temp_perm_addresses(expression: str) -> str:
+    """Rewrite numeric addresses of LOAD/STORE TEMP/PERM calls in place.
+
+    Only the address token is replaced; all other characters (values,
+    spacing, quoting) are preserved. Non-numeric addresses are left as-is.
+    """
+    out: list[str] = []
+    index = 0
+    length = len(expression)
+    while index < length:
+        match = _TEMP_PERM_CALL_RE.match(expression, index)
+        if match is None:
+            out.append(expression[index])
+            index += 1
+            continue
+        keyword = match.group(1)
+        storage = match.group(2)
+        open_paren = match.end() - 1
+        depth = 0
+        quote = None
+        close = None
+        cursor = open_paren
+        while cursor < length:
+            ch = expression[cursor]
+            if quote is not None:
+                if ch == "\\":
+                    cursor += 2
+                    continue
+                if ch == quote:
+                    quote = None
+            elif ch in {"'", '"'}:
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    close = cursor
+                    break
+            cursor += 1
+        if close is None:
+            out.append(expression[index])
+            index += 1
+            continue
+        inner = expression[open_paren + 1:close]
+        if keyword == "STORE":
+            value_comma = _top_level_comma(inner)
+            if value_comma != -1:
+                inner = (
+                    _normalize_temp_perm_addresses(inner[:value_comma])
+                    + inner[value_comma:]
+                )
+        out.append(expression[index:open_paren + 1])
+        out.append(_rewrite_temp_perm_address(inner, keyword == "LOAD"))
+        out.append(")")
+        index = close + 1
+    return "".join(out)
+
+
+def _top_level_comma(text: str) -> int:
+    """Return the index of the last top-level comma in a CALL argument list."""
+    depth = 0
+    quote = None
+    last_comma = -1
+    for i, ch in enumerate(text):
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            continue
+        if ch in {"'", '"'}:
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            last_comma = i
+    return last_comma
 
 
 def _original_expression_todo(original_code: str) -> str:
@@ -1494,10 +1592,6 @@ def _format_switch_expression(
         if stores:
             if len(stores) == 1 and not nested_stores:
                 function, value_expression, raw_address, address = stores[0]
-                if format_store_condition and _is_simple_literal_address(
-                    raw_address
-                ):
-                    address = raw_address
                 formatted = f"{function}({value_expression}, {address})"
             else:
                 formatted = "[" + ", ".join(
@@ -1506,7 +1600,7 @@ def _format_switch_expression(
                 ) + "]"
             if format_store_condition:
                 formatted = _format_switch_store_condition(formatted)
-            return formatted, _todo_comment
+            return _normalize_temp_perm_addresses(formatted), _todo_comment
 
     expression = re.sub(
         r"\b(TEMP|PERM)\[([^\]]+)\]",
@@ -1531,7 +1625,7 @@ def _format_switch_expression(
 
     if format_store_condition:
         expression = _format_switch_store_condition(expression)
-    return expression, _todo_comment
+    return _normalize_temp_perm_addresses(expression), _todo_comment
 
 
 def _simplify_nml_expression(expression: str) -> str:
@@ -1841,7 +1935,7 @@ def _format_pseudo_operator(expression: str) -> str:
                     address_value = 0
                     address = f"UNKNOWN({address})"
                 replacement = (
-                    f"STORE_TEMP({value}, 0x{address_value:X})"
+                    f"STORE_TEMP({value}, {_format_register_address(str(address_value))})"
                     if address_value or address.isdigit()
                     else f"STORE_TEMP({value}, {address})"
                 )
@@ -1857,7 +1951,7 @@ def _format_pseudo_operator(expression: str) -> str:
                     address_value = 0
                     address = f"UNKNOWN({address})"
                 replacement = (
-                    f"STORE_PERM({value}, 0x{address_value:X})"
+                    f"STORE_PERM({value}, {_format_register_address(str(address_value))})"
                     if address_value or address.isdigit()
                     else f"STORE_PERM({value}, {address})"
                 )

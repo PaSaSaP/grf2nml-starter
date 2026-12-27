@@ -1048,7 +1048,7 @@ Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=r
 """
         output = self._convert(source)
         self.assertIn("cb_cargo_amount_accept_switch_it_ref_242_1", output)
-        self.assertIn("switch(FEAT_INDUSTRYTILES, SELF, cb_cargo_amount_accept_switch_it_ref_242_1, getbits(LOAD_PERM(0x0), 0, 3))", output)
+        self.assertIn("switch(FEAT_INDUSTRYTILES, SELF, cb_cargo_amount_accept_switch_it_ref_242_1, getbits(LOAD_PERM(0x00), 0, 3))", output)
         self.assertIn("1: return 0x08;", output)
         self.assertIn("2: return 0x80;", output)
         self.assertIn("3: return 0x88;", output)

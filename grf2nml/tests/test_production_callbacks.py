@@ -107,9 +107,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
         self.assertNotIn("IndustryProductionCallback version", output)
         self.assertIn("produce(industry_prod_cb,", output)
-        self.assertIn("CARGO_0x01: LOAD_TEMP(3);", output)
-        self.assertIn("CARGO_0x02: LOAD_TEMP(4);", output)
-        self.assertIn("LOAD_TEMP(5)", output)
+        self.assertIn("CARGO_0x01: LOAD_TEMP(0x03);", output)
+        self.assertIn("CARGO_0x02: LOAD_TEMP(0x04);", output)
+        self.assertIn("LOAD_TEMP(0x05)", output)
 
     def test_maps_version_one_industry_production_callback_register_stubs(self) -> None:
         call = ast.parse(
@@ -127,27 +127,27 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_industry_production_callback(node)
 
         self.assertIn(
-            "CARGO_INPUT_1: LOAD_TEMP(0x0);",
+            "CARGO_INPUT_1: LOAD_TEMP(0x00);",
             output,
         )
         self.assertIn(
-            "CARGO_INPUT_2: LOAD_TEMP(0x1);",
+            "CARGO_INPUT_2: LOAD_TEMP(0x01);",
             output,
         )
         self.assertIn(
-            "CARGO_INPUT_3: LOAD_TEMP(0x2);",
+            "CARGO_INPUT_3: LOAD_TEMP(0x02);",
             output,
         )
         self.assertIn(
-            "CARGO_OUTPUT_1: LOAD_TEMP(0x3);",
+            "CARGO_OUTPUT_1: LOAD_TEMP(0x03);",
             output,
         )
         self.assertIn(
-            "CARGO_OUTPUT_2: LOAD_TEMP(0x4);",
+            "CARGO_OUTPUT_2: LOAD_TEMP(0x04);",
             output,
         )
-        self.assertIn("LOAD_TEMP(0x5))", output)
-        self.assertIn("CARGO_OUTPUT_2: LOAD_TEMP(0x4);],", output)
+        self.assertIn("LOAD_TEMP(0x05))", output)
+        self.assertIn("CARGO_OUTPUT_2: LOAD_TEMP(0x04);],", output)
         self.assertTrue(output.startswith("produce("))
         self.assertNotIn(", LOAD_TEMP", output)
         self.assertNotIn('"CARGO_INPUT_1"', output)
@@ -190,8 +190,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
                 4: "DIAMOND",
             },
         )
-        self.assertIn("CARGO_INPUT_1: LOAD_TEMP(0x0);", output1)
-        self.assertIn("CARGO_OUTPUT_2: LOAD_TEMP(0x4);", output1)
+        self.assertIn("CARGO_INPUT_1: LOAD_TEMP(0x00);", output1)
+        self.assertIn("CARGO_OUTPUT_2: LOAD_TEMP(0x04);", output1)
         self.assertNotIn("COAL", output1)
         self.assertNotIn("WOOD", output1)
         self.assertNotIn("IRON", output1)
@@ -344,9 +344,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         self.assertEqual(
             output.strip(),
             "produce(ref_1_1,\n"
-            "    [PASS: LOAD_TEMP(0x0);],\n"
-            "    [FISH: LOAD_TEMP(0x3); PASS: LOAD_TEMP(0x4);],\n"
-            "    LOAD_TEMP(0x5))",
+            "    [PASS: LOAD_TEMP(0x00);],\n"
+            "    [FISH: LOAD_TEMP(0x03); PASS: LOAD_TEMP(0x04);],\n"
+            "    LOAD_TEMP(0x05))",
         )
         self.assertNotIn("CARGO_INPUT_1", output)
         self.assertNotIn("CARGO_OUTPUT_1", output)
@@ -373,9 +373,9 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
         )
         expected = (
             "produce(ref_1_1,\n"
-            "    [PASS: LOAD_TEMP(0x0);],\n"
-            "    [FISH: LOAD_TEMP(0x3); PASS: LOAD_TEMP(0x4);],\n"
-            "    LOAD_TEMP(0x5))"
+            "    [PASS: LOAD_TEMP(0x00);],\n"
+            "    [FISH: LOAD_TEMP(0x03); PASS: LOAD_TEMP(0x04);],\n"
+            "    LOAD_TEMP(0x05))"
         )
         self.assertEqual(output.strip(), expected)
         self.assertNotIn("CARGO_INPUT_1", output)
@@ -393,9 +393,9 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             production_cargo_ids=[4, 12],
             acceptance_cargo_ids=[12],
         )
-        self.assertIn("CARGO_0x0C: LOAD_TEMP(0x0);", output)
-        self.assertIn("CARGO_0x04: LOAD_TEMP(0x3);", output)
-        self.assertIn("CARGO_0x0C: LOAD_TEMP(0x4);", output)
+        self.assertIn("CARGO_0x0C: LOAD_TEMP(0x00);", output)
+        self.assertIn("CARGO_0x04: LOAD_TEMP(0x03);", output)
+        self.assertIn("CARGO_0x0C: LOAD_TEMP(0x04);", output)
         self.assertNotIn("CARGO_INPUT_1", output)
         self.assertNotIn("CARGO_OUTPUT_1", output)
 
@@ -410,12 +410,12 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             production_cargo_ids=[4, 5],
             acceptance_cargo_ids=[1, 2, 3],
         )
-        self.assertIn("COAL: LOAD_TEMP(0x0);", output)
-        self.assertIn("WOOD: LOAD_TEMP(0x1);", output)
-        self.assertIn("IRON: LOAD_TEMP(0x2);", output)
-        self.assertIn("GOLD: LOAD_TEMP(0x3);", output)
-        self.assertIn("DIAMOND: LOAD_TEMP(0x4);", output)
-        self.assertIn("LOAD_TEMP(0x5))", output)
+        self.assertIn("COAL: LOAD_TEMP(0x00);", output)
+        self.assertIn("WOOD: LOAD_TEMP(0x01);", output)
+        self.assertIn("IRON: LOAD_TEMP(0x02);", output)
+        self.assertIn("GOLD: LOAD_TEMP(0x03);", output)
+        self.assertIn("DIAMOND: LOAD_TEMP(0x04);", output)
+        self.assertIn("LOAD_TEMP(0x05))", output)
 
     def test_version_one_partial_cargo_ids_skips_slots_without_cargo(self) -> None:
         """Gdy identyfikatorów cargo jest mniej niż slotów, sloty bez
@@ -429,10 +429,10 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             production_cargo_ids=[4],
             acceptance_cargo_ids=[1],
         )
-        self.assertIn("COAL: LOAD_TEMP(0x0);", output)
+        self.assertIn("COAL: LOAD_TEMP(0x00);", output)
         self.assertNotIn("CARGO_INPUT_2", output)
         self.assertNotIn("CARGO_INPUT_3", output)
-        self.assertIn("CARGO_0x04: LOAD_TEMP(0x3);", output)
+        self.assertIn("CARGO_0x04: LOAD_TEMP(0x03);", output)
         self.assertNotIn("CARGO_OUTPUT_2", output)
 
     def test_version_one_load_temp_register_order_preserved(self) -> None:
@@ -446,11 +446,11 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             production_cargo_ids=[3, 4],
             acceptance_cargo_ids=[1, 2],
         )
-        self.assertIn("COAL: LOAD_TEMP(0x5);", output)
-        self.assertIn("WOOD: LOAD_TEMP(0x6);", output)
-        self.assertIn("IRON: LOAD_TEMP(0x7);", output)
-        self.assertIn("GOLD: LOAD_TEMP(0x8);", output)
-        self.assertIn("LOAD_TEMP(0x9))", output)
+        self.assertIn("COAL: LOAD_TEMP(0x05);", output)
+        self.assertIn("WOOD: LOAD_TEMP(0x06);", output)
+        self.assertIn("IRON: LOAD_TEMP(0x07);", output)
+        self.assertIn("GOLD: LOAD_TEMP(0x08);", output)
+        self.assertIn("LOAD_TEMP(0x09))", output)
 
     def test_version_one_no_cargo_ids_uses_placeholders_when_no_industries(self) -> None:
         """Bez identyfikatorów cargo i bez branż — zachowanie wsteczne (CARGO_INPUT_1)."""
@@ -458,9 +458,9 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             "IndustryProductionCallback(version=1, inputs=[0], outputs=[3, 4], do_again=5)",
         )
         output = generate_industry_production_callback(node)
-        self.assertIn("CARGO_INPUT_1: LOAD_TEMP(0x0);", output)
-        self.assertIn("CARGO_OUTPUT_1: LOAD_TEMP(0x3);", output)
-        self.assertIn("CARGO_OUTPUT_2: LOAD_TEMP(0x4);", output)
+        self.assertIn("CARGO_INPUT_1: LOAD_TEMP(0x00);", output)
+        self.assertIn("CARGO_OUTPUT_1: LOAD_TEMP(0x03);", output)
+        self.assertIn("CARGO_OUTPUT_2: LOAD_TEMP(0x04);", output)
         self.assertNotIn("TODO", output)
 
     def test_version_one_industry_present_but_unlinked_generates_todo(self) -> None:
@@ -477,8 +477,8 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
         )
         self.assertIn("TODO", output)
         self.assertIn("Cannot determine", output)
-        self.assertIn("CARGO_INPUT_1: LOAD_TEMP(0x0);", output)
-        self.assertIn("CARGO_OUTPUT_1: LOAD_TEMP(0x3);", output)
+        self.assertIn("CARGO_INPUT_1: LOAD_TEMP(0x00);", output)
+        self.assertIn("CARGO_OUTPUT_1: LOAD_TEMP(0x03);", output)
 
     def test_unique_industry_missing_cargo_data_todo(self) -> None:
         """Jednoznaczne powiązanie bez danych cargo daje szczegółowy TODO."""
@@ -540,7 +540,7 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             industry_id=30,
             production_callback_diagnostics=diagnostics,
         )
-        self.assertIn("PASS: LOAD_TEMP(0x0);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", output)
         self.assertNotIn("no acceptance_cargo data", output)
         self.assertIn("no production_cargo data", output)
         self.assertIn("cb (ref_id=0x1)", output)
@@ -554,9 +554,9 @@ class IndustryProductionCallbackCargoLabelTests(unittest.TestCase):
             node,
             cargo_labels={0x04: "FISH", 0x0C: "PASS"},
         )
-        self.assertIn("PASS: LOAD_TEMP(0);", output)
-        self.assertIn("FISH: LOAD_TEMP(3);", output)
-        self.assertIn("PASS: LOAD_TEMP(4);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", output)
+        self.assertIn("FISH: LOAD_TEMP(0x03);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x04);", output)
         self.assertNotIn("CARGO_0x", output)
 
 
@@ -591,9 +591,9 @@ class IndustryProductionCallbackMultiIndustryTests(unittest.TestCase):
             name_to_industry=name_to_industry,
             cargo_labels=table,
         )
-        self.assertIn("PASS: LOAD_TEMP(0x0);", out_30)
-        self.assertIn("FISH: LOAD_TEMP(0x3);", out_30)
-        self.assertIn("PASS: LOAD_TEMP(0x4);", out_30)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", out_30)
+        self.assertIn("FISH: LOAD_TEMP(0x03);", out_30)
+        self.assertIn("PASS: LOAD_TEMP(0x04);", out_30)
         self.assertNotIn("COAL", out_30)
         self.assertNotIn("WOOD", out_30)
 
@@ -604,8 +604,8 @@ class IndustryProductionCallbackMultiIndustryTests(unittest.TestCase):
             name_to_industry=name_to_industry,
             cargo_labels=table,
         )
-        self.assertIn("WOOD: LOAD_TEMP(0x1);", out_31)
-        self.assertIn("COAL: LOAD_TEMP(0x5);", out_31)
+        self.assertIn("WOOD: LOAD_TEMP(0x01);", out_31)
+        self.assertIn("COAL: LOAD_TEMP(0x05);", out_31)
         self.assertNotIn("FISH", out_31)
         self.assertNotIn("PASS", out_31)
 
@@ -699,9 +699,9 @@ Action3(
         output = self._convert(source, cargo_labels={0x04: "FISH", 0x0C: "PASS"})
         self.assertIn(
             'produce(ref_1_1,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3); PASS: LOAD_TEMP(0x4);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03); PASS: LOAD_TEMP(0x04);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("CARGO_INPUT_1", output)
@@ -766,9 +766,9 @@ Action3(
         output = self._convert(source)
         self.assertIn(
             'produce(ref_1_1,\n'
-            '    [CARGO_0x0C: LOAD_TEMP(0x0);],\n'
-            '    [CARGO_0x04: LOAD_TEMP(0x3); CARGO_0x0C: LOAD_TEMP(0x4);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [CARGO_0x0C: LOAD_TEMP(0x00);],\n'
+            '    [CARGO_0x04: LOAD_TEMP(0x03); CARGO_0x0C: LOAD_TEMP(0x04);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("CARGO_INPUT_1", output)
@@ -825,8 +825,8 @@ Action3(
 )
 """
         output = self._convert(source, cargo_labels={0x04: "FISH", 0x0C: "PASS"})
-        self.assertIn("PASS: LOAD_TEMP(0x0);", output)
-        self.assertIn("FISH: LOAD_TEMP(0x3);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", output)
+        self.assertIn("FISH: LOAD_TEMP(0x03);", output)
 
     def test_shared_callback_across_industries_is_ambiguous(self) -> None:
         """Dwie branże współdzielą jeden callback → niejednoznaczność → TODO."""
@@ -935,8 +935,8 @@ Action3(
 )
 """
         output = self._convert(source, cargo_labels={0x04: "FISH", 0x0C: "PASS"})
-        self.assertIn("PASS: LOAD_TEMP(0x0);", output)
-        self.assertIn("FISH: LOAD_TEMP(0x3);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", output)
+        self.assertIn("FISH: LOAD_TEMP(0x03);", output)
 
     def test_traversal_via_range_zero(self) -> None:
         """Zakres 0 (callback 0x00) prowadzi bezpośrednio do callbacku produkcji."""
@@ -978,8 +978,8 @@ Action3(
 )
 """
         output = self._convert(source, cargo_labels={0x04: "FISH", 0x0C: "PASS"})
-        self.assertIn("PASS: LOAD_TEMP(0x0);", output)
-        self.assertIn("FISH: LOAD_TEMP(0x3);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x00);", output)
+        self.assertIn("FISH: LOAD_TEMP(0x03);", output)
 
     def test_shared_callback_todo_lists_industries_and_paths(self) -> None:
         """Niejednoznaczne współdzielenie callbacku zawiera id i pełne ścieżki."""
@@ -1099,16 +1099,16 @@ Action3(
         )
         self.assertIn(
             'produce(ref_0_6,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertIn(
             'produce(ref_1_1,\n'
-            '    [PASS: LOAD_TEMP(0x0); COAL: LOAD_TEMP(0x1);],\n'
-            '    [FISH: LOAD_TEMP(0x4); PASS: LOAD_TEMP(0x5);],\n'
-            '    LOAD_TEMP(0x6))',
+            '    [PASS: LOAD_TEMP(0x00); COAL: LOAD_TEMP(0x01);],\n'
+            '    [FISH: LOAD_TEMP(0x04); PASS: LOAD_TEMP(0x05);],\n'
+            '    LOAD_TEMP(0x06))',
             output,
         )
         self.assertNotIn("CARGO_INPUT_1", output)
@@ -1176,9 +1176,9 @@ Action3(
         )
         self.assertIn(
             'produce(ref_0_6,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("no acceptance_cargo data", output)
@@ -1240,9 +1240,9 @@ Action3(
         )
         self.assertIn(
             'produce(ref_1_1,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("no acceptance_cargo data", output)
@@ -1306,9 +1306,9 @@ Action3(
         )
         self.assertIn(
             'produce(ref_0_6,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("no acceptance_cargo data", output)
@@ -1376,9 +1376,9 @@ Action3(
         )
         self.assertIn(
             'produce(ref_0_6,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("no acceptance_cargo data", output)
@@ -1442,9 +1442,9 @@ Action3(
         # Pierwsze Define wygrywa: acceptance=[PASS, COAL], production=[FISH, PASS]
         self.assertIn(
             'produce(ref_0_6,\n'
-            '    [PASS: LOAD_TEMP(0x0); COAL: LOAD_TEMP(0x1);],\n'
-            '    [FISH: LOAD_TEMP(0x3); PASS: LOAD_TEMP(0x4);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00); COAL: LOAD_TEMP(0x01);],\n'
+            '    [FISH: LOAD_TEMP(0x03); PASS: LOAD_TEMP(0x04);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertNotIn("no acceptance_cargo data", output)
@@ -1533,17 +1533,17 @@ Action3(
         # Industry 29: acceptance [PASS, COAL], production [FISH, PASS]
         self.assertIn(
             'produce(cb_29,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         # Industry 30: production_cargo=4 -> [FISH]; acceptance_cargo=12 -> [PASS]
         self.assertIn(
             'produce(cb_30,\n'
-            '    [PASS: LOAD_TEMP(0x0);],\n'
-            '    [FISH: LOAD_TEMP(0x3);],\n'
-            '    LOAD_TEMP(0x5))',
+            '    [PASS: LOAD_TEMP(0x00);],\n'
+            '    [FISH: LOAD_TEMP(0x03);],\n'
+            '    LOAD_TEMP(0x05))',
             output,
         )
         self.assertEqual(output.count("produce("), 2)
@@ -1610,8 +1610,8 @@ Action3(
             output,
         )
         self.assertIn("produce(cb_used,", output)
-        self.assertIn("PASS: LOAD_TEMP(0x1);", output)
-        self.assertIn("FISH: LOAD_TEMP(0x4);", output)
+        self.assertIn("PASS: LOAD_TEMP(0x01);", output)
+        self.assertIn("FISH: LOAD_TEMP(0x04);", output)
 
 
 class Produce256TicksExplorationTests(unittest.TestCase):

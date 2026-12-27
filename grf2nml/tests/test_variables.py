@@ -34,19 +34,19 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         examples = (
             (
                 "var(0x7C, param=(0))",
-                "LOAD_PERM(0x0)",
+                "LOAD_PERM(0x00)",
             ),
             (
                 "var(0x7C, param=(3), shift=8, and=0xFF)",
-                "getbits(LOAD_PERM(0x3), 8, 8)",
+                "getbits(LOAD_PERM(0x03), 8, 8)",
             ),
             (
                 "var(0x7C, param=(5), shift=8, and=0x55)",
-                "(getbits(LOAD_PERM(0x5), 8, 7) & 0x55)",
+                "(getbits(LOAD_PERM(0x05), 8, 7) & 0x55)",
             ),
             (
                 "var(0x7C, param=(7), shift=24, and=0x80)",
-                "(getbits(LOAD_PERM(0x7), 24, 8) & 0x80)",
+                "(getbits(LOAD_PERM(0x07), 24, 8) & 0x80)",
             ),
             (
                 "var(0x7C, param=(255), shift=0, and=0xFFFFFFFF)",
@@ -69,10 +69,10 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     def test_reads_temp_storage_register_and_bitfields(self) -> None:
         examples = (
-            ("var[0x7D, 0, 0xFFFFFFFF, 3]", "LOAD_TEMP(0x3)"),
+            ("var[0x7D, 0, 0xFFFFFFFF, 3]", "LOAD_TEMP(0x03)"),
             (
                 "var[0x7D, 8, 0xFF, 5]",
-                "getbits(LOAD_TEMP(0x5), 8, 8)",
+                "getbits(LOAD_TEMP(0x05), 8, 8)",
             ),
             (
                 "var(0x7D, param=(127), shift=24, and=0x80)",
@@ -142,25 +142,25 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         examples = (
             (
                 "PSTO(getbits(LOAD_PERM(0), 0, 32), 0)",
-                "STORE_PERM(LOAD_PERM(0), 0x0)",
+                "STORE_PERM(LOAD_PERM(0x00), 0x00)",
             ),
             (
                 "PSTO(((LOAD_PERM(0) & 0xFF) << 8) + "
                 "(LOAD_PERM(0) & 0xFFFF00FF), 0)",
-                "STORE_PERM(((LOAD_PERM(0) & 0xFF) << 8) | "
-                "(LOAD_PERM(0) & 0xFFFF00FF), 0x0)",
+                "STORE_PERM(((LOAD_PERM(0x00) & 0xFF) << 8) | "
+                "(LOAD_PERM(0x00) & 0xFFFF00FF), 0x00)",
             ),
             (
                 "PSTO(((LOAD_PERM(0) & 0xFF) << 8) + "
                 "(LOAD_PERM(0) & 0xFF00), 0)",
-                "STORE_PERM(((LOAD_PERM(0) & 0xFF) << 8) + "
-                "(LOAD_PERM(0) & 0xFF00), 0x0)",
+                "STORE_PERM(((LOAD_PERM(0x00) & 0xFF) << 8) + "
+                "(LOAD_PERM(0x00) & 0xFF00), 0x00)",
             ),
             (
                 "PSTO((getbits(LOAD_PERM(0), 8, 8) - 1) * 256 + "
                 "(getbits(LOAD_PERM(0), 0, 32) & 0xFFFF00FF), 0)",
-                "STORE_PERM(((getbits(LOAD_PERM(0), 8, 8) - 1) << 8) + "
-                "(LOAD_PERM(0) & 0xFFFF00FF), 0x0)",
+                "STORE_PERM(((getbits(LOAD_PERM(0x00), 8, 8) - 1) << 8) + "
+                "(LOAD_PERM(0x00) & 0xFFFF00FF), 0x00)",
             ),
         )
         for expression, expected in examples:
@@ -223,14 +223,14 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn(
-            "STORE_PERM((LOAD_PERM(0x3) & 0xFFFF00FF) | "
-            "((getbits(LOAD_PERM(0x3), 8, 8) + 1) << 8), 0x3)",
+            "STORE_PERM((LOAD_PERM(0x03) & 0xFFFF00FF) | "
+            "((getbits(LOAD_PERM(0x03), 8, 8) + 1) << 8), 0x03)",
             output,
         )
 
     def test_stores_full_persistent_storage_registers_with_psto(self) -> None:
         examples = (
-            ("PSTO(0x12345678, 0)", "STORE_PERM(0x12345678, 0x0)"),
+            ("PSTO(0x12345678, 0)", "STORE_PERM(0x12345678, 0x00)"),
             ("PSTO(42, 255)", "STORE_PERM(42, 0xFF)"),
         )
         for expression, expected in examples:
@@ -763,7 +763,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
             "var(0x02)": "current_month",
             "var(0x02, shift=8, and=0x1F)": "current_day_of_month",
             "var(0x7C, param=(1), shift=24, and=0xFF)":
-                "getbits(LOAD_PERM(0x1), 24, 8)",
+                "getbits(LOAD_PERM(0x01), 24, 8)",
         }
 
         for expression, expected in examples.items():

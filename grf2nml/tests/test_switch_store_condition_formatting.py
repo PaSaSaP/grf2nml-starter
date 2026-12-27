@@ -128,14 +128,14 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
         self.assertIn(
             "switch(FEAT_INDUSTRIES, SELF, ref_111_3, "
             "[STORE_TEMP(0xDC04, 0x100), "
-            "getbits(LOAD_PERM(0x0), 3, 5)])",
+            "getbits(LOAD_PERM(0x00), 3, 5)])",
             output,
         )
 
     def test_preserves_assignment_address(self) -> None:
         cases = (
             ("TEMP", "42", "0x00A", "STORE_TEMP", "42 /* 0x2A */", "0x00A"),
-            ("PERM", "-88", "0", "STORE_PERM", "-88 /* 0xFFFFFFA8 */", "0"),
+            ("PERM", "-88", "0", "STORE_PERM", "-88 /* 0xFFFFFFA8 */", "0x00"),
             (
                 "TEMP",
                 "-10",
@@ -168,7 +168,7 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
     def test_preserves_remaining_arguments(self) -> None:
         cases = (
             ("STORE_TEMP", "100", "0x00A", "100 /* 0x64 */", "0x00A"),
-            ("STORE_TEMP", "-88", "0", "-88 /* 0xFFFFFFA8 */", "0"),
+            ("STORE_TEMP", "-88", "0", "-88 /* 0xFFFFFFA8 */", "0x00"),
             ("STORE_PERM", "10", "0x100", "10 /* 0xA */", "0x100"),
             ("STORE_PERM", "-10", "0x00", "-10 /* 0xFFFFFFF6 */", "0x00"),
         )
@@ -213,7 +213,7 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
                 "TEMP[0x100] = 56325\n"
                 "var(0x7c, param=(0), shift=3, and=0x1f)",
                 "[STORE_TEMP(0xDC05, 0x100), "
-                "getbits(LOAD_PERM(0x0), 3, 5)]",
+                "getbits(LOAD_PERM(0x00), 3, 5)]",
             ),
             (
                 "PSTO(42, 255)\nTEMP[0x100] = 56324",
@@ -232,7 +232,7 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
         cases = (
             (
                 "[getbits(LOAD_PERM(0x0), 3, 5), STORE_TEMP(100, 0x00)]",
-                "[getbits(LOAD_PERM(0x0), 3, 5), "
+                "[getbits(LOAD_PERM(0x00), 3, 5), "
                 "STORE_TEMP(100 /* 0x64 */, 0x00)]",
             ),
             (
@@ -240,12 +240,12 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
                 "getbits(LOAD_PERM(0x0), 3, 5)]",
                 "[STORE_TEMP(100 /* 0x64 */, 0x00), "
                 "STORE_PERM(200 /* 0xC8 */, 0x100), "
-                "getbits(LOAD_PERM(0x0), 3, 5)]",
+                "getbits(LOAD_PERM(0x00), 3, 5)]",
             ),
             (
                 "[getbits(LOAD_PERM(0x0), 3, 5), "
                 "STORE_TEMP(-0x1000, 0x100)]",
-                "[getbits(LOAD_PERM(0x0), 3, 5), "
+                "[getbits(LOAD_PERM(0x00), 3, 5), "
                 "STORE_TEMP(0xFFFFF000, 0x100)]",
             ),
             (
@@ -256,7 +256,7 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
             (
                 "[STORE_TEMP(LOAD_TEMP(0x1), 0x100), "
                 "STORE_TEMP(100, 0x00)]",
-                "[STORE_TEMP(LOAD_TEMP(0x1), 0x100), "
+                "[STORE_TEMP(LOAD_TEMP(0x01), 0x100), "
                 "STORE_TEMP(100 /* 0x64 */, 0x00)]",
             ),
             (
@@ -289,18 +289,26 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
             _make_switch(code),
             _expected(
                 "[STORE_TEMP(0xDC04, 0x100), "
-                "getbits(LOAD_PERM(0x0), 3, 5)]"
+                "getbits(LOAD_PERM(0x00), 3, 5)]"
             ),
         )
 
-    def test_leaves_expressions_without_stores_unchanged(self) -> None:
+    def test_normalizes_load_addresses_without_stores(self) -> None:
         cases = (
-            "getbits(LOAD_PERM(0x0), 3, 5)",
-            "[getbits(LOAD_PERM(0x0), 3, 5), LOAD_PERM(0x100)]",
+            (
+                "getbits(LOAD_PERM(0x0), 3, 5)",
+                "getbits(LOAD_PERM(0x00), 3, 5)",
+            ),
+            (
+                "[getbits(LOAD_PERM(0x0), 3, 5), LOAD_PERM(0x100)]",
+                "[getbits(LOAD_PERM(0x00), 3, 5), LOAD_PERM(0x100)]",
+            ),
         )
-        for code in cases:
+        for code, expected_condition in cases:
             with self.subTest(code=code):
-                self.assertEqual(_make_switch(code), _expected(code))
+                self.assertEqual(
+                    _make_switch(code), _expected(expected_condition)
+                )
 
     def test_does_not_format_stores_outside_switch_condition(self) -> None:
         cases = (
@@ -325,3 +333,42 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
                     "}",
                 )
                 self.assertNotIn("/*", output)
+
+
+def _convert_source(switches: str) -> str:
+    with tempfile.TemporaryDirectory() as tmp:
+        input_path = Path(tmp) / "input.py"
+        output_path = Path(tmp) / "output.nml"
+        input_path.write_text(switches, encoding="utf-8")
+        convert(str(input_path), str(output_path))
+        return output_path.read_text(encoding="utf-8")
+
+
+def _convert_switch(code: str) -> str:
+    source = (
+        "ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, "
+        "related_scope=False, code={!r}, ranges={{0: 1}}, default=1)"
+    ).format(code)
+    return _convert_source(source)
+
+
+class ConverterTempPermFormattingTests(unittest.TestCase):
+    CASES = (
+        ("STORE_TEMP(5, 0)", "STORE_TEMP(5, 0x00)"),
+        ("STORE_TEMP(5, 15)", "STORE_TEMP(5, 0x0F)"),
+        ("STORE_TEMP(5, 16)", "STORE_TEMP(5, 0x10)"),
+        ("STORE_TEMP(5, 255)", "STORE_TEMP(5, 0xFF)"),
+        ("STORE_TEMP(5, 256)", "STORE_TEMP(5, 0x100)"),
+        ("getbits(LOAD_TEMP(1), 0, 8)", "getbits(LOAD_TEMP(0x01), 0, 8)"),
+        ("getbits(LOAD_PERM(1), 0, 8)", "getbits(LOAD_PERM(0x01), 0, 8)"),
+        ("var[0x7D, 0, 0xFFFFFFFF, 16]", "LOAD_TEMP(0x10)"),
+        (
+            "STORE_TEMP(LOAD_TEMP(1), 16)",
+            "STORE_TEMP(LOAD_TEMP(0x01), 0x10)",
+        ),
+    )
+
+    def test_converter_pads_all_temp_perm_indices(self) -> None:
+        for code, expected in self.CASES:
+            with self.subTest(code=code):
+                self.assertIn(expected, _convert_switch(code))

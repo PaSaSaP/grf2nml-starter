@@ -79,12 +79,16 @@ def _parse_integer_literal(value: str) -> int | None:
 def _format_register_address(address: str) -> str:
     address = address.strip()
     if address.lower().startswith("0x"):
+        digits = address[2:]
+        if len(digits) >= 2:
+            return address
         number = int(address, 16)
-        return f"0x{number:02X}" if number < 0x10 else f"0x{number:X}"
+        return f"0x{number:02X}"
     elif address.isdigit():
         number = int(address, 10)
-        return f"0x{number:X}"
-    return address
+        return f"0x{number:02X}"
+    else:
+        return address
 
 
 def _parse_packed_tile_offset(

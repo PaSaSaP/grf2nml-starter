@@ -289,7 +289,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn(
-            "[STORE_TEMP(0xDC04, 0x100), getbits(LOAD_PERM(0x0), 3, 5)]",
+            "[STORE_TEMP(0xDC04, 0x100), getbits(LOAD_PERM(0x00), 3, 5)]",
             output,
         )
         self.assertIn("0x18 .. 0x1F: return 256;", output)
@@ -321,7 +321,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn(
-            "STORE_TEMP(LOAD_TEMP(0x3) / 2, 0x03)",
+            "STORE_TEMP(LOAD_TEMP(0x03) / 2, 0x03)",
             output,
         )
         self.assertIn("ref_7_2;", output)
@@ -339,9 +339,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
         output = generate_switch(node)
 
         self.assertIn("switch(FEAT_INDUSTRIES, PARENT, ref_12_1", output)
-        self.assertIn("LOAD_TEMP(0x0)", output)
-        self.assertIn("getbits(LOAD_PERM(0x1), 24, 8)", output)
-        self.assertIn("LOAD_TEMP(0x4)", output)
+        self.assertIn("LOAD_TEMP(0x00)", output)
+        self.assertIn("getbits(LOAD_PERM(0x01), 24, 8)", output)
+        self.assertIn("LOAD_TEMP(0x04)", output)
         self.assertIn("STORE_TEMP(", output)
 
     def test_rewrites_industry_var_64_to_count_or_distance(self) -> None:

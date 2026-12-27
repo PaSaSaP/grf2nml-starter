@@ -3,6 +3,7 @@
 from ..cargotable import CargoTable, _coerce_cargo_table
 from .ast_helpers import (
     _decode_action2_parameter,
+    _format_register_address,
     _literal_integer,
     _matching_delimiter,
     _parse_integer_literal,
@@ -168,7 +169,7 @@ def _register_storage_read(
     if mask == 0:
         return "0"
 
-    load = f"{loader}(0x{register:X})"
+    load = f"{loader}({_format_register_address(str(register))})"
     if shift == 0 and mask == 0xFFFFFFFF:
         return load
 

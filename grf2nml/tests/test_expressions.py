@@ -31,14 +31,14 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     def test_maps_cmpu_and_decompiler_pseudo_operators(self) -> None:
         examples = {
             "cmpu(incoming_cargo_waiting(\"FISH\"), var[0x7C, 0, 0xFFFF, 4])":
-                "(incoming_cargo_waiting(\"FISH\") < getbits(LOAD_PERM(0x4), 0, 16))",
+                "(incoming_cargo_waiting(\"FISH\") < getbits(LOAD_PERM(0x04), 0, 16))",
             "minu(4, 5)": "min(4, 5)",
             "maxs(4, 5)": "max(4, 5)",
             "divu(10, 3)": "(10 / 3)",
             "modu(10, 3)": "(10 % 3)",
             "rotu(0x1234, 4)": "((0x1234 >> 4) | (0x1234 << (32 - (4))))",
-            "hasbit(TEMP[0], 3)": "hasbit(LOAD_TEMP(0x0), 3)",
-            "nhasbit(TEMP[0], 3)": "!hasbit(LOAD_TEMP(0x0), 3)",
+            "hasbit(TEMP[0], 3)": "hasbit(LOAD_TEMP(0x00), 3)",
+            "nhasbit(TEMP[0], 3)": "!hasbit(LOAD_TEMP(0x00), 3)",
         }
 
         for expression, expected in examples.items():
@@ -149,7 +149,7 @@ class CargoVariableSwitchTests(unittest.TestCase):
 
     def test_preserves_other_variables(self):
         formatted, _ = self._format("LOAD_TEMP(0x0) + waiting_cargo_1")
-        self.assertIn("LOAD_TEMP(0x0)", formatted)
+        self.assertIn("LOAD_TEMP(0x00)", formatted)
         self.assertIn("incoming_cargo_waiting(\"PASS\")", formatted)
 
     def test_generate_switch_maps_single_industry_tokens(self):
