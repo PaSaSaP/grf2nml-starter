@@ -71,6 +71,11 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/comments.py` | Comment + stub helpers | `generate_comment()`, `generate_stub()`, `_feature()`, `_mark_generator_comments()` (converts `//` to `///`) | production |
 | `generator/ast_helpers.py` | AST helpers | `_ast_integer()`, `_integer_expression()`, `_expression_value()`, `_parse_var_spec()`, `_decode_action2_parameter()`, `_split_expression_arguments()`, `_known_expression_bitmask()`, etc. | production |
 | `generator/variable_sizes.py` | Variable size overrides | `SizeOverrideSet`, `parse_size_overrides()`, `build_action2_tables()`, `resolve_size_override_set()` | production |
+| `callback_graph.py` | Action3 callback graph analysis | callback-context collection, name resolution and dispatcher analysis moved out of converter.py; re-exported | production |
+| `generator/action3_analysis.py` | Action3 analysis/naming | analysis/naming helpers moved out of action3.py; re-exported | production |
+| `generator/expressions_internal.py` | Expression formatting internals | leaf helpers moved out of expressions.py; re-exported | production |
+| `generator/defines_compute.py` | Compute-parameter (GRM) generation | compute-parameter helpers + `generate_compute_parameters()` moved out of defines.py; re-exported | production |
+| `generator/sprites_internal.py` | Sprite helpers | file/Action1 sprite helpers + dataclasses moved out of sprites.py; re-exported | production |
 
 ### 1.2 Test files (`grf2nml/tests/`)
 
@@ -83,6 +88,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_callback_return_flags.py` | Production callback bit 7/8 flag splitting |
 | `test_cargotable.py` | CargoTable parse/load/format |
 | `test_converter.py` | End-to-end `convert()` |
+| `test_split.py` | `--split` output chunking (per-owner chunks + manifest); standard output byte-identical without `--split` |
 | `test_defines.py` | Define -> item/property (incl. industry tiles, cargo acceptance) |
 | `test_expressions.py` | Switch expression formatting |
 | `test_ground_sprites.py` | Ground sprite references |
@@ -177,6 +183,14 @@ flowchart TD
     I --> J[join chunks + header]
     J --> K[output.nml UTF-8]
 ```
+
+### 2.6 Output splitting (--split)
+
+`main.py`/converter support `--split <dir>`: writes per-owner chunks (`house_<id>.pnml`, `industry_<id>.pnml`, `industry_tile_<id>.pnml`, shared `shared.pnml`/`shared_<category>.pnml`, plus `all.pnml` and a manifest) instead of one file. Splitting uses intermediate Node structures + reference resolution (each element emitted once; owners propagated via a dependency graph), with chunk reuse from the standard path. Standard (non-`--split`) output is byte-identical with or without `--split`.
+
+### 2.7 Module companions (split)
+
+Large modules were split into a companion module while preserving the public API via re-exports; generated NML output is byte-identical. Companions: `callback_graph.py` (callback analysis, from converter.py), `generator/action3_analysis.py` (Action3 analysis/naming, from action3.py), `generator/expressions_internal.py` (expression leaf helpers, from expressions.py), `generator/defines_compute.py` (compute-parameter/GRM helpers, from defines.py), `generator/sprites_internal.py` (file/Action1 sprite helpers + dataclasses, from sprites.py). Companions are self-contained (no import back into the original module).
 
 ---
 
@@ -347,7 +361,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 622 tests, 1066 subtests pass (as of this writing).
+- 955 tests, 1179 subtests pass (as of this writing; includes `test_split.py`).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
 - Coverage is strongest for: defines (industry/industry-tile), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
 - Weak or absent coverage for: Action3 cargo-specific paths, most Action0 feature defines, end-to-end NML compilation, round-trip fidelity.

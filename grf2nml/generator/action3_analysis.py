@@ -1,0 +1,690 @@
+"""Analiza i nazewnictwo kontekstów callbacków dla Action3."""
+
+import ast
+import re
+
+from .ast_helpers import _ast_integer
+from .comments import _feature
+from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
+from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
+from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
+from .switches import _switch_range_bounds
+from ..project_logging import get_logger
+from ..parser import Node, get_arguments
+
+logger = get_logger("action3")
+
+
+def _is_current_callback_expression(code: object) -> bool:
+    if not isinstance(code, str):
+        return False
+    try:
+        expression = ast.parse(code, mode="eval").body
+    except SyntaxError:
+        return False
+
+    def is_callback_name(node: ast.AST) -> bool:
+        return isinstance(node, ast.Name) and node.id in {
+            "current_callback",
+            "current_callback_byte",
+        }
+
+    if is_callback_name(expression):
+        return True
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "getbits"
+        and len(expression.args) == 3
+        and is_callback_name(expression.args[0])
+        and _ast_integer(expression.args[1]) == 0
+        and _ast_integer(expression.args[2]) == 8
+    ):
+        return True
+    if (
+        isinstance(expression, ast.Call)
+        and isinstance(expression.func, ast.Name)
+        and expression.func.id == "var"
+        and len(expression.args) == 1
+        and _ast_integer(expression.args[0]) == 0x0C
+        and all(
+            (
+                keyword.arg == "shift"
+                and _ast_integer(keyword.value) == 0
+            )
+            or (
+                keyword.arg == "and"
+                and _ast_integer(keyword.value) in {0xFF, 0xFFFF}
+            )
+            for keyword in expression.keywords
+        )
+    ):
+        return True
+    return False
+
+
+def _action3_dispatcher(
+    action3: Node,
+    feature: str,
+    nodes_by_name: dict[str, Node],
+) -> tuple[str, list[tuple[ast.AST, ast.AST]], ast.AST | None] | None:
+    default_node = next(
+        (keyword.value for keyword in action3.call.keywords if keyword.arg == "default"),
+        None,
+    )
+    if not isinstance(default_node, ast.Name):
+        return None
+    dispatcher = nodes_by_name.get(default_node.id)
+    if dispatcher is None or dispatcher.kind != "Switch":
+        return None
+    dispatcher_args = get_arguments(dispatcher)
+    if (
+        _feature(dispatcher_args.get("feature", "UNKNOWN")) != feature
+        or not _is_current_callback_expression(dispatcher_args.get("code"))
+    ):
+        return None
+
+    ranges_node = next(
+        (keyword.value for keyword in dispatcher.call.keywords if keyword.arg == "ranges"),
+        None,
+    )
+    dispatcher_default = next(
+        (
+            keyword.value
+            for keyword in dispatcher.call.keywords
+            if keyword.arg == "default"
+        ),
+        None,
+    )
+    if not isinstance(ranges_node, ast.Dict):
+        return default_node.id, [], dispatcher_default
+
+    ranges = []
+    for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+        if key_node is not None:
+            ranges.append((key_node, value_node))
+    return default_node.id, ranges, dispatcher_default
+
+
+def _reference_targets_in_ast(
+    node: ast.AST,
+    nodes_by_name: dict[str, Node],
+    nodes_by_ref_id: dict[int, list[str]],
+):
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            target = nodes_by_name.get(child.id)
+            if target is not None and is_referenceable_node(target):
+                yield child.id
+        elif (
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Name)
+            and child.func.id == "Ref"
+            and len(child.args) == 1
+        ):
+            ref_id = _ast_integer(child.args[0])
+            if ref_id is None:
+                continue
+            matches = nodes_by_ref_id.get(ref_id, [])
+            if len(matches) == 1:
+                yield matches[0]
+
+
+def _parse_eval(text: str) -> ast.AST | None:
+    try:
+        return ast.parse(text.strip(), mode="eval").body
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _reference_targets_in_text(
+    text: str,
+    nodes_by_name: dict[str, Node],
+    nodes_by_ref_id: dict[int, list[str]],
+):
+    body = _parse_eval(text)
+    if body is None:
+        return
+    yield from _reference_targets_in_ast(body, nodes_by_name, nodes_by_ref_id)
+
+
+def _ranges_value_nodes(
+    ranges_node: ast.AST | str,
+) -> list[ast.AST]:
+    if isinstance(ranges_node, ast.Dict):
+        return list(ranges_node.values)
+    if isinstance(ranges_node, str):
+        body = _parse_eval(ranges_node)
+        if isinstance(body, ast.Dict):
+            return list(body.values)
+        return [body] if body is not None else []
+    return []
+
+
+def _iter_reference_edges(
+    node: Node,
+    nodes_by_name: dict[str, Node],
+    nodes_by_ref_id: dict[int, list[str]],
+    include_code: bool,
+):
+    """Yield every object referenced by *node* through ranges/default/groups/code.
+
+    ``ranges``/``default`` may be either AST nodes (switches) or source text
+    (layouts), so both forms are handled.
+    """
+    args = get_arguments(node)
+
+    ranges_node = args.get("ranges")
+    if ranges_node is not None:
+        for value_node in _ranges_value_nodes(ranges_node):
+            yield from _reference_targets_in_ast(
+                value_node, nodes_by_name, nodes_by_ref_id
+            )
+
+    default_node = args.get("default")
+    if default_node is not None:
+        if isinstance(default_node, str):
+            yield from _reference_targets_in_text(
+                default_node, nodes_by_name, nodes_by_ref_id
+            )
+        elif isinstance(default_node, ast.AST):
+            yield from _reference_targets_in_ast(
+                default_node, nodes_by_name, nodes_by_ref_id
+            )
+
+    groups_node = args.get("groups")
+    if isinstance(groups_node, ast.List):
+        for element in groups_node.elts:
+            yield from _reference_targets_in_ast(
+                element, nodes_by_name, nodes_by_ref_id
+            )
+    elif isinstance(groups_node, str):
+        body = _parse_eval(groups_node)
+        if isinstance(body, ast.List):
+            for element in body.elts:
+                yield from _reference_targets_in_ast(
+                    element, nodes_by_name, nodes_by_ref_id
+                )
+        elif body is not None:
+            yield from _reference_targets_in_ast(
+                body, nodes_by_name, nodes_by_ref_id
+            )
+
+    if include_code:
+        code = _code_from_node(node)
+        if code:
+            yield from _reference_targets_in_text(
+                code, nodes_by_name, nodes_by_ref_id
+            )
+
+
+def _collect_boundary_info(
+    all_nodes: list[Node],
+    nodes_by_name: dict[str, Node],
+    nodes_by_ref_id: dict[int, list[str]],
+) -> tuple[dict[str, set[str]], set[str]]:
+    """Map dispatcher switches to their callback targets and collect boundaries.
+
+    ``dispatcher_targets`` holds, for every ``current_callback`` dispatcher, the
+    switches it points to.  ``boundaries`` are the switches directly referenced
+    by an Action3 (its dispatcher plus that dispatcher's targets): context must
+    not be carried through plain, non-callback dependencies into them.  A plain
+    switch that merely shares a node with a dispatcher chain is not a boundary
+    and keeps propagating normally.
+    """
+    dispatcher_targets: dict[str, set[str]] = {}
+    for node in all_nodes:
+        if node.kind not in {"Switch", "RandomSwitch"}:
+            continue
+        args = get_arguments(node)
+        if not _is_current_callback_expression(args.get("code")):
+            continue
+        targets: set[str] = set()
+        ranges_node = args.get("ranges")
+        for value_node in _ranges_value_nodes(ranges_node):
+            target = resolve_reference_name(
+                value_node, nodes_by_name, nodes_by_ref_id
+            )
+            if target is not None:
+                targets.add(target)
+        default_node = args.get("default")
+        if default_node is not None:
+            if isinstance(default_node, ast.AST):
+                target = resolve_reference_name(
+                    default_node, nodes_by_name, nodes_by_ref_id
+                )
+                if target is not None:
+                    targets.add(target)
+            elif isinstance(default_node, str):
+                parsed = _parse_eval(default_node)
+                if isinstance(parsed, ast.AST):
+                    target = resolve_reference_name(
+                        parsed, nodes_by_name, nodes_by_ref_id
+                    )
+                    if target is not None:
+                        targets.add(target)
+        dispatcher_targets[node.name] = targets
+
+    boundaries: set[str] = set()
+    for node in all_nodes:
+        if node.kind != "Action3":
+            continue
+        args = get_arguments(node)
+        feature = _feature(args.get("feature", "UNKNOWN"))
+        dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+        if dispatcher is None:
+            continue
+        dispatcher_name = dispatcher[0]
+        boundaries.add(dispatcher_name)
+        boundaries.update(dispatcher_targets.get(dispatcher_name, set()))
+    return dispatcher_targets, boundaries
+
+
+def _collect_contexts_by_node(
+    all_nodes: list[Node],
+    plan_seeds,
+    include_code: bool,
+) -> dict[str, list[object]]:
+    """Propagate per-Action3 callback contexts through the reference graph.
+
+    ``plan_seeds(action3, nodes_by_name, nodes_by_ref_id)`` returns
+    ``(root, context)`` pairs for one Action3.  Contexts are inherited unchanged
+    along every reference edge, but an edge into a switch that is directly
+    referenced by an Action3 (a context boundary) is only followed when it is a
+    callback edge from that Action3's dispatcher.  This stops plain dependencies
+    from extending a context beyond the Action3 boundary.
+    """
+    nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
+    dispatcher_targets, boundaries = _collect_boundary_info(
+        all_nodes, nodes_by_name, nodes_by_ref_id
+    )
+    contexts_by_node: dict[str, list[object]] = {}
+
+    def add(node_name: str, context: object) -> None:
+        bucket = contexts_by_node.setdefault(node_name, [])
+        if context not in bucket:
+            bucket.append(context)
+
+    def walk(root_name: str, context: object) -> None:
+        stack = [(root_name, context)]
+        visited: set[str] = set()
+        while stack:
+            current, current_context = stack.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            add(current, current_context)
+            candidate = nodes_by_name.get(current)
+            if candidate is None:
+                continue
+            for target in _iter_reference_edges(
+                candidate, nodes_by_name, nodes_by_ref_id, include_code
+            ):
+                if target in boundaries and target in dispatcher_targets:
+                    # Plain (non-callback) dependency into a dispatcher
+                    # boundary must not carry context into it.
+                    if target not in dispatcher_targets.get(current, set()):
+                        continue
+                stack.append((target, current_context))
+
+    for node in all_nodes:
+        if node.kind != "Action3":
+            continue
+        node_seeds = plan_seeds(node, nodes_by_name, nodes_by_ref_id)
+        logger.debug(
+            "Action3 %s: seeds=%r", getattr(node, "name", None), node_seeds
+        )
+        for root_name, context in node_seeds:
+            walk(root_name, context)
+
+    # Item graphics sections (e.g. ``graphics { default: ref; }``) also
+    # reference switches.  Treat each entry as a callback-context seed so
+    # that a switch used only as ``graphics.default`` receives the
+    # ``default`` context (and other graphic callbacks receive theirs).
+    for node in all_nodes:
+        if node.kind != "Define":
+            continue
+        source = getattr(node, "source", None)
+        if not isinstance(source, str):
+            continue
+        for graphics_match in re.finditer(
+            r"graphics\s*\{([^}]*)\}", source
+        ):
+            block = graphics_match.group(1)
+            for entry_match in re.finditer(
+                r"(\w+)\s*:\s*(\w+)\s*;", block
+            ):
+                key = entry_match.group(1)
+                ref_name = entry_match.group(2)
+                if ref_name not in nodes_by_name:
+                    continue
+                context = "default" if key == "default" else key
+                walk(ref_name, context)
+
+    for name, contexts in contexts_by_node.items():
+        logger.debug("callback context for %s: %r", name, contexts)
+
+    return contexts_by_node
+
+
+def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
+    if feature == "FEAT_INDUSTRIES":
+        return INDUSTRY_CALLBACK_NAMES.get(callback_id)
+    return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
+
+
+def _plan_callback_name_seeds(
+    action3: Node,
+    nodes_by_name: dict[str, Node],
+    nodes_by_ref_id: dict[int, list[str]],
+):
+    args = get_arguments(action3)
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
+    seeds: list[tuple[str, str | None]] = []
+
+    if dispatcher is not None:
+        _, callback_ranges, dispatcher_default = dispatcher
+        if dispatcher_default is not None:
+            default_target = resolve_reference_name(
+                dispatcher_default, nodes_by_name, nodes_by_ref_id
+            )
+            if default_target is not None:
+                default_name = "default"
+                if feature == "FEAT_INDUSTRIES":
+                    has_produce_256_ticks = any(
+                        _ast_integer(key_node) == 0
+                        for key_node, _ in callback_ranges
+                    )
+                    if not has_produce_256_ticks:
+                        default_name = "produce_256_ticks"
+                seeds.append((default_target, default_name))
+        for key_node, target_node in callback_ranges:
+            target_name = resolve_reference_name(
+                target_node, nodes_by_name, nodes_by_ref_id
+            )
+            if target_name is None:
+                continue
+            bounds = _switch_range_bounds(key_node)
+            if bounds is None or bounds[1] - bounds[0] > 0xFFFF:
+                seeds.append((target_name, None))
+                continue
+            low, high = bounds
+            for callback_id in range(low, high + 1):
+                callback_name = _callback_name_for_feature(feature, callback_id)
+                if callback_name is None and callback_id == 0:
+                    callback_name = "default"
+                seeds.append(
+                    (target_name, callback_name)
+                )
+    else:
+        # Action3 bez rozpoznawanego dyspozytora (nie jest current_callback
+        # dispatcherem) nie wyznacza kontekstu callbacku: jego 'default' nie
+        # jest konkretnym callbackiem i nie powinien tworzyć kontekstu
+        # "default" dla współdzielonych switchy (zgodnie z
+        # _plan_variable_context_seeds, który dla takich Action3 nie ma seedów).
+        logger.debug(
+            "Action3 %s: brak dyspozytora - brak kontekstu callbacku",
+            getattr(action3, "name", None),
+        )
+
+    return seeds
+
+
+def _collect_switch_callback_names(
+    all_nodes: list[Node],
+) -> dict[str, frozenset[str | None]]:
+    def plan(action3, nodes_by_name, nodes_by_ref_id):
+        return _plan_callback_name_seeds(
+            action3, nodes_by_name, nodes_by_ref_id
+        )
+
+    contexts_by_node = _collect_contexts_by_node(
+        all_nodes, plan, include_code=True
+    )
+    return {
+        name: frozenset(contexts)
+        for name, contexts in contexts_by_node.items()
+    }
+
+
+def _plan_variable_context_seeds(
+    action3: Node,
+    nodes_by_name: dict[str, Node],
+    nodes_by_ref_id: dict[int, list[str]],
+):
+    args = get_arguments(action3)
+    feature = _feature(args.get("feature", "UNKNOWN"))
+    dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
+    if dispatcher is None:
+        return []
+    _, callback_ranges, dispatcher_default = dispatcher
+    seeds: list[tuple[str, dict[str, str] | None]] = []
+
+    if dispatcher_default is not None:
+        default_target = resolve_reference_name(
+            dispatcher_default, nodes_by_name, nodes_by_ref_id
+        )
+        if default_target is not None:
+            seeds.append((default_target, None))
+
+    for key_node, target_node in callback_ranges:
+        target_name = resolve_reference_name(
+            target_node, nodes_by_name, nodes_by_ref_id
+        )
+        if target_name is None:
+            continue
+        bounds = _switch_range_bounds(key_node)
+        if bounds is None or bounds[1] - bounds[0] > 16:
+            seeds.append((target_name, None))
+            continue
+        low, high = bounds
+        contexts = [
+            CALLBACK_VARIABLE_CONSTANT_CONTEXTS.get((feature, cb_id))
+            for cb_id in range(low, high + 1)
+        ]
+        if (
+            contexts
+            and contexts[0] is not None
+            and all(ctx == contexts[0] for ctx in contexts)
+        ):
+            seeds.append((target_name, contexts[0]))
+        else:
+            seeds.append((target_name, None))
+
+    return seeds
+
+
+def _collect_switch_naming_diagnostics(
+    all_nodes: list[Node],
+    switch_callback_names: dict[str, frozenset[str | None]] | None,
+    object_new_names: dict[str, str] | None,
+) -> dict[str, str]:
+    """Return a reason string for every Switch that did not receive a callback name."""
+    if switch_callback_names is None:
+        switch_callback_names = {}
+    if object_new_names is None:
+        object_new_names = {}
+
+    diagnostics: dict[str, str] = {}
+    for node in all_nodes:
+        if node.kind != "Switch" or not node.name:
+            continue
+        name = node.name
+        if name in object_new_names:
+            continue
+        contexts = switch_callback_names.get(name, frozenset())
+        non_none = {c for c in contexts if c is not None}
+        if not contexts:
+            diagnostics[name] = "no callback context"
+        elif len(non_none) == 0:
+            diagnostics[name] = "context lost on all paths"
+        elif len(non_none) >= 2:
+            diagnostics[name] = "ambiguous callback contexts: " + ", ".join(
+                sorted(str(c) for c in non_none)
+            )
+        else:
+            diagnostics[name] = "context not assigned"
+    return diagnostics
+
+
+def _collect_switch_callback_contexts(
+    all_nodes: list[Node],
+) -> dict[str, dict[str, str]]:
+    def plan(action3, nodes_by_name, nodes_by_ref_id):
+        return _plan_variable_context_seeds(
+            action3, nodes_by_name, nodes_by_ref_id
+        )
+
+    contexts_by_node = _collect_contexts_by_node(
+        all_nodes, plan, include_code=False
+    )
+    resolved: dict[str, dict[str, str]] = {}
+    for action2_name, context_list in contexts_by_node.items():
+        first = context_list[0]
+        if first is not None and all(ctx == first for ctx in context_list):
+            resolved[action2_name] = first
+    return resolved
+
+
+def _extract_names_from_ast(node: ast.AST | None) -> set[str]:
+    """Extract all ast.Name ids from an AST node."""
+    names: set[str] = set()
+    if node is None:
+        return names
+    for child in ast.walk(node):
+        if isinstance(child, ast.Name):
+            names.add(child.id)
+    return names
+
+
+def _extract_names_from_code(code: str | None) -> set[str]:
+    """Extract all ast.Name ids from a switch code expression string."""
+    if not code or not isinstance(code, str):
+        return set()
+    try:
+        tree = ast.parse(code.strip(), mode="eval")
+    except (SyntaxError, ValueError):
+        return set()
+    return _extract_names_from_ast(tree.body)
+
+
+def _collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
+    """Return the set of spritelayout node names."""
+    return {
+        node.name
+        for node in all_nodes
+        if node.name is not None
+        and node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}
+    }
+
+
+def _collect_object_callback_names(
+    all_nodes: list[Node],
+) -> dict[str, frozenset[str | None]]:
+    """Build a mapping of object name -> set of callback names.
+
+    Extends :func:`_collect_switch_callback_names` with spritelayouts.
+    A spritelayout inherits the callback name of any switch that references
+    it in its code expression or range/default values.  If multiple callbacks
+    reference the same spritelayout, all names are collected (ambiguity is
+    resolved later by the caller).
+    """
+    switch_names = _collect_switch_callback_names(all_nodes)
+    spritelayout_names = _collect_spritelayout_names(all_nodes)
+
+    names_by_object: dict[str, set[str | None]] = {}
+    for name, names in switch_names.items():
+        names_by_object.setdefault(name, set()).update(names)
+
+    node_by_name = {n.name: n for n in all_nodes if n.name is not None}
+
+    for node in all_nodes:
+        if node.kind not in {"Switch", "RandomSwitch"}:
+            continue
+        obj_names = switch_names.get(node.name)
+        if obj_names is None:
+            continue
+        callback_names = {n for n in obj_names if n is not None}
+        if not callback_names:
+            continue
+
+        referenced: set[str] = set()
+        referenced |= _extract_names_from_code(
+            _code_from_node(node)
+        )
+        args_node = {kw.arg: kw.value for kw in node.call.keywords}
+        ranges_node = args_node.get("ranges")
+        if isinstance(ranges_node, ast.Dict):
+            for value_node in ranges_node.values:
+                referenced |= _extract_names_from_ast(value_node)
+        default_node = args_node.get("default")
+        if default_node is not None:
+            referenced |= _extract_names_from_ast(default_node)
+
+        for ref in referenced & spritelayout_names:
+            for cb in callback_names:
+                names_by_object.setdefault(ref, set()).add(cb)
+
+    return {
+        name: frozenset(names) for name, names in names_by_object.items()
+    }
+
+
+def _code_from_node(node: Node) -> str | None:
+    """Extract the code string from a Switch or RandomSwitch node."""
+    for keyword in node.call.keywords:
+        if keyword.arg == "code":
+            if isinstance(keyword.value, ast.Constant) and isinstance(
+                keyword.value.value, str
+            ):
+                return keyword.value.value
+    return None
+
+
+def _object_type_for_node(node: Node) -> str | None:
+    """Return the object type name used in callback-qualified names."""
+    if node.kind == "Switch":
+        return "switch"
+    if node.kind == "RandomSwitch":
+        return "rswitch"
+    if node.kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}:
+        return "tilelayout"
+    return None
+
+
+def _feature_abbreviation(feature: str) -> str:
+    """Return the short feature abbreviation for a feature name."""
+    from .constants import FEATURE_ABBREVIATIONS
+
+    return FEATURE_ABBREVIATIONS.get(feature, feature.lower())
+
+
+def _build_object_new_names(
+    all_nodes: list[Node],
+    object_callback_names: dict[str, frozenset[str | None]],
+) -> dict[str, str]:
+    """Build a mapping of original object name -> callback-qualified new name.
+
+    Only objects with exactly one non-None callback name are renamed.
+    Objects with no callback context or ambiguous context keep their original
+    name (i.e. they are not included in the mapping).
+    """
+    node_by_name = {n.name: n for n in all_nodes if n.name is not None}
+    new_names: dict[str, str] = {}
+    for name, names in object_callback_names.items():
+        non_none = {n for n in names if n is not None}
+        if len(non_none) != 1:
+            continue
+        callback_name = non_none.pop()
+        node = node_by_name.get(name)
+        if node is None:
+            continue
+        obj_type = _object_type_for_node(node)
+        if obj_type is None:
+            continue
+        args = get_arguments(node)
+        feature = _feature(args.get("feature", "UNKNOWN"))
+        abbrev = _feature_abbreviation(feature)
+        new_names[name] = f"cb_{callback_name}_{obj_type}_{abbrev}_{name}"
+    return new_names
