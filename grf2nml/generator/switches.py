@@ -3,6 +3,7 @@
 import ast
 import logging
 import re
+from dataclasses import dataclass
 
 from .ast_helpers import _ast_integer
 from .comments import _feature, _mark_generator_comments
@@ -432,19 +433,51 @@ def _format_range_bounds(bounds: tuple[int, int]) -> str:
     return f"{format_one(low)} .. {format_one(high)}"
 
 
-def generate_switch(
+@dataclass
+class _SwitchContext:
+    """Kontekst generowania switcha — dane wspólne dla wszystkich etapów.
+
+    Grupuje argumenty, które wielokrotnie przekazywane są między helperami,
+    aby generate_switch() mogła koordynować przepływ bez długich list parametrów.
+    """
+
+    feature: str
+    scope: str
+    switch_name: str
+    original_switch_name: str
+    code: str
+    store_condition: bool
+    ranges_node: ast.AST | None
+    default_node: ast.AST | None
+    cargo_extraction_spec: tuple[int, int, int, str] | None
+    is_cargo_callback: bool
+    variable_feature: str
+    expr_acceptance_cargo_ids: list[int] | None
+    expr_production_cargo_ids: list[int] | None
+    action2_tables: object | None
+    variable_index: object | None
+    callback_variable_contexts: dict[str, str] | None
+    cargo_labels: object | None
+    callback_names: frozenset[str] | None
+    action2_nodes_by_name: dict[str, Node] | None
+    action2_by_ref_id: dict[int, list[str]] | None
+    object_new_names: dict[str, str] | None
+    naming_diagnostics: dict[str, str] | None
+
+
+def _build_switch_context(
     node: Node,
-    callback_variable_contexts: dict[str, str] | None = None,
-    cargo_labels=None,
-    action2_nodes_by_name: dict[str, Node] | None = None,
-    action2_by_ref_id: dict[int, list[str]] | None = None,
-    size_config=None,
-    callback_names: frozenset[str] | None = None,
-    object_new_names: dict[str, str] | None = None,
-    naming_diagnostics: dict[str, str] | None = None,
-    acceptance_cargo_ids: list[int] | None = None,
-    production_cargo_ids: list[int] | None = None,
-) -> str:
+    callback_variable_contexts: dict[str, str] | None,
+    cargo_labels: object | None,
+    action2_nodes_by_name: dict[str, Node] | None,
+    action2_by_ref_id: dict[int, list[str]] | None,
+    size_config: object | None,
+    callback_names: frozenset[str] | None,
+    object_new_names: dict[str, str] | None,
+    naming_diagnostics: dict[str, str] | None,
+    acceptance_cargo_ids: list[int] | None,
+    production_cargo_ids: list[int] | None,
+) -> _SwitchContext:
     size_overrides = resolve_size_override_set(size_config)
     action2_tables = (
         size_overrides.action2_tables if size_overrides is not None else None
@@ -452,6 +485,7 @@ def generate_switch(
     variable_index = (
         size_overrides.variable_index if size_overrides is not None else None
     )
+
     args_node: dict[str, ast.AST] = {}
     args: dict[str, object] = {}
     for keyword in node.call.keywords:
@@ -482,14 +516,45 @@ def generate_switch(
     code = args.get("code", "")
     store_condition = _is_store_condition(code)
 
-    ranges_node = args_node.get("ranges")
-    range_entries = []
-    switch_notes: list[str] = []
+    return _SwitchContext(
+        feature=feature,
+        scope=scope,
+        switch_name=switch_name,
+        original_switch_name=original_switch_name,
+        code=code,
+        store_condition=store_condition,
+        ranges_node=args_node.get("ranges"),
+        default_node=args_node.get("default"),
+        cargo_extraction_spec=cargo_extraction_spec,
+        is_cargo_callback=is_cargo_callback,
+        variable_feature=variable_feature,
+        expr_acceptance_cargo_ids=expr_acceptance_cargo_ids,
+        expr_production_cargo_ids=expr_production_cargo_ids,
+        action2_tables=action2_tables,
+        variable_index=variable_index,
+        callback_variable_contexts=callback_variable_contexts,
+        cargo_labels=cargo_labels,
+        callback_names=callback_names,
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        object_new_names=object_new_names,
+        naming_diagnostics=naming_diagnostics,
+    )
 
-    default_node = args_node.get("default")
-    optimized_range_entries = None
-    optimized_default = None
-    switch_ranges = None
+
+def _process_ranges(
+    ctx: _SwitchContext,
+) -> tuple[
+    list[tuple[str, str]],
+    list[tuple[int, int]] | None,
+    list[str],
+    list[tuple[ast.AST, str | None]],
+    str,
+]:
+    range_entries: list[tuple[str, str]] = []
+    switch_notes: list[str] = []
+    switch_ranges: list[tuple[int, int]] | None = None
+    code = ctx.code
     effective_code = code
     code_statements: list[str] = []
     if isinstance(code, str):
@@ -497,10 +562,10 @@ def generate_switch(
         if len(code_statements) > 1:
             effective_code = code_statements[-1]
 
-    var64_rewrite = _rewrite_industry_var_64_switch(
-        variable_feature, effective_code, ranges_node
-    )
     range_values: dict[ast.AST, str] = {}
+    var64_rewrite = _rewrite_industry_var_64_switch(
+        ctx.variable_feature, effective_code, ctx.ranges_node
+    )
     if var64_rewrite is not None:
         replacement_expr, remapped_bounds, var64_note = var64_rewrite
         if len(code_statements) > 1:
@@ -510,18 +575,19 @@ def generate_switch(
         effective_code = replacement_expr
         if var64_note:
             switch_notes.append(var64_note)
-        for bounds, value_node in zip(remapped_bounds, ranges_node.values):
-            range_entries.append(
-                (
-                    _format_range_bounds(bounds),
-                    _switch_return_value(
-                        value_node,
-                        action2_nodes_by_name,
-                        action2_by_ref_id,
-                        object_new_names,
+        if isinstance(ctx.ranges_node, ast.Dict):
+            for bounds, value_node in zip(remapped_bounds, ctx.ranges_node.values):
+                range_entries.append(
+                    (
+                        _format_range_bounds(bounds),
+                        _switch_return_value(
+                            value_node,
+                            ctx.action2_nodes_by_name,
+                            ctx.action2_by_ref_id,
+                            ctx.object_new_names,
+                        ),
                     )
                 )
-            )
     else:
         if (
             isinstance(effective_code, str)
@@ -530,30 +596,31 @@ def generate_switch(
                 effective_code,
                 re.DOTALL,
             )
-            and default_node is not None
-            and isinstance(ranges_node, ast.Dict)
-            and ranges_node.keys
+            and ctx.default_node is not None
+            and isinstance(ctx.ranges_node, ast.Dict)
+            and ctx.ranges_node.keys
         ):
             parsed_ranges = [
                 _switch_range_bounds(key_node)
-                for key_node in ranges_node.keys
+                for key_node in ctx.ranges_node.keys
                 if key_node is not None
             ]
-            if len(parsed_ranges) == len(ranges_node.keys) and all(
+            if len(parsed_ranges) == len(ctx.ranges_node.keys) and all(
                 bounds is not None for bounds in parsed_ranges
             ):
                 switch_ranges = [
                     bounds for bounds in parsed_ranges if bounds is not None
                 ]
+
         code_constant_context = _constant_context_for_expression(
             effective_code,
-            variable_feature,
+            ctx.variable_feature,
             switch_ranges,
-            callback_variable_contexts,
-            variable_index,
+            ctx.callback_variable_contexts,
+            ctx.variable_index,
         )
         scale_pct = _is_raw_transported_pct_expression(
-            variable_feature, effective_code, ranges_node
+            ctx.variable_feature, effective_code, ctx.ranges_node
         )
         if scale_pct:
             pct_spec = _parse_var_spec(effective_code, default_mask=0xFF)
@@ -568,13 +635,14 @@ def generate_switch(
                 else:
                     code = replacement_expr
                 effective_code = replacement_expr
+
         scaled_bounds_seen: list[tuple[int, int]] = []
-        if isinstance(ranges_node, ast.Dict):
-            total_ranges = len(ranges_node.keys)
+        if isinstance(ctx.ranges_node, ast.Dict):
+            total_ranges = len(ctx.ranges_node.keys)
             logger.debug(
-                "Switch %s: processing %d range entries", switch_name, total_ranges
+                "Switch %s: processing %d range entries", ctx.switch_name, total_ranges
             )
-            for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
+            for key_node, value_node in zip(ctx.ranges_node.keys, ctx.ranges_node.values):
                 if key_node is None:
                     continue
                 bounds = _switch_range_bounds(key_node) if scale_pct else None
@@ -594,155 +662,140 @@ def generate_switch(
                 else:
                     key_text = _switch_range_key(key_node, code_constant_context)
                     if (
-                        is_cargo_callback
-                        and cargo_labels is not None
+                        ctx.is_cargo_callback
+                        and ctx.cargo_labels is not None
                         and _is_cargo_id_extraction_expression(
-                            code, cargo_extraction_spec
+                            code, ctx.cargo_extraction_spec
                         )
                     ):
                         integer = _ast_integer(key_node)
                         if integer is not None:
                             key_text, _replaced = resolve_cargo_label(
-                                cargo_labels,
+                                ctx.cargo_labels,
                                 integer,
                                 quoted=False,
                                 fallback=key_text,
                             )
                 return_value = _switch_return_value(
                     value_node,
-                    action2_nodes_by_name,
-                    action2_by_ref_id,
-                    object_new_names,
+                    ctx.action2_nodes_by_name,
+                    ctx.action2_by_ref_id,
+                    ctx.object_new_names,
                 )
                 range_values[value_node] = return_value
-                range_entries.append(
-                    (
-                        key_text,
-                        return_value,
-                    )
-                )
-        elif isinstance(ranges_node, ast.Constant) and isinstance(
-            ranges_node.value, dict
+                range_entries.append((key_text, return_value))
+        elif isinstance(ctx.ranges_node, ast.Constant) and isinstance(
+            ctx.ranges_node.value, dict
         ):
-            for key, value in ranges_node.value.items():
+            for key, value in ctx.ranges_node.value.items():
                 range_entries.append((str(key), str(value)))
 
-    ast_range_entries = []
-    if isinstance(ranges_node, ast.Dict):
+    ast_range_entries: list[tuple[ast.AST, str | None]] = []
+    if isinstance(ctx.ranges_node, ast.Dict):
         ast_range_entries = [
             (key_node, range_values.get(value_node))
-            for key_node, value_node in zip(ranges_node.keys, ranges_node.values)
+            for key_node, value_node in zip(ctx.ranges_node.keys, ctx.ranges_node.values)
             if key_node is not None
         ]
 
-    logger.debug(
-        "Switch %s: %d range entries, optimizing comparison switch",
-        switch_name,
-        len(ast_range_entries),
-    )
-    optimized = _optimize_comparison_switch(
-        code,
-        ast_range_entries,
-        default_node,
-        action2_nodes_by_name,
-        action2_by_ref_id,
-        object_new_names,
-    )
-    if optimized is not None:
-        expression, optimized_range_entries, optimized_default = optimized
-        expression, expression_todo = _format_switch_expression(
-            expression,
-            feature,
-            callback_variable_contexts=callback_variable_contexts,
-            cargo_labels=cargo_labels,
-            variable_feature=variable_feature,
-            variable_index=variable_index,
-            action2_tables=action2_tables,
-            format_store_condition=store_condition,
-            acceptance_cargo_ids=expr_acceptance_cargo_ids,
-            production_cargo_ids=expr_production_cargo_ids,
-        )
-        range_entries = optimized_range_entries or []
-        range_entries = [
-            (key, target)
-            for key, target in range_entries
-        ]
-    else:
-        expression, expression_todo = _format_switch_expression(
-            code,
-            feature,
-            switch_ranges,
-            default_node is not None,
-            callback_variable_contexts=callback_variable_contexts,
-            cargo_labels=cargo_labels,
-            variable_feature=variable_feature,
-            variable_index=variable_index,
-            action2_tables=action2_tables,
-            format_store_condition=store_condition,
-            acceptance_cargo_ids=expr_acceptance_cargo_ids,
-            production_cargo_ids=expr_production_cargo_ids,
-        )
+    return range_entries, switch_ranges, switch_notes, ast_range_entries, code
 
-    range_entries = [
-        (key, apply_callback_return_codes(value, callback_names, cargo_labels))
+
+def _apply_callback_codes_to_entries(
+    ctx: _SwitchContext, range_entries: list[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    return [
+        (key, apply_callback_return_codes(value, ctx.callback_names, ctx.cargo_labels))
         for key, value in range_entries
     ]
-    if optimized is not None and optimized_default is not None:
-        optimized_default = apply_callback_return_codes(
-            optimized_default, callback_names, cargo_labels
-        )
 
-    # Optymalizacja: usuń przypadki gdy wszystkie gałęzie zwracają tę samą wartość.
-    if default_node is not None and range_entries:
-        if optimized is not None:
-            default_return_value = optimized_default
-        else:
-            dv = _switch_return_value(
-                default_node,
-                action2_nodes_by_name,
-                action2_by_ref_id,
-                object_new_names,
-            )
-            default_return_value = apply_callback_return_codes(
-                dv, callback_names, cargo_labels
-            )
-        if default_return_value is not None:
-            all_match = all(
-                rv == default_return_value
-                for _, rv in range_entries
-            )
-            if all_match:
-                range_entries = []
 
-    if object_new_names:
-        for old_name, new_name in object_new_names.items():
-            if old_name in expression:
-                expression = re.sub(
-                    r"\b" + re.escape(old_name) + r"\b", new_name, expression
-                )
+def _apply_callback_code_to_default(
+    ctx: _SwitchContext, optimized_default: str | None
+) -> str | None:
+    if optimized_default is None:
+        return None
+    return apply_callback_return_codes(
+        optimized_default, ctx.callback_names, ctx.cargo_labels
+    )
 
-    lines = []
+
+def _compute_default_return_value(
+    ctx: _SwitchContext,
+    default_node: ast.AST | None,
+    optimized: object | None,
+    optimized_default: str | None,
+) -> str | None:
+    if optimized is not None:
+        return optimized_default
+    if default_node is None:
+        return None
+    dv = _switch_return_value(
+        default_node,
+        ctx.action2_nodes_by_name,
+        ctx.action2_by_ref_id,
+        ctx.object_new_names,
+    )
+    return apply_callback_return_codes(
+        dv, ctx.callback_names, ctx.cargo_labels
+    )
+
+
+def _deduplicate_switch_cases(
+    range_entries: list[tuple[str, str]],
+    default_return_value: str | None,
+) -> list[tuple[str, str]]:
+    if default_return_value is None:
+        return range_entries
+    if all(rv == default_return_value for _, rv in range_entries):
+        return []
+    return range_entries
+
+
+def _substitute_object_names(
+    ctx: _SwitchContext, expression: str
+) -> str:
+    if not ctx.object_new_names:
+        return expression
+    for old_name, new_name in ctx.object_new_names.items():
+        if old_name in expression:
+            expression = re.sub(
+                r"\b" + re.escape(old_name) + r"\b", new_name, expression
+            )
+    return expression
+
+
+def _build_switch_output(
+    ctx: _SwitchContext,
+    expression: str,
+    expression_todo: str | None,
+    range_entries: list[tuple[str, str]],
+    optimized: object | None,
+    optimized_default: str | None,
+    default_node: ast.AST | None,
+    switch_notes: list[str],
+) -> str:
+    lines: list[str] = []
     if expression_todo:
         for todo_line in expression_todo.split("\n"):
             lines.append(todo_line)
         lines.append("")
-    if naming_diagnostics is not None:
-        diagnostic = naming_diagnostics.get(original_switch_name)
+    if ctx.naming_diagnostics is not None:
+        diagnostic = ctx.naming_diagnostics.get(ctx.original_switch_name)
         if diagnostic:
-            lines.append(f"// Switch {original_switch_name}: no callback name - {diagnostic}")
+            lines.append(
+                f"// Switch {ctx.original_switch_name}: no callback name - {diagnostic}"
+            )
     lines.append(
-        f"switch({feature}, {scope}, {switch_name}, {expression}) {{"
+        f"switch({ctx.feature}, {ctx.scope}, {ctx.switch_name}, {expression}) {{"
     )
     for note in switch_notes:
         lines.append(f"    {note}")
-    # expression_todo is now prepended before the switch, not here
-
     for range_key, return_value in range_entries:
         if return_value.startswith("//"):
             lines.append(f"    {range_key}: {return_value}")
         else:
             lines.append(f"    {range_key}: {return_value}")
-
     if optimized is not None:
         if optimized_default is not None:
             if optimized_default.startswith("//"):
@@ -753,20 +806,124 @@ def generate_switch(
         if default_node is not None:
             return_value = _switch_return_value(
                 default_node,
-                action2_nodes_by_name,
-                action2_by_ref_id,
-                object_new_names,
+                ctx.action2_nodes_by_name,
+                ctx.action2_by_ref_id,
+                ctx.object_new_names,
             )
             return_value = apply_callback_return_codes(
-                return_value, callback_names, cargo_labels
+                return_value, ctx.callback_names, ctx.cargo_labels
             )
             if return_value.startswith("//"):
                 lines.append(f"    {return_value}")
             else:
                 lines.append(f"    {return_value}")
-
         else:
             lines.append("    // TODO: Switch has no default value")
-
     lines.append("}")
     return _mark_generator_comments("\n".join(lines))
+
+
+def generate_switch(
+    node: Node,
+    callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels=None,
+    action2_nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
+    size_config=None,
+    callback_names: frozenset[str] | None = None,
+    object_new_names: dict[str, str] | None = None,
+    naming_diagnostics: dict[str, str] | None = None,
+    acceptance_cargo_ids: list[int] | None = None,
+    production_cargo_ids: list[int] | None = None,
+) -> str:
+    ctx = _build_switch_context(
+        node,
+        callback_variable_contexts,
+        cargo_labels,
+        action2_nodes_by_name,
+        action2_by_ref_id,
+        size_config,
+        callback_names,
+        object_new_names,
+        naming_diagnostics,
+        acceptance_cargo_ids,
+        production_cargo_ids,
+    )
+
+    # Etap 1: przetwarzanie zakresów (ranges) switcha.
+    range_entries, switch_ranges, switch_notes, ast_range_entries, code = (
+        _process_ranges(ctx)
+    )
+
+    # Etap 2: optymalizacja switcha porównawczego (cmpu/cmps/cmp/ucmp).
+    optimized = _optimize_comparison_switch(
+        code,
+        ast_range_entries,
+        ctx.default_node,
+        ctx.action2_nodes_by_name,
+        ctx.action2_by_ref_id,
+        ctx.object_new_names,
+    )
+
+    # Etap 3: sformatowanie wyrażenia switcha.
+    optimized_range_entries: list[tuple[str, str]] | None = None
+    optimized_default: str | None = None
+    if optimized is not None:
+        expression, optimized_range_entries, optimized_default = optimized
+        expression, expression_todo = _format_switch_expression(
+            expression,
+            ctx.feature,
+            callback_variable_contexts=ctx.callback_variable_contexts,
+            cargo_labels=ctx.cargo_labels,
+            variable_feature=ctx.variable_feature,
+            variable_index=ctx.variable_index,
+            action2_tables=ctx.action2_tables,
+            format_store_condition=ctx.store_condition,
+            acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+            production_cargo_ids=ctx.expr_production_cargo_ids,
+        )
+        range_entries = optimized_range_entries or []
+    else:
+        expression, expression_todo = _format_switch_expression(
+            code,
+            ctx.feature,
+            switch_ranges,
+            ctx.default_node is not None,
+            callback_variable_contexts=ctx.callback_variable_contexts,
+            cargo_labels=ctx.cargo_labels,
+            variable_feature=ctx.variable_feature,
+            variable_index=ctx.variable_index,
+            action2_tables=ctx.action2_tables,
+            format_store_condition=ctx.store_condition,
+            acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+            production_cargo_ids=ctx.expr_production_cargo_ids,
+        )
+
+    # Etap 4: zastosowanie kodów zwrotnych callbacków.
+    range_entries = _apply_callback_codes_to_entries(ctx, range_entries)
+    if optimized is not None and optimized_default is not None:
+        optimized_default = _apply_callback_code_to_default(ctx, optimized_default)
+
+    # Etap 5: deduplikacja przypadków gdy wszystkie gałęzie zwracają to samo.
+    if ctx.default_node is not None and range_entries:
+        default_return_value = _compute_default_return_value(
+            ctx, ctx.default_node, optimized, optimized_default
+        )
+        range_entries = _deduplicate_switch_cases(
+            range_entries, default_return_value
+        )
+
+    # Etap 6: podstawienie nowych nazw obiektów w wyrażeniu.
+    expression = _substitute_object_names(ctx, expression)
+
+    # Etap 7: zbudowanie wynikowych linii wyjścia.
+    return _build_switch_output(
+        ctx,
+        expression,
+        expression_todo,
+        range_entries,
+        optimized,
+        optimized_default,
+        ctx.default_node,
+        switch_notes,
+    )
