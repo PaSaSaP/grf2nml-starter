@@ -329,15 +329,13 @@ def _industry_cargo_types(
     missing: list[int] = []
 
     def cargo_entry(cargo_id: int, *, quoted: bool) -> str:
-        fallback = f"CARGO_0x{cargo_id:02X}"
-        if table is None:
-            return fallback
-        text, replaced = resolve_cargo_label(
-            table, cargo_id, quoted=quoted, fallback=fallback
+        return _format_cargo_id(
+            cargo_id,
+            table,
+            quoted=quoted,
+            fallback=f"CARGO_0x{cargo_id:02X}",
+            missing=missing,
         )
-        if not replaced and cargo_id not in missing:
-            missing.append(cargo_id)
-        return text
 
     entries: list[str] = []
     for cargo_id in produced_cargos:
