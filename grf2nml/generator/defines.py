@@ -1363,6 +1363,197 @@ def _build_house_slave_map(
     return slaves
 
 
+def _build_house_header(
+    item_id: object,
+    substitute_value: object,
+    declared_items: set[tuple[str, str]] | None,
+) -> tuple[str, str | None]:
+    """Przygotowuje nagłówek definicji domu.
+
+    Zwraca (nagłówek, komentarz_todo_o_rozmiarze_lub_None).
+    """
+    size_constant = None
+    if isinstance(substitute_value, int) and not isinstance(substitute_value, bool):
+        size_constant = DEFAULT_HOUSE_SIZES.get(str(substitute_value).zfill(2))
+
+    if size_constant is not None:
+        header = f"item(FEAT_HOUSES, house_{item_id}, -1, {size_constant}) {{"
+        size_todo_line: str | None = None
+    elif isinstance(substitute_value, int) and not isinstance(substitute_value, bool):
+        header = f"item(FEAT_HOUSES, house_{item_id}, -1) {{"
+        size_todo_line = (
+            f"        // TODO: Cannot determine house size for substitute {substitute_value}"
+        )
+    else:
+        header = f"item(FEAT_HOUSES, house_{item_id}, -1) {{"
+        size_todo_line = (
+            "        // TODO: Cannot determine house size: substitute missing or invalid"
+        )
+
+    declared_key = ("FEAT_HOUSES", str(item_id))
+    if declared_items is not None and declared_key in declared_items:
+        header = f"item(FEAT_HOUSES, house_{item_id}) {{"
+
+    if declared_items is not None:
+        declared_items.add(declared_key)
+
+    return header, size_todo_line
+
+
+def _emit_building_flags(
+    lines: list[str],
+    emitted: dict[str, bool],
+    building_flags: str | None,
+    building_flags_todo: str | None,
+) -> None:
+    if not emitted["building_flags"]:
+        if building_flags is not None:
+            lines.append(f"        building_flags: {building_flags};")
+        elif building_flags_todo is not None:
+            lines.append(f"        {building_flags_todo}")
+        emitted["building_flags"] = True
+
+
+def _emit_extra_flags(lines: list[str], value: object) -> None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        if value & 0x01:
+            lines.append(
+                "        // TODO: extra_flags bit 0 (generation only) "
+                "has no NML equivalent"
+            )
+        unmapped = value & ~0x0F
+        if unmapped:
+            lines.append(
+                f"        // TODO: Unmapped extra_flags bits: 0x{unmapped:X}"
+            )
+    else:
+        lines.append(f"        // TODO: Cannot decode extra_flags: {value!r}")
+
+
+def _emit_availability_mask(lines: list[str], value: object) -> None:
+    formatted_mask, mask_todo = _format_house_availability_mask(value)
+    if formatted_mask is not None:
+        lines.append(f"        availability_mask: {formatted_mask};")
+    else:
+        lines.append(f"        {mask_todo}")
+
+
+_STANDARD_HOUSE_PROPERTIES = {
+    "population": "population",
+    "mail_mult": "mail_multiplier",
+    "authority_impact": "local_authority_impact",
+    "removal_cost_mult": "removal_cost_multiplier",
+    "override": "override",
+    "refresh_multiplier": "refresh_multiplier",
+    "animation_speed": "animation_speed",
+    "building_class": "building_class",
+    "min_life": "minimum_lifetime",
+}
+
+
+def _emit_standard_house_property(
+    lines: list[str], source_name: str, value: object
+) -> None:
+    target_name = _STANDARD_HOUSE_PROPERTIES.get(source_name)
+    if target_name is None:
+        lines.append(
+            f"        // TODO: Unsupported house property "
+            f"{source_name!r}: {value!r}"
+        )
+        return
+    if isinstance(value, int) and not isinstance(value, bool):
+        lines.append(f"        {target_name}: {value};")
+    else:
+        lines.append(
+            f"        // TODO: Cannot decode {source_name}: {value!r}"
+        )
+
+
+def _emit_house_properties(
+    lines: list[str],
+    prop_values: dict[str, object],
+    table: CargoTable | Mapping[int, str] | None,
+    missing: list[int],
+    building_flags: str | None,
+    building_flags_todo: str | None,
+    years_lines: list[str],
+    callback_lines: list[str],
+    name_lines: list[str],
+    accepted_lines: list[str],
+    random_colours_lines: list[str],
+    animation_lines: list[str],
+    watched_lines: list[str],
+    probability_lines: list[str],
+    emitted: dict[str, bool],
+    emit,
+) -> None:
+    """Iteruje po właściwościach domu i koordynuje ich emisję w ustalonej kolejności."""
+    for source_name, value in prop_values.items():
+        if source_name == "substitute":
+            continue
+        if source_name == "flags":
+            _emit_building_flags(
+                lines, emitted, building_flags, building_flags_todo
+            )
+            continue
+        if source_name == "extra_flags":
+            _emit_building_flags(
+                lines, emitted, building_flags, building_flags_todo
+            )
+            _emit_extra_flags(lines, value)
+            continue
+        if source_name in ("availability_years", "min_year", "max_year"):
+            if not emitted["years_available"]:
+                lines.extend(years_lines)
+                emitted["years_available"] = True
+            continue
+        if source_name in (
+            "passengers_acceptance",
+            "mail_acceptance",
+            "goods_acceptance",
+        ):
+            continue
+        if source_name in ("accepted_cargo", "tile_acceptance"):
+            if not emitted["accepted_cargos"]:
+                lines.extend(accepted_lines)
+                emitted["accepted_cargos"] = True
+            continue
+        if source_name in ("cb_flags1", "cb_flags2"):
+            if not emitted["callback_flags"]:
+                lines.extend(callback_lines)
+                emitted["callback_flags"] = True
+            continue
+        if source_name == "name":
+            if not emitted["name"]:
+                lines.extend(name_lines)
+                emitted["name"] = True
+            continue
+        if source_name == "random_colours":
+            if not emitted["random_colours"]:
+                lines.extend(random_colours_lines)
+                emitted["random_colours"] = True
+            continue
+        if source_name == "animation_frames":
+            if not emitted["animation_info"]:
+                lines.extend(animation_lines)
+                emitted["animation_info"] = True
+            continue
+        if source_name == "watched_cargo_types":
+            if not emitted["watched_cargo_types"]:
+                lines.extend(watched_lines)
+                emitted["watched_cargo_types"] = True
+            continue
+        if source_name == "probability":
+            if not emitted["probability"]:
+                lines.extend(probability_lines)
+                emitted["probability"] = True
+            continue
+        if source_name == "availability_mask":
+            _emit_availability_mask(lines, value)
+            continue
+        _emit_standard_house_property(lines, source_name, value)
+
+
 def _generate_house_define(
     item_id: object,
     props: list[tuple[str, object]],
@@ -1510,27 +1701,13 @@ def _generate_house_define(
         probability_lines = [f"        {probability_todo}"]
 
     substitute_value = prop_values.get("substitute")
-    size_constant = None
-    if isinstance(substitute_value, int) and not isinstance(substitute_value, bool):
-        size_constant = DEFAULT_HOUSE_SIZES.get(str(substitute_value).zfill(2))
+    header, size_todo_line = _build_house_header(
+        item_id, substitute_value, declared_items
+    )
 
-    if size_constant is not None:
-        header = f"item(FEAT_HOUSES, house_{item_id}, -1, {size_constant}) {{"
-    elif isinstance(substitute_value, int) and not isinstance(substitute_value, bool):
-        header = f"item(FEAT_HOUSES, house_{item_id}, -1) {{"
-        size_todo = f"        // TODO: Cannot determine house size for substitute {substitute_value}"
-    else:
-        header = f"item(FEAT_HOUSES, house_{item_id}, -1) {{"
-        size_todo = "        // TODO: Cannot determine house size: substitute missing or invalid"
-
-    declared_key = ("FEAT_HOUSES", str(item_id))
-    if declared_items is not None and declared_key in declared_items:
-        header = f"item(FEAT_HOUSES, house_{item_id}) {{"
-
-    if declared_items is not None:
-        declared_items.add(declared_key)
-
-    lines = [header, "    property {"] + ([size_todo] if size_constant is None else [])
+    lines = [header, "    property {"] + (
+        [size_todo_line] if size_todo_line is not None else []
+    )
 
     if "substitute" in prop_values:
         value = prop_values["substitute"]
@@ -1551,133 +1728,24 @@ def _generate_house_define(
         "probability": False,
     }
 
-    for source_name, value in props:
-        if source_name == "substitute":
-            continue
-        if source_name == "flags":
-            if not emitted["building_flags"]:
-                if building_flags is not None:
-                    emit("building_flags", building_flags)
-                elif building_flags_todo is not None:
-                    lines.append(f"        {building_flags_todo}")
-                emitted["building_flags"] = True
-            continue
-        if source_name == "extra_flags":
-            if not emitted["building_flags"]:
-                if building_flags is not None:
-                    emit("building_flags", building_flags)
-                elif building_flags_todo is not None:
-                    lines.append(f"        {building_flags_todo}")
-                emitted["building_flags"] = True
-            if isinstance(value, int) and not isinstance(value, bool):
-                if value & 0x01:
-                    lines.append(
-                        "        // TODO: extra_flags bit 0 (generation only) "
-                        "has no NML equivalent"
-                    )
-                unmapped = value & ~0x0F
-                if unmapped:
-                    lines.append(
-                        f"        // TODO: Unmapped extra_flags bits: "
-                        f"0x{unmapped:X}"
-                    )
-            else:
-                lines.append(
-                    f"        // TODO: Cannot decode extra_flags: {value!r}"
-                )
-            continue
-        if source_name == "availability_years":
-            if not emitted["years_available"]:
-                lines.extend(years_lines)
-                emitted["years_available"] = True
-            continue
-        if source_name in {"min_year", "max_year"}:
-            if not emitted["years_available"]:
-                lines.extend(years_lines)
-                emitted["years_available"] = True
-            continue
-        if source_name in {
-            "passengers_acceptance",
-            "mail_acceptance",
-            "goods_acceptance",
-        }:
-            continue
-        if source_name == "accepted_cargo":
-            if not emitted["accepted_cargos"]:
-                lines.extend(accepted_lines)
-                emitted["accepted_cargos"] = True
-            continue
-        if source_name == "tile_acceptance":
-            if not emitted["accepted_cargos"]:
-                lines.extend(accepted_lines)
-                emitted["accepted_cargos"] = True
-            continue
-        if source_name == "cb_flags1":
-            if not emitted["callback_flags"]:
-                lines.extend(callback_lines)
-                emitted["callback_flags"] = True
-            continue
-        if source_name == "cb_flags2":
-            if not emitted["callback_flags"]:
-                lines.extend(callback_lines)
-                emitted["callback_flags"] = True
-            continue
-        if source_name == "name":
-            if not emitted["name"]:
-                lines.extend(name_lines)
-                emitted["name"] = True
-            continue
-        if source_name == "random_colours":
-            if not emitted["random_colours"]:
-                lines.extend(random_colours_lines)
-                emitted["random_colours"] = True
-            continue
-        if source_name == "animation_frames":
-            if not emitted["animation_info"]:
-                lines.extend(animation_lines)
-                emitted["animation_info"] = True
-            continue
-        if source_name == "watched_cargo_types":
-            if not emitted["watched_cargo_types"]:
-                lines.extend(watched_lines)
-                emitted["watched_cargo_types"] = True
-            continue
-        if source_name == "probability":
-            if not emitted["probability"]:
-                lines.extend(probability_lines)
-                emitted["probability"] = True
-            continue
-        if source_name == "availability_mask":
-            formatted_mask, mask_todo = _format_house_availability_mask(value)
-            if formatted_mask is not None:
-                emit("availability_mask", formatted_mask)
-            else:
-                lines.append(f"        {mask_todo}")
-            continue
-
-        target_name = {
-            "population": "population",
-            "mail_mult": "mail_multiplier",
-            "authority_impact": "local_authority_impact",
-            "removal_cost_mult": "removal_cost_multiplier",
-            "override": "override",
-            "refresh_multiplier": "refresh_multiplier",
-            "animation_speed": "animation_speed",
-            "building_class": "building_class",
-            "min_life": "minimum_lifetime",
-        }.get(source_name)
-        if target_name is not None:
-            if isinstance(value, int) and not isinstance(value, bool):
-                emit(target_name, value)
-            else:
-                lines.append(
-                    f"        // TODO: Cannot decode {source_name}: {value!r}"
-                )
-            continue
-        lines.append(
-            f"        // TODO: Unsupported house property "
-            f"{source_name!r}: {value!r}"
-        )
+    _emit_house_properties(
+        lines,
+        prop_values,
+        table,
+        missing,
+        building_flags,
+        building_flags_todo,
+        years_lines,
+        callback_lines,
+        name_lines,
+        accepted_lines,
+        random_colours_lines,
+        animation_lines,
+        watched_lines,
+        probability_lines,
+        emitted,
+        emit,
+    )
 
     lines.extend(["    }", "}"])
     return "\n".join(lines)
@@ -1982,13 +2050,12 @@ def _generate_cargo_define(
     lines.append("}")
     return _mark_generator_comments("\n".join(lines))
 
-
-def generate_define(
+def _prepare_define(
     node: Node,
-    declared_items: set[tuple[str, str]] | None = None,
-    cargo_labels: CargoTable | Mapping[int, str] | None = None,
-    all_nodes: list[Node] | None = None,
-) -> str:
+    declared_items: set[tuple[str, str]] | None,
+    cargo_labels: CargoTable | Mapping[int, str] | None,
+) -> tuple[str, object, list[tuple[str, object]] | None, CargoTable | None]:
+    """Przygotowuje wspólne dane potrzebne do generowania definicji."""
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
@@ -1997,6 +2064,45 @@ def generate_define(
         cargo_labels = declared_items
         declared_items = None
     table = _coerce_cargo_table(cargo_labels)
+    return feature, item_id, props, table
+
+
+def _dispatch_define_feature(
+    feature: str,
+    item_id: object,
+    props: list[tuple[str, object]],
+    declared_items: set[tuple[str, str]] | None,
+    table: CargoTable | None,
+    all_nodes: list[Node] | None,
+) -> str | None:
+    """Wybiera generator właściwy dla danego feature.
+
+    Zwraca sformatowany wynik lub None gdy feature nie ma dedykowanego
+    generatora (obsługiwane jest potem przez ścieżkę ogólną).
+    """
+    if feature == "FEAT_INDUSTRIES":
+        return _generate_industry_define(item_id, props, declared_items, table)
+    if feature == "FEAT_HOUSES":
+        return _generate_house_define(item_id, props, declared_items, table)
+    if feature == "FEAT_CARGOS":
+        return _generate_cargo_define(
+            item_id, props, declared_items, table, all_nodes
+        )
+    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+        return f"// TODO: GLOBAL_VAR definition (id={item_id}) is not supported"
+    return None
+
+
+def generate_define(
+    node: Node,
+    declared_items: set[tuple[str, str]] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    all_nodes: list[Node] | None = None,
+) -> str:
+    # Etap 1: przygotowanie wejścia i wspólnych danych.
+    feature, item_id, props, table = _prepare_define(
+        node, declared_items, cargo_labels
+    )
 
     logger.debug(
         "Define %s (%s): %d properties", item_id, feature, len(props) if props else 0
@@ -2008,31 +2114,14 @@ def generate_define(
             f"// {node.source.replace(chr(10), chr(10) + '// ')}"
         )
 
-    if feature == "FEAT_INDUSTRIES":
-        return _mark_generator_comments(
-            _generate_industry_define(
-                item_id, props, declared_items, table
-            )
-        )
+    # Etap 2: rozpoznanie feature i przekazanie sterowania.
+    dispatched = _dispatch_define_feature(
+        feature, item_id, props, declared_items, table, all_nodes
+    )
+    if dispatched is not None:
+        return _mark_generator_comments(dispatched)
 
-    if feature == "FEAT_HOUSES":
-        return _mark_generator_comments(
-            _generate_house_define(item_id, props, declared_items, table)
-        )
-
-    if feature == "FEAT_CARGOS":
-        return _mark_generator_comments(
-            _generate_cargo_define(
-                item_id, props, declared_items, table, all_nodes
-            )
-        )
-
-    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
-        return _mark_generator_comments(
-            f"// TODO: GLOBAL_VAR definition (id={item_id}) is not supported"
-        )
-
-    # The source name is not an NML identifier. Generate a predictable one.
+    # Etap 3: ścieżka ogólna (FEAT_INDUSTRYTILES i pozostałe feature).
     if feature == "FEAT_INDUSTRYTILES":
         item_name = f"industry_tile_{item_id}"
     else:
@@ -2072,6 +2161,7 @@ def generate_define(
             if source_name == "override_type":
                 lines.append(f"        override: {value};")
                 continue
+
             if source_name in {
                 "tile_acceptance_list",
                 "accepted_cargos",
