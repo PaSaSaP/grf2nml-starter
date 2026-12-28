@@ -61,6 +61,99 @@ def _global_constant_name(value: int, context: str | None) -> str | None:
     return None
 
 
+def _context_from_target(
+    target: ast.AST,
+    callback_variable_contexts: dict[str, str] | None,
+) -> str | None:
+    if isinstance(target, ast.Name):
+        return _variable_constant_context(
+            target.id, callback_variable_contexts
+        )
+    if (
+        isinstance(target, ast.Call)
+        and isinstance(target.func, ast.Name)
+        and target.func.id not in {"var", "getbits"}
+    ):
+        return _variable_constant_context(
+            target.func.id, callback_variable_contexts
+        )
+    return None
+
+
+def _context_from_var_spec(
+    variable_id: int,
+    start: int,
+    mask: int,
+    param: object,
+    index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ],
+    feature: str,
+    callback_variable_contexts: dict[str, str] | None,
+    value_ranges: list[tuple[int, int]] | None,
+    allow_logical_mask: bool,
+) -> str | None:
+    if mask <= 0 or mask & (mask + 1):
+        return None
+    end = start + mask.bit_length() - 1
+    for name, entry in index.get((feature, variable_id), []):
+        entry_start = entry.get("start", 0)
+        entry_size = entry.get("size", 8)
+        if (
+            isinstance(entry_start, int)
+            and isinstance(entry_size, int)
+            and entry_start == start
+            and entry_start + entry_size - 1 == end
+        ):
+            return _variable_constant_context(
+                name, callback_variable_contexts
+            )
+
+    if value_ranges:
+        candidates = []
+        for name, entry in index.get((feature, variable_id), []):
+            context = _variable_constant_context(
+                name, callback_variable_contexts
+            )
+            entry_start = entry.get("start", 0)
+            entry_size = entry.get("size", 8)
+            if (
+                context is None
+                or entry_start != start
+                or not isinstance(entry_size, int)
+                or any(
+                    lower < 0 or upper >= 1 << entry_size
+                    for lower, upper in value_ranges
+                )
+            ):
+                continue
+            candidates.append((entry_size, context))
+        if candidates:
+            narrowest_size = min(size for size, _ in candidates)
+            contexts = {
+                context
+                for size, context in candidates
+                if size == narrowest_size
+            }
+            if len(contexts) == 1:
+                return next(iter(contexts))
+
+    global_name = resolve_global_var(
+        variable_id,
+        start,
+        mask,
+        True,
+        param,
+        action79=None if feature == "FEAT_GLOBALVARS" else False,
+        allow_logical_mask=allow_logical_mask,
+    )
+    if global_name is not None:
+        return _variable_constant_context(
+            global_name, callback_variable_contexts
+        )
+    return None
+
+
 def _constant_context_for_expression(
     code: object,
     feature: str = "",
@@ -86,88 +179,7 @@ def _constant_context_for_expression(
         else _VARIABLE_TABLE_INDEX
     )
 
-    def context_from_var_spec(
-        variable_id: int,
-        start: int,
-        mask: int,
-        param: object = None,
-    ) -> str | None:
-        if mask <= 0 or mask & (mask + 1):
-            return None
-        end = start + mask.bit_length() - 1
-        for name, entry in index.get((feature, variable_id), []):
-            entry_start = entry.get("start", 0)
-            entry_size = entry.get("size", 8)
-            if (
-                isinstance(entry_start, int)
-                and isinstance(entry_size, int)
-                and entry_start == start
-                and entry_start + entry_size - 1 == end
-            ):
-                return _variable_constant_context(
-                    name, callback_variable_contexts
-                )
-
-        if value_ranges:
-            candidates = []
-            for name, entry in index.get((feature, variable_id), []):
-                context = _variable_constant_context(
-                    name, callback_variable_contexts
-                )
-                entry_start = entry.get("start", 0)
-                entry_size = entry.get("size", 8)
-                if (
-                    context is None
-                    or entry_start != start
-                    or not isinstance(entry_size, int)
-                    or any(
-                        lower < 0 or upper >= 1 << entry_size
-                        for lower, upper in value_ranges
-                    )
-                ):
-                    continue
-                candidates.append((entry_size, context))
-            if candidates:
-                narrowest_size = min(size for size, _ in candidates)
-                contexts = {
-                    context
-                    for size, context in candidates
-                    if size == narrowest_size
-                }
-                if len(contexts) == 1:
-                    return next(iter(contexts))
-
-        global_name = resolve_global_var(
-            variable_id,
-            start,
-            mask,
-            True,
-            param,
-            action79=None if feature == "FEAT_GLOBALVARS" else False,
-            allow_logical_mask=allow_logical_mask,
-        )
-        if global_name is not None:
-            return _variable_constant_context(
-                global_name, callback_variable_contexts
-            )
-        return None
-
-    def context_from_target(target: ast.AST) -> str | None:
-        if isinstance(target, ast.Name):
-            return _variable_constant_context(
-                target.id, callback_variable_contexts
-            )
-        if (
-            isinstance(target, ast.Call)
-            and isinstance(target.func, ast.Name)
-            and target.func.id not in {"var", "getbits"}
-        ):
-            return _variable_constant_context(
-                target.func.id, callback_variable_contexts
-            )
-        return None
-
-    direct_context = context_from_target(expression)
+    direct_context = _context_from_target(expression, callback_variable_contexts)
     if direct_context is not None:
         return direct_context
 
@@ -181,7 +193,7 @@ def _constant_context_for_expression(
         size = _ast_integer(expression.args[2])
         if start != 0 or size is None or size <= 0:
             return None
-        context = context_from_target(expression.args[0])
+        context = _context_from_target(expression.args[0], callback_variable_contexts)
         prefixes = CONSTANT_CONTEXT_PREFIXES.get(context or "")
         values = [
             GLOBAL_CONSTANT_NUMBERS[name]
@@ -212,7 +224,11 @@ def _constant_context_for_expression(
         if start is None or mask is None:
             return None
         param = elts[3] if len(elts) >= 4 else None
-        return context_from_var_spec(variable_id, start, mask, param)
+        return _context_from_var_spec(
+            variable_id, start, mask, param,
+            index, feature, callback_variable_contexts,
+            value_ranges, allow_logical_mask,
+        )
 
     if not (
         isinstance(expression, ast.Call)
@@ -256,4 +272,8 @@ def _constant_context_for_expression(
                 mask = value
         elif keyword.arg == "param":
             param = keyword.value
-    return context_from_var_spec(variable_id, start, mask, param)
+    return _context_from_var_spec(
+        variable_id, start, mask, param,
+        index, feature, callback_variable_contexts,
+        value_ranges, allow_logical_mask,
+    )

@@ -308,6 +308,74 @@ def _layout_tuple(node, count):
     return [ast.unparse(value) for value in node.elts]
 
 
+def _render_coordinate_fields(
+    part_kind,
+    fields,
+    field_mods,
+    warnings,
+    lines,
+    layout_line,
+):
+    """Renderuje pola współrzędnych (offset/extent/pixel_offset).
+
+    Zwraca True przy sukcesie, False gdy należy przerwać generację partu.
+    """
+    coordinate_fields = {
+        "offset": ("xoffset", "yoffset", "zoffset"),
+        "extent": ("xextent", "yextent", "zextent"),
+        "pixel_offset": ("xoffset", "yoffset"),
+    }
+    for source_name, target_names in coordinate_fields.items():
+        values_node = fields.get(source_name)
+        if values_node is None:
+            continue
+        if source_name == "pixel_offset" and part_kind != "childsprite":
+            warnings.append(
+                f"pixel_offset is only supported for child sprites (line {layout_line})"
+            )
+            return False
+        if source_name in {"offset", "extent"} and part_kind != "building":
+            warnings.append(
+                f"{source_name} is only supported for building sprites "
+                f"(line {layout_line})"
+            )
+            return False
+        values = _layout_tuple(values_node, len(target_names))
+        if values is None:
+            warnings.append(
+                f"Cannot decode {source_name} for {part_kind} sprite "
+                f"(line {layout_line})"
+            )
+            return False
+        if source_name == "offset":
+            signed_values = []
+            for index, (value_node, value) in enumerate(
+                zip(values_node.elts, values)
+            ):
+                if index < 2:
+                    integer = _integer_expression(value_node)
+                    if integer is not None:
+                        value = str(_signed_byte(integer))
+                signed_values.append(value)
+            values = signed_values
+        for target_name, value in zip(target_names, values):
+            field_mod = field_mods.get(target_name) if field_mods else None
+            override = None
+            if field_mod is not None:
+                override = _modify_field_expression(
+                    target_name, field_mod, value
+                )
+                if override is None:
+                    warnings.append(
+                        f"ModifySprites: unsupported {target_name} "
+                        f"modification at line {layout_line}"
+                    )
+            lines.append(
+                f"        {target_name}: {override if override is not None else value};"
+            )
+    return True
+
+
 def _render_layout_part(
     part_kind,
     part_node,
@@ -356,61 +424,14 @@ def _render_layout_part(
         sprite_properties = []
     else:
         lines = [f"    {part_kind} {{", f"        sprite: {sprite};"]
-    coordinate_fields = {
-        "offset": ("xoffset", "yoffset", "zoffset"),
-        "extent": ("xextent", "yextent", "zextent"),
-        "pixel_offset": ("xoffset", "yoffset"),
-    }
     allowed_fields = {"sprite"}
-    for source_name, target_names in coordinate_fields.items():
-        values_node = fields.get(source_name)
-        if values_node is None:
-            continue
-        allowed_fields.add(source_name)
-        if source_name == "pixel_offset" and part_kind != "childsprite":
-            warnings.append(
-                f"pixel_offset is only supported for child sprites (line {layout.line})"
-            )
-            return None
-        if source_name in {"offset", "extent"} and part_kind != "building":
-            warnings.append(
-                f"{source_name} is only supported for building sprites "
-                f"(line {layout.line})"
-            )
-            return None
-        values = _layout_tuple(values_node, len(target_names))
-        if values is None:
-            warnings.append(
-                f"Cannot decode {source_name} for {part_kind} sprite "
-                f"(line {layout.line})"
-            )
-            return None
-        if source_name == "offset":
-            signed_values = []
-            for index, (value_node, value) in enumerate(
-                zip(values_node.elts, values)
-            ):
-                if index < 2:
-                    integer = _integer_expression(value_node)
-                    if integer is not None:
-                        value = str(_signed_byte(integer))
-                signed_values.append(value)
-            values = signed_values
-        for target_name, value in zip(target_names, values):
-            field_mod = field_mods.get(target_name) if field_mods else None
-            override = None
-            if field_mod is not None:
-                override = _modify_field_expression(
-                    target_name, field_mod, value
-                )
-                if override is None:
-                    warnings.append(
-                        f"ModifySprites: unsupported {target_name} "
-                        f"modification at line {layout.line}"
-                    )
-            lines.append(
-                f"        {target_name}: {override if override is not None else value};"
-            )
+    for source_name in ("offset", "extent", "pixel_offset"):
+        if source_name in fields:
+            allowed_fields.add(source_name)
+    if not _render_coordinate_fields(
+        part_kind, fields, field_mods, warnings, lines, layout.line
+    ):
+        return None
 
     for name in fields:
         if name not in allowed_fields:

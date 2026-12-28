@@ -439,6 +439,28 @@ def _format_house_tile_acceptance(
         entries.append(f"[{label}, {amount}]")
     return entries, None
 
+
+def _format_accepted_cargo_from_ids(
+    ids: list[int],
+    amounts: list[int],
+    table: CargoTable | Mapping[int, str] | None,
+    missing: list[int],
+) -> str | None:
+    from .cargo_define import _format_cargo_id
+
+    entries: list[str] = []
+    for cargo_id, amount_value in zip(ids, amounts):
+        label = _format_cargo_id(
+            cargo_id,
+            table,
+            quoted=False,
+            fallback=f"CARGO_0x{cargo_id:02X}",
+            missing=missing,
+        )
+        entries.append(f"[{label}, {amount_value}]")
+    return "[" + ", ".join(entries) + "]"
+
+
 def _format_house_accepted_cargo_lines(
     accepted_cargo: object,
     tile_acceptance: object,
@@ -473,17 +495,10 @@ def _format_house_accepted_cargo_lines(
             if amount_value is None:
                 return None, todo
             amounts.append(amount_value)
-        entries = []
-        for cargo_id, amount_value in zip(ids, amounts):
-            label = _format_cargo_id(
-                cargo_id,
-                table,
-                quoted=False,
-                fallback=f"CARGO_0x{cargo_id:02X}",
-                missing=missing,
-            )
-            entries.append(f"[{label}, {amount_value}]")
-        return "[" + ", ".join(entries) + "]", None
+        entries_text = _format_accepted_cargo_from_ids(
+            ids, amounts, table, missing
+        )
+        return entries_text, None
 
     def lines_for(
         entries_text: str | None, todo: str | None

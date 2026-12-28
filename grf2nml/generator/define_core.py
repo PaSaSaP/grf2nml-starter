@@ -192,6 +192,91 @@ def _dispatch_define_feature(
         return f"// TODO: GLOBAL_VAR definition (id={item_id}) is not supported"
     return None
 
+
+def _format_tile_acceptance_entries(
+    source_name: str,
+    value: object,
+    table: CargoTable | None,
+    missing: list[int],
+) -> tuple[list[str], bool]:
+    """Formats tile_acceptance_list / accepted_cargos into NML entries."""
+    from .cargo_define import _format_cargo_id
+
+    entries: list[str] = []
+    if isinstance(value, (tuple, list)):
+        if source_name == "tile_acceptance_list":
+            pairs = [
+                (value[idx], value[idx + 1])
+                for idx in range(0, len(value) - 1, 2)
+            ]
+        else:
+            pairs = [
+                pair
+                for pair in value
+                if isinstance(pair, (tuple, list)) and len(pair) == 2
+            ]
+        for cargo_id, amount in pairs:
+            if not isinstance(amount, int):
+                continue
+            if table is None:
+                if source_name == "tile_acceptance_list":
+                    if not (
+                        isinstance(cargo_id, int)
+                        and not isinstance(cargo_id, bool)
+                    ):
+                        continue
+                    cargo_label = f"CARGO_0x{cargo_id:02X}"
+                else:
+                    if not isinstance(cargo_id, (int, str)):
+                        continue
+                    cargo_label = (
+                        f"CARGO_0x{cargo_id:02X}"
+                        if isinstance(cargo_id, int)
+                        else cargo_id
+                    )
+            else:
+                if not isinstance(cargo_id, (int, str)):
+                    continue
+                fallback = (
+                    f"CARGO_0x{cargo_id:02X}"
+                    if isinstance(cargo_id, int)
+                    else "CARGO_0x00"
+                )
+                cargo_label = _format_cargo_id(
+                    cargo_id,
+                    table,
+                    quoted=False,
+                    fallback=fallback,
+                    missing=missing,
+                )
+            entries.append(f"[{cargo_label}, {amount}]")
+    return entries, bool(entries)
+
+
+def _format_cargo_acceptance_list_entries(
+    cargo_acceptance: list[tuple[object, int]],
+    table: CargoTable | None,
+    missing: list[int],
+) -> list[str]:
+    """Formats pre-decoded cargo acceptance pairs into NML entries."""
+    from .cargo_define import _format_cargo_id
+
+    entries: list[str] = []
+    for cargo_id, amount in cargo_acceptance:
+        if isinstance(cargo_id, int) and not isinstance(cargo_id, bool):
+            cargo_label = _format_cargo_id(
+                cargo_id,
+                table,
+                quoted=False,
+                fallback=str(cargo_id),
+                missing=missing,
+            )
+        else:
+            cargo_label = str(cargo_id)
+        entries.append(f"[{cargo_label}, {amount}]")
+    return entries
+
+
 def generate_define(
     node: Node,
     declared_items: set[tuple[str, str]] | None = None,
@@ -268,55 +353,10 @@ def generate_define(
                 "tile_acceptance_list",
                 "accepted_cargos",
             }:
-                entries = []
                 missing: list[int] = []
-                if isinstance(value, (tuple, list)):
-                    if source_name == "tile_acceptance_list":
-                        pairs = [
-                            (value[index], value[index + 1])
-                            for index in range(0, len(value) - 1, 2)
-                        ]
-                    else:
-                        pairs = [
-                            pair
-                            for pair in value
-                            if isinstance(pair, (tuple, list)) and len(pair) == 2
-                        ]
-                    for cargo_id, amount in pairs:
-                        if not isinstance(amount, int):
-                            continue
-                        if table is None:
-                            if source_name == "tile_acceptance_list":
-                                if not (
-                                    isinstance(cargo_id, int)
-                                    and not isinstance(cargo_id, bool)
-                                ):
-                                    continue
-                                cargo_label = f"CARGO_0x{cargo_id:02X}"
-                            else:
-                                if not isinstance(cargo_id, (int, str)):
-                                    continue
-                                cargo_label = (
-                                    f"CARGO_0x{cargo_id:02X}"
-                                    if isinstance(cargo_id, int)
-                                    else cargo_id
-                                )
-                        else:
-                            if not isinstance(cargo_id, (int, str)):
-                                continue
-                            fallback = (
-                                f"CARGO_0x{cargo_id:02X}"
-                                if isinstance(cargo_id, int)
-                                else "CARGO_0x00"
-                            )
-                            cargo_label = _format_cargo_id(
-                                cargo_id,
-                                table,
-                                quoted=False,
-                                fallback=fallback,
-                                missing=missing,
-                            )
-                        entries.append(f"[{cargo_label}, {amount}]")
+                entries, _has_entries = _format_tile_acceptance_entries(
+                    source_name, value, table, missing
+                )
                 if entries:
                     if table is None:
                         lines.append(
@@ -363,23 +403,9 @@ def generate_define(
                             for cargo_id, amount in cargo_acceptance
                         )
                     else:
-                        formatted_pairs = []
-                        for cargo_id, amount in cargo_acceptance:
-                            if isinstance(cargo_id, int) and not isinstance(
-                                cargo_id, bool
-                            ):
-                                cargo_label = _format_cargo_id(
-                                    cargo_id,
-                                    table,
-                                    quoted=False,
-                                    fallback=str(cargo_id),
-                                    missing=missing,
-                                )
-                            else:
-                                cargo_label = str(cargo_id)
-                            formatted_pairs.append(
-                                f"[{cargo_label}, {amount}]"
-                            )
+                        formatted_pairs = _format_cargo_acceptance_list_entries(
+                            cargo_acceptance, table, missing
+                        )
                         cargo_pairs = ", ".join(formatted_pairs)
                         if missing:
                             indices = ", ".join(

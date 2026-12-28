@@ -208,6 +208,110 @@ class HouseGraphicsConflictError(ValueError):
     """Raised when a slave default would overwrite a master graphics slot."""
 
 
+def _build_per_id_entries(
+    node: Node,
+    feature: str,
+    nodes_by_name: dict[str, Node],
+    action2_by_ref_id: dict[int, list[str]],
+    object_new_names: dict[str, str] | None,
+    callback_names: dict[int, str | None],
+) -> list[tuple[str, str]]:
+    """Buduje per-ID wpisy graphics (pary callback/target) dla jednego węzła Action3."""
+    args = get_arguments(node)
+    dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+    per_id: list[tuple[str, str]] = []
+    if args.get("wagon_override") is True:
+        per_id.append(
+            (
+                "__comment__",
+                f"// TODO: {feature} wagon overrides are unsupported",
+            )
+        )
+    if args.get("maps") not in ({}, None):
+        per_id.append(
+            (
+                "__comment__",
+                f"// TODO: {feature} Action3 maps are unsupported",
+            )
+        )
+    if dispatcher is None:
+        default_node = next(
+            (
+                keyword.value
+                for keyword in node.call.keywords
+                if keyword.arg == "default"
+            ),
+            None,
+        )
+        if default_node is None:
+            per_id.append(
+                (
+                    "__comment__",
+                    f"// TODO: {feature} Action3 has no default target",
+                )
+            )
+        else:
+            default_target = _action3_target(
+                default_node,
+                nodes_by_name,
+                action2_by_ref_id,
+                object_new_names,
+            )
+            if default_target.startswith("// TODO:"):
+                per_id.append(("__comment__", default_target))
+            else:
+                per_id.append(("default", default_target))
+    else:
+        dispatcher_name, callback_ranges, dispatcher_default = dispatcher
+        per_id.append(
+            (
+                "__comment__",
+                f"/// Callback entries expanded from Action2 dispatcher "
+                f"{dispatcher_name}.",
+            )
+        )
+        for key_node, target_node in callback_ranges:
+            callback_id = _ast_integer(key_node)
+            if callback_id is None:
+                per_id.append(
+                    (
+                        "__comment__",
+                        "// TODO: Unsupported callback range "
+                        f"{ast.unparse(key_node)}",
+                    )
+                )
+                continue
+            callback_name = callback_names.get(callback_id)
+            if callback_name is None:
+                per_id.append(
+                    (
+                        "__comment__",
+                        f"// TODO: No unique NML callback name for "
+                        f"{feature} callback ID 0x{callback_id:X}",
+                    )
+                )
+                continue
+            target = _action3_target(
+                target_node,
+                nodes_by_name,
+                action2_by_ref_id,
+                object_new_names,
+            )
+            target = apply_callback_return_codes(
+                target, {callback_name}
+            )
+            per_id.append((callback_name, target))
+        if dispatcher_default is not None:
+            item_default = _action3_target(
+                dispatcher_default,
+                nodes_by_name,
+                action2_by_ref_id,
+                object_new_names,
+            )
+            per_id.append(("default", item_default))
+    return per_id
+
+
 def _build_house_graphics_data(
     all_nodes: list[Node],
     nodes_by_name: dict[str, Node],
@@ -234,97 +338,14 @@ def _build_house_graphics_data(
         if not isinstance(ids, (list, tuple)) or not ids:
             continue
 
-        dispatcher = _action3_dispatcher(node, "FEAT_HOUSES", nodes_by_name)
-        per_id: list[tuple[str, str]] = []
-        if args.get("wagon_override") is True:
-            per_id.append(
-                (
-                    "__comment__",
-                    "// TODO: FEAT_HOUSES wagon overrides are unsupported",
-                )
-            )
-        if args.get("maps") not in ({}, None):
-            per_id.append(
-                (
-                    "__comment__",
-                    "// TODO: FEAT_HOUSES Action3 maps are unsupported",
-                )
-            )
-        if dispatcher is None:
-            default_node = next(
-                (
-                    keyword.value
-                    for keyword in node.call.keywords
-                    if keyword.arg == "default"
-                ),
-                None,
-            )
-            if default_node is None:
-                per_id.append(
-                    (
-                        "__comment__",
-                        "// TODO: FEAT_HOUSES Action3 has no default target",
-                    )
-                )
-            else:
-                default_target = _action3_target(
-                    default_node,
-                    nodes_by_name,
-                    action2_by_ref_id,
-                    object_new_names,
-                )
-                if default_target.startswith("// TODO:"):
-                    per_id.append(("__comment__", default_target))
-                else:
-                    per_id.append(("default", default_target))
-        else:
-            dispatcher_name, callback_ranges, dispatcher_default = dispatcher
-            per_id.append(
-                (
-                    "__comment__",
-                    f"/// Callback entries expanded from Action2 dispatcher "
-                    f"{dispatcher_name}.",
-                )
-            )
-            for key_node, target_node in callback_ranges:
-                callback_id = _ast_integer(key_node)
-                if callback_id is None:
-                    per_id.append(
-                        (
-                            "__comment__",
-                            "// TODO: Unsupported callback range "
-                            f"{ast.unparse(key_node)}",
-                        )
-                    )
-                    continue
-                callback_name = callback_names.get(callback_id)
-                if callback_name is None:
-                    per_id.append(
-                        (
-                            "__comment__",
-                            f"// TODO: No unique NML callback name for "
-                            f"FEAT_HOUSES callback ID 0x{callback_id:X}",
-                        )
-                    )
-                    continue
-                target = _action3_target(
-                    target_node,
-                    nodes_by_name,
-                    action2_by_ref_id,
-                    object_new_names,
-                )
-                target = apply_callback_return_codes(
-                    target, {callback_name}
-                )
-                per_id.append((callback_name, target))
-            if dispatcher_default is not None:
-                item_default = _action3_target(
-                    dispatcher_default,
-                    nodes_by_name,
-                    action2_by_ref_id,
-                    object_new_names,
-                )
-                per_id.append(("default", item_default))
+        per_id = _build_per_id_entries(
+            node,
+            "FEAT_HOUSES",
+            nodes_by_name,
+            action2_by_ref_id,
+            object_new_names,
+            callback_names,
+        )
 
         for item_id in ids:
             if not isinstance(item_id, int) or isinstance(item_id, bool):
