@@ -157,8 +157,8 @@ class HouseDefineMultipleTests(unittest.TestCase):
             out,
         )
         self.assertNotIn("callback_flags:", out)
-        self.assertIn("probability: 2;", out)
-        self.assertIn("probability: 0;", out)
+        self.assertIn("probability: 2.0;", out)
+        self.assertIn("probability: 0.0;", out)
         self.assertIn("population: 140;", out)
         self.assertIn("population: 0;", out)
         self.assertIn("mail_multiplier: 22;", out)
@@ -195,7 +195,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
             out,
         )
         self.assertNotIn("callback_flags:", out)
-        self.assertIn("probability: 1;", out)
+        self.assertIn("probability: 1.0;", out)
         self.assertIn("minimum_lifetime: 0;", out)
 
     def test_larger_count_per_index(self):
@@ -220,7 +220,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         self.assertEqual(out.count("item(FEAT_HOUSES"), 3)
         self.assertIn("item(FEAT_HOUSES, house_10, -1, HOUSE_SIZE_1X1)", out)
         self.assertIn("population: 3;", out)
-        self.assertIn("probability: 0;", out)
+        self.assertIn("probability: 0.0;", out)
         self.assertIn(
             "[[CARGO_0x00, 3], [CARGO_0x01, 2], [CARGO_0x02, 2]]",
             out,
@@ -356,7 +356,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
             out,
         )
         self.assertNotIn("callback_flags:", out)
-        self.assertIn("probability: 2;", out)
+        self.assertIn("probability: 2.0;", out)
         self.assertIn("minimum_lifetime: 20;", out)
         self.assertIn(
             "accepted_cargos: [[COALS, 3], [MAIL, 2], [PAPER, 2]];",
@@ -468,7 +468,7 @@ class HouseCallbackFlagsDeprecationTests(unittest.TestCase):
         out = run_convert_house(self._house_with_callback_flags(1, 2))
         self.assertIn("substitute: 7;", out)
         self.assertIn("population: 140;", out)
-        self.assertIn("probability: 2;", out)
+        self.assertIn("probability: 2.0;", out)
         self.assertIn("minimum_lifetime: 20;", out)
 
 
@@ -537,6 +537,150 @@ class HouseSizeMappingTests(unittest.TestCase):
         self.assertIn("item(FEAT_HOUSES, house_8, -1) {", out)
         self.assertIn("/// TODO: Cannot determine house size: substitute missing or invalid", out)
         self.assertNotIn("substitute:", out)
+
+
+class HouseBuildingFlagsAndProbabilityTests(unittest.TestCase):
+    """Building flags (property 09) and probability (property 18) for FEAT_HOUSES."""
+
+    def _house(self, item_id: int, **props) -> str:
+        src = f"Define(feature=HOUSE, id={item_id}, props={props!r})"
+        return run_convert_house(src)
+
+    # ---- Building flags (property 09) ----
+
+    def test_building_flag_not_sloped_alone(self):
+        # bit 1, value 0x02 -> HOUSE_FLAG_NOT_SLOPED
+        out = self._house(8, flags=0x02)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_NOT_SLOPED);", out
+        )
+
+    def test_building_flag_animate_alone(self):
+        # bit 5, value 0x20 -> HOUSE_FLAG_ANIMATE
+        out = self._house(8, flags=0x20)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_ANIMATE);", out
+        )
+
+    def test_building_flag_church_alone(self):
+        # bit 6, value 0x40 -> HOUSE_FLAG_CHURCH
+        out = self._house(8, flags=0x40)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_CHURCH);", out
+        )
+
+    def test_building_flag_stadium_alone(self):
+        # bit 7, value 0x80 -> HOUSE_FLAG_STADIUM
+        out = self._house(8, flags=0x80)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_STADIUM);", out
+        )
+
+    def test_building_flags_combination(self):
+        # 0xE2 = 0x02 | 0x20 | 0x40 | 0x80
+        out = self._house(8, flags=0xE2)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_NOT_SLOPED, "
+            "HOUSE_FLAG_ANIMATE, HOUSE_FLAG_CHURCH, HOUSE_FLAG_STADIUM);",
+            out,
+        )
+
+    def test_building_flags_size_bits_not_emitted(self):
+        # size bits 0x01, 0x04, 0x08, 0x10 must not appear in building_flags
+        out = self._house(8, flags=0x1D)
+        self.assertNotIn("building_flags:", out)
+
+    def test_building_flags_size_and_flags_combined(self):
+        # 0x02 | 0x04 | 0x08 | 0x10 | 0x20 -> only NOT_SLOPED + ANIMATE
+        out = self._house(8, flags=0x02 | 0x04 | 0x08 | 0x10 | 0x20)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_NOT_SLOPED, "
+            "HOUSE_FLAG_ANIMATE);", out
+        )
+        self.assertNotIn("HOUSE_FLAG_CHURCH", out)
+        self.assertNotIn("HOUSE_FLAG_STADIUM", out)
+
+    def test_building_flags_none_not_emitted(self):
+        # no flags set -> no building_flags: property at all
+        out = self._house(8, flags=0x00)
+        self.assertNotIn("building_flags:", out)
+
+    def test_building_flags_unsupported_bits_diagnostic(self):
+        # bit 8 (0x100) is beyond the documented range -> diagnostic, no flags
+        out = self._house(8, flags=0x100)
+        self.assertIn(
+            "/// TODO: Unknown house flags bits: 0x100", out
+        )
+        self.assertNotIn("building_flags:", out)
+
+    def test_building_flags_size_in_item_argument_not_property(self):
+        # substitute 7 -> HOUSE_SIZE_1X2 in item() header; size bit 0x01 in
+        # flags must not leak into building_flags
+        out = self._house(8, substitute=7, flags=0x01 | 0x02)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2) {", out)
+        self.assertIn(
+            "building_flags: bitmask(HOUSE_FLAG_NOT_SLOPED);", out
+        )
+        # the only HOUSE_FLAG_ in building_flags is NOT_SLOPED; size bits absent
+        self.assertNotIn("HOUSE_FLAG_CHURCH", out)
+        self.assertNotIn("HOUSE_FLAG_STADIUM", out)
+
+    # ---- Probability (property 18) ----
+
+    def test_probability_zero(self):
+        out = self._house(8, probability=0)
+        self.assertIn("probability: 0.0;", out)
+
+    def test_probability_one(self):
+        out = self._house(8, probability=1)
+        self.assertIn("probability: 0.0625;", out)
+
+    def test_probability_eight(self):
+        out = self._house(8, probability=8)
+        self.assertIn("probability: 0.5;", out)
+
+    def test_probability_sixteen(self):
+        out = self._house(8, probability=16)
+        self.assertIn("probability: 1.0;", out)
+
+    def test_probability_thirtytwo(self):
+        out = self._house(8, probability=32)
+        self.assertIn("probability: 2.0;", out)
+
+    def test_probability_sixtyfour(self):
+        out = self._house(8, probability=64)
+        self.assertIn("probability: 4.0;", out)
+
+    def test_probability_onehundredtwentyeight(self):
+        out = self._house(8, probability=128)
+        self.assertIn("probability: 8.0;", out)
+
+    def test_probability_twohundredforty(self):
+        out = self._house(8, probability=240)
+        self.assertIn("probability: 15.0;", out)
+
+    def test_probability_not_converted_to_int(self):
+        # fractional results keep the fractional part, e.g. 1 -> 0.0625
+        out = self._house(8, probability=1)
+        self.assertIn("probability: 0.0625;", out)
+        self.assertNotIn("probability: 0;", out)
+
+    def test_probability_exact_float_not_int(self):
+        # 240 / 16 = 15.0, emitted as "15.0" not "15"
+        out = self._house(8, probability=240)
+        self.assertIn("probability: 15.0;", out)
+        self.assertNotIn("probability: 15;", out)
+
+    def test_other_feature_not_affected(self):
+        # INDUSTRY define must not get building_flags from flags prop
+        src = "Define(feature=INDUSTRY, id=31, props={'special_flags': 1})"
+        with TemporaryDirectory() as d:
+            inp = Path(d) / "i.py"
+            outp = Path(d) / "o.nml"
+            inp.write_text(src, encoding="utf-8")
+            convert(str(inp), str(outp))
+            out = outp.read_text(encoding="utf-8")
+        self.assertNotIn("building_flags:", out)
 
 
 if __name__ == "__main__":

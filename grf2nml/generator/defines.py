@@ -800,7 +800,7 @@ def _format_house_building_flags(
     if extra_value & 0x08:
         parts.append("HOUSE_FLAG_RANDOM_ANIMATION")
     if not parts:
-        return "0", None
+        return None, None
     return f"bitmask({', '.join(parts)})", None
 
 
@@ -906,10 +906,8 @@ def _format_house_probability(value: object) -> tuple[str | None, str | None]:
         or not 0 <= value <= 0xFF
     ):
         return None, f"// TODO: Cannot decode probability: {value!r}"
-    nml = value / 16
-    if nml == int(nml):
-        return str(int(nml)), None
-    return f"{nml:.4f}".rstrip("0").rstrip("."), None
+    nml = value / 16.0
+    return str(nml), None
 
 
 def _format_house_watched_cargo_types(
@@ -1439,7 +1437,7 @@ def _generate_house_define(
             if not emitted["building_flags"]:
                 if building_flags is not None:
                     emit("building_flags", building_flags)
-                else:
+                elif building_flags_todo is not None:
                     lines.append(f"        {building_flags_todo}")
                 emitted["building_flags"] = True
             continue
@@ -1447,7 +1445,7 @@ def _generate_house_define(
             if not emitted["building_flags"]:
                 if building_flags is not None:
                     emit("building_flags", building_flags)
-                else:
+                elif building_flags_todo is not None:
                     lines.append(f"        {building_flags_todo}")
                 emitted["building_flags"] = True
             if isinstance(value, int) and not isinstance(value, bool):
