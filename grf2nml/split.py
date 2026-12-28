@@ -526,18 +526,23 @@ def _sprite_ref_to_action1_deps(
     return deps
 
 
+def _build_element_id_index(
+    elements: list[SplitElement],
+) -> dict[str, list[str]]:
+    """Map: nazwa węzła -> id elementów generowanych przez ten węzeł."""
+    index: dict[str, list[str]] = defaultdict(list)
+    for element in elements:
+        key = element.node.name if element.node.name is not None else element.id
+        index[key].append(element.id)
+    return index
+
+
 def compute_dependencies(
     elements: list[SplitElement],
     ctx: SplitContext,
 ) -> None:
     """Uzupełnia pole ``deps`` każdego elementu na podstawie struktury pośredniej."""
-    # Map: nazwa węzła -> id elementów generowanych przez ten węzeł
-    node_name_to_element_ids: dict[str, list[str]] = defaultdict(list)
-    for element in elements:
-        if element.node.name is not None:
-            node_name_to_element_ids[element.node.name].append(element.id)
-        else:
-            node_name_to_element_ids[element.id].append(element.id)
+    node_name_to_element_ids = _build_element_id_index(elements)
 
     def resolve_to_element_ids(target_name: str) -> list[str]:
         return node_name_to_element_ids.get(target_name, [])
@@ -566,17 +571,14 @@ def compute_dependencies(
         deps: set[str] = set()
         if kind in {"action3", "industry", "industry_tile"}:
             deps |= _action3_style_deps(element, ctx, resolve_to_element_ids)
-        elif kind == "switch":
+        elif kind in {"switch", "layout"}:
             deps |= _reference_edge_deps(
                 element, ctx, nodes_by_ref_id, resolve_to_element_ids
             )
-        elif kind == "layout":
-            deps |= _reference_edge_deps(
-                element, ctx, nodes_by_ref_id, resolve_to_element_ids
-            )
-            deps |= _sprite_ref_to_action1_deps(
-                element, ctx, nodes_by_ref_id, resolve_to_element_ids
-            )
+            if kind == "layout":
+                deps |= _sprite_ref_to_action1_deps(
+                    element, ctx, nodes_by_ref_id, resolve_to_element_ids
+                )
 
         element.deps = deps
 
