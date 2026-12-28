@@ -1155,6 +1155,95 @@ def _format_house_accepted_cargo_lines(
     return lines_for(entries_text, todo)
 
 
+DEFAULT_HOUSE_SIZES = {
+    "00": "HOUSE_SIZE_1X1",
+    "01": "HOUSE_SIZE_1X1",
+    "02": "HOUSE_SIZE_1X1",
+    "03": "HOUSE_SIZE_1X1",
+    "04": "HOUSE_SIZE_1X1",
+    "05": "HOUSE_SIZE_1X1",
+    "06": "HOUSE_SIZE_1X1",
+    "07": "HOUSE_SIZE_1X2",
+    "09": "HOUSE_SIZE_1X1",
+    "10": "HOUSE_SIZE_1X1",
+    "11": "HOUSE_SIZE_1X1",
+    "12": "HOUSE_SIZE_1X1",
+    "13": "HOUSE_SIZE_1X1",
+    "14": "HOUSE_SIZE_1X1",
+    "15": "HOUSE_SIZE_1X1",
+    "16": "HOUSE_SIZE_1X1",
+    "17": "HOUSE_SIZE_1X1",
+    "18": "HOUSE_SIZE_1X1",
+    "19": "HOUSE_SIZE_1X1",
+    "20": "HOUSE_SIZE_2X2",
+    "24": "HOUSE_SIZE_1X1",
+    "25": "HOUSE_SIZE_1X1",
+    "26": "HOUSE_SIZE_1X1",
+    "27": "HOUSE_SIZE_1X1",
+    "28": "HOUSE_SIZE_1X1",
+    "29": "HOUSE_SIZE_1X1",
+    "30": "HOUSE_SIZE_1X1",
+    "31": "HOUSE_SIZE_1X1",
+    "32": "HOUSE_SIZE_2X2",
+    "36": "HOUSE_SIZE_1X1",
+    "37": "HOUSE_SIZE_1X1",
+    "38": "HOUSE_SIZE_1X1",
+    "39": "HOUSE_SIZE_1X1",
+    "40": "HOUSE_SIZE_2X2",
+    "44": "HOUSE_SIZE_1X1",
+    "45": "HOUSE_SIZE_1X1",
+    "46": "HOUSE_SIZE_1X1",
+    "47": "HOUSE_SIZE_1X1",
+    "48": "HOUSE_SIZE_1X1",
+    "49": "HOUSE_SIZE_1X1",
+    "50": "HOUSE_SIZE_1X1",
+    "51": "HOUSE_SIZE_1X1",
+    "52": "HOUSE_SIZE_1X1",
+    "53": "HOUSE_SIZE_1X1",
+    "54": "HOUSE_SIZE_1X1",
+    "55": "HOUSE_SIZE_1X1",
+    "56": "HOUSE_SIZE_1X1",
+    "57": "HOUSE_SIZE_1X1",
+    "58": "HOUSE_SIZE_1X1",
+    "59": "HOUSE_SIZE_1X1",
+    "60": "HOUSE_SIZE_1X1",
+    "61": "HOUSE_SIZE_1X1",
+    "62": "HOUSE_SIZE_1X1",
+    "63": "HOUSE_SIZE_1X1",
+    "64": "HOUSE_SIZE_1X1",
+    "65": "HOUSE_SIZE_1X1",
+    "66": "HOUSE_SIZE_1X2",
+    "68": "HOUSE_SIZE_1X2",
+    "70": "HOUSE_SIZE_1X1",
+    "71": "HOUSE_SIZE_1X1",
+    "72": "HOUSE_SIZE_1X1",
+    "73": "HOUSE_SIZE_1X1",
+    "74": "HOUSE_SIZE_2X1",
+    "76": "HOUSE_SIZE_2X1",
+    "78": "HOUSE_SIZE_1X1",
+    "79": "HOUSE_SIZE_1X1",
+    "80": "HOUSE_SIZE_1X1",
+    "81": "HOUSE_SIZE_1X1",
+    "82": "HOUSE_SIZE_1X1",
+    "83": "HOUSE_SIZE_1X1",
+    "84": "HOUSE_SIZE_1X1",
+    "85": "HOUSE_SIZE_1X1",
+    "86": "HOUSE_SIZE_1X1",
+    "87": "HOUSE_SIZE_2X1",
+    "89": "HOUSE_SIZE_1X1",
+    "90": "HOUSE_SIZE_1X1",
+    "91": "HOUSE_SIZE_1X1",
+    "92": "HOUSE_SIZE_1X1",
+    "93": "HOUSE_SIZE_1X1",
+    "94": "HOUSE_SIZE_1X1",
+    "95": "HOUSE_SIZE_1X1",
+    "96": "HOUSE_SIZE_1X1",
+    "97": "HOUSE_SIZE_1X1",
+    "98": "HOUSE_SIZE_1X1",
+    "99": "HOUSE_SIZE_1X2",
+}
+
+
 def _generate_house_define(
     item_id: object,
     props: list[tuple[str, object]],
@@ -1301,12 +1390,28 @@ def _generate_house_define(
     elif probability_todo is not None:
         probability_lines = [f"        {probability_todo}"]
 
-    lines = [
-        _format_item_header(
-            "FEAT_HOUSES", f"item_{item_id}", item_id, declared_items
-        ),
-        "    property {",
-    ]
+    substitute_value = prop_values.get("substitute")
+    size_constant = None
+    if isinstance(substitute_value, int) and not isinstance(substitute_value, bool):
+        size_constant = DEFAULT_HOUSE_SIZES.get(str(substitute_value).zfill(2))
+
+    if size_constant is not None:
+        header = f"item(FEAT_HOUSES, house_{item_id}, -1, {size_constant}) {{"
+    elif isinstance(substitute_value, int) and not isinstance(substitute_value, bool):
+        header = f"item(FEAT_HOUSES, house_{item_id}, -1) {{"
+        size_todo = f"        // TODO: Cannot determine house size for substitute {substitute_value}"
+    else:
+        header = f"item(FEAT_HOUSES, house_{item_id}, -1) {{"
+        size_todo = "        // TODO: Cannot determine house size: substitute missing or invalid"
+
+    declared_key = ("FEAT_HOUSES", str(item_id))
+    if declared_items is not None and declared_key in declared_items:
+        header = f"item(FEAT_HOUSES, house_{item_id}) {{"
+
+    if declared_items is not None:
+        declared_items.add(declared_key)
+
+    lines = [header, "    property {"] + ([size_todo] if size_constant is None else [])
 
     if "substitute" in prop_values:
         value = prop_values["substitute"]

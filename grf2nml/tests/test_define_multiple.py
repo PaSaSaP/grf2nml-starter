@@ -132,8 +132,8 @@ class HouseDefineMultipleTests(unittest.TestCase):
     def test_special_formats_and_zero_emission(self):
         src = f"DefineMultiple(feature=HOUSE, first_id=8, count=2, props={HOUSE_PROPS!r})"
         out = run_convert_house(src)
-        self.assertIn("item(FEAT_HOUSES, item_8, 8)", out)
-        self.assertIn("item(FEAT_HOUSES, item_9, 9)", out)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2)", out)
+        self.assertIn("item(FEAT_HOUSES, house_9, -1)", out)
         self.assertEqual(out.count("item(FEAT_HOUSES"), 2)
         self.assertIn("substitute: 7;", out)
         self.assertIn("substitute: 8;", out)
@@ -183,7 +183,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
             "'min_year': [1980]})"
         )
         out = run_convert_house(src)
-        self.assertIn("item(FEAT_HOUSES, item_20, 20)", out)
+        self.assertIn("item(FEAT_HOUSES, house_20, -1, HOUSE_SIZE_1X2)", out)
         self.assertEqual(out.count("item(FEAT_HOUSES"), 1)
         self.assertIn("substitute: 7;", out)
         self.assertIn("population: 0;", out)
@@ -218,7 +218,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         )
         out = run_convert_house(src)
         self.assertEqual(out.count("item(FEAT_HOUSES"), 3)
-        self.assertIn("item(FEAT_HOUSES, item_10, 10)", out)
+        self.assertIn("item(FEAT_HOUSES, house_10, -1, HOUSE_SIZE_1X1)", out)
         self.assertIn("population: 3;", out)
         self.assertIn("probability: 0;", out)
         self.assertIn(
@@ -470,6 +470,73 @@ class HouseCallbackFlagsDeprecationTests(unittest.TestCase):
         self.assertIn("population: 140;", out)
         self.assertIn("probability: 2;", out)
         self.assertIn("minimum_lifetime: 20;", out)
+
+
+class HouseSizeMappingTests(unittest.TestCase):
+    """Default-house substitute is resolved to HOUSE_SIZE_* per external_doc/GRFSpecs/NML_List of default house properties.txt."""
+
+    def _define(self, item_id: int, substitute) -> str:
+        props = {} if substitute is None else {"substitute": substitute}
+        src = f"Define(feature=HOUSE, id={item_id}, props={props!r})"
+        return run_convert_house(src)
+
+    def _multiple(self, item_id: int, substitute) -> str:
+        props = {} if substitute is None else {"substitute": [substitute]}
+        src = f"DefineMultiple(feature=HOUSE, first_id={item_id}, count=1, props={props!r})"
+        return run_convert_house(src)
+
+    def test_substitute_seven_is_1x2(self):
+        # external doc: house 07 tall office block -> HOUSE_SIZE_1X2
+        out = self._define(8, 7)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2) {", out)
+        self.assertIn("substitute: 7;", out)
+
+    def test_substitute_twenty_is_2x2(self):
+        # external doc: house 20 -> HOUSE_SIZE_2X2
+        out = self._define(8, 20)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_2X2) {", out)
+
+    def test_substitute_seventyfour_is_2x1(self):
+        # external doc: house 74 -> HOUSE_SIZE_2X1
+        out = self._define(8, 74)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_2X1) {", out)
+
+    def test_substitute_sixty_eight_is_1x2(self):
+        # external doc: house 68 -> HOUSE_SIZE_1X2
+        out = self._define(8, 68)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2) {", out)
+
+    def test_substitute_zero_is_1x1(self):
+        # external doc: house 00 -> HOUSE_SIZE_1X1
+        out = self._define(8, 0)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X1) {", out)
+
+    def test_all_ids_minus_one(self):
+        for substitute in (0, 7, 20, 74, 99):
+            out = self._define(46, substitute)
+            self.assertIn(f"item(FEAT_HOUSES, house_46, -1", out)
+
+    def test_define_multiple_separate_sizes(self):
+        src = ("DefineMultiple(feature=HOUSE, first_id=8, count=3, props={"
+               "'substitute': [7, 20, 74], 'flags': [0, 0, 0]})")
+        out = run_convert_house(src)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2) {", out)
+        self.assertIn("item(FEAT_HOUSES, house_9, -1, HOUSE_SIZE_2X2) {", out)
+        self.assertIn("item(FEAT_HOUSES, house_10, -1, HOUSE_SIZE_2X1) {", out)
+        self.assertEqual(out.count("item(FEAT_HOUSES"), 3)
+
+    def test_unknown_substitute_no_size_with_todo(self):
+        # external doc: house 21 is N/A -> cannot determine size
+        out = self._define(8, 21)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1) {", out)
+        self.assertIn("/// TODO: Cannot determine house size for substitute 21", out)
+        self.assertIn("substitute: 21;", out)
+
+    def test_missing_substitute_no_size_with_todo(self):
+        out = self._define(8, None)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1) {", out)
+        self.assertIn("/// TODO: Cannot determine house size: substitute missing or invalid", out)
+        self.assertNotIn("substitute:", out)
 
 
 if __name__ == "__main__":

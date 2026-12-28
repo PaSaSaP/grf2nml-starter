@@ -187,11 +187,12 @@ def _generate_feature_action3(
             lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
             continue
 
-        item_name = (
-            f"industry_tile_{item_id}"
-            if feature == "FEAT_INDUSTRYTILES"
-            else f"item_{item_id}"
-        )
+        if feature == "FEAT_INDUSTRYTILES":
+            item_name = f"industry_tile_{item_id}"
+        elif feature == "FEAT_HOUSES":
+            item_name = f"house_{item_id}"
+        else:
+            item_name = f"item_{item_id}"
         lines.extend(
             [
                 _format_item_header(feature, item_name, item_id, declared_items),
