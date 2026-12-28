@@ -603,6 +603,7 @@ def generate_action3(
         dict[int, list[tuple[str, str]]],
     ] | None = None,
     house_graphics_emitted: set[int] | None = None,
+    only_item_id: int | None = None,
 ) -> str:
     if action2_nodes_by_name is None or action2_by_ref_id is None:
         action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)

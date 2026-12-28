@@ -298,7 +298,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         )
         out = run_convert_house(src)
         self.assertIn("animation_info: [ANIMATION_LOOPING, 1];", out)
-        self.assertIn("random_colours: [1, 2, 3, 4];", out)
+        self.assertIn("random_colours: [COLOUR_PALE_GREEN, COLOUR_PINK, COLOUR_YELLOW, COLOUR_RED];", out)
         self.assertIn("watched_cargo_types: [CARGO_0x03, CARGO_0x05];", out)
 
     def test_extra_flags_generation_only_todo(self):

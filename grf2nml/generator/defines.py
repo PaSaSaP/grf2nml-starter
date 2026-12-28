@@ -882,7 +882,11 @@ def _format_house_random_colours(value: object) -> tuple[str | None, str | None]
         return None, f"// TODO: Cannot decode random_colours: {value!r}"
     if any(colour > 0xFF for colour in colours):
         return None, "// TODO: random_colours bytes out of range"
-    return "[" + ", ".join(str(colour) for colour in colours) + "]", None
+    formatted = []
+    for colour in colours:
+        name = _global_constant_name(colour, "colour")
+        formatted.append(name if name is not None else str(colour))
+    return "[" + ", ".join(formatted) + "]", None
 
 
 def _format_house_animation_frames(value: object) -> tuple[str | None, str | None]:

@@ -1151,7 +1151,7 @@ def generate_replace_old_sprites(
         return "/// TODO: ReplaceOldSprites has no decodable sprite sets"
 
     valid_sets = []
-    lines = ["/// NFO Action A sprite replacements."]
+    lines = []
     for set_index, entry in enumerate(sets):
         first_sprite = entry[0]
         if first_sprite_override is not None and set_index == 0:
