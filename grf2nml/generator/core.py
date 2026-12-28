@@ -152,8 +152,8 @@ def _handle_set_description(node: Node) -> str:
 
 
 def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
-    from .defines import _prior_declared_items
-    from .action3 import generate_action3
+    from .action3 import _generate_action3_impl
+    from .inputs import Action3Inputs
 
     r = ctx.resolution
     m = ctx.mutation
@@ -173,20 +173,19 @@ def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
         else:
             r.action2_nodes_by_name = None
             r.action2_by_ref_id = None
-    return generate_action3(
-        node,
-        ctx.all_nodes,
-        declared,
-        r.action2_nodes_by_name,
-        r.action2_by_ref_id,
-        object_new_names=r.object_new_names,
-        house_graphics_data=m.house_graphics_data,
-        house_graphics_emitted=m.house_graphics_emitted,
+    inputs = Action3Inputs(
+        node=node,
+        all_nodes=ctx.all_nodes,
+        declared_items=declared,
+        resolution=r,
+        mutation=m,
     )
+    return _generate_action3_impl(inputs)
 
 
 def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -> str:
-    from .switches import generate_switch
+    from .switches import _generate_switch_impl
+    from .inputs import SwitchInputs
 
     r = ctx.resolution
     s = ctx.sprite
@@ -227,19 +226,23 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
             r.action2_nodes_by_name = None
             r.action2_by_ref_id = None
 
-    return generate_switch(
-        node,
-        contexts,
-        ctx.cargo_labels,
-        r.action2_nodes_by_name,
-        r.action2_by_ref_id,
+    # Store callback contexts for the switch impl (used by _build_switch_context)
+    if contexts is not None and node.name:
+        if r.switch_callback_contexts is None:
+            r.switch_callback_contexts = {}
+        r.switch_callback_contexts[node.name] = contexts if isinstance(contexts, dict) else r.switch_callback_contexts.get(node.name)
+
+    inputs = SwitchInputs(
+        node=node,
+        cargo_labels=ctx.cargo_labels,
+        resolution=r,
         size_config=ctx.size_overrides,
+        callback_variable_contexts=contexts,
         callback_names=callback_names,
-        object_new_names=r.object_new_names,
-        naming_diagnostics=r.switch_naming_diagnostics,
         acceptance_cargo_ids=acceptance_cargo_ids,
         production_cargo_ids=production_cargo_ids,
     )
+    return _generate_switch_impl(inputs)
 
 
 def _handle_random_switch(node: Node, ctx: NodeBuildContext) -> str:

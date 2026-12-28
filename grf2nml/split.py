@@ -22,7 +22,6 @@ from pathlib import Path
 from .parser import Node, get_arguments
 from .project_logging import get_logger
 from .generator import (
-    generate_action3,
     generate_node,
 )
 from .generator.action3 import (
@@ -34,10 +33,16 @@ from .generator.action3 import (
     _extract_names_from_ast,
     _extract_names_from_code,
     _feature,
+    _feature_abbreviation,
+    _generate_action3_impl,
+    _is_current_callback_expression,
     _iter_reference_edges,
     _parse_eval,
     _reference_targets_in_ast,
+    _reference_targets_in_text,
 )
+from .generator.inputs import Action3Inputs
+from .generator.node_context import MutationContext, ResolutionContext
 from .generator.references import (
     build_action2_maps,
     build_reference_maps,
@@ -770,16 +775,24 @@ def _generate_element_content(
             return ""
 
         if kind in {"action3", "industry", "industry_tile"}:
-            return generate_action3(
-            node, all_nodes,
-            declared_items=declared_items,
-            action2_nodes_by_name=ctx.action2_nodes_by_name,
-            action2_by_ref_id=ctx.action2_by_ref_id,
-            object_new_names=ctx.object_new_names,
-            house_graphics_data=ctx.house_graphics_data,
-            house_graphics_emitted=set(),
-            only_item_id=element.sub_id,
-        )
+            resolution = ResolutionContext(
+                action2_nodes_by_name=ctx.action2_nodes_by_name,
+                action2_by_ref_id=ctx.action2_by_ref_id,
+                object_new_names=ctx.object_new_names,
+            )
+            mutation = MutationContext(
+                house_graphics_data=ctx.house_graphics_data,
+                house_graphics_emitted=set(),
+            )
+            inputs = Action3Inputs(
+                node=node,
+                all_nodes=all_nodes,
+                declared_items=declared_items,
+                resolution=resolution,
+                mutation=mutation,
+                only_item_id=element.sub_id,
+            )
+            return _generate_action3_impl(inputs)
 
     return generate_node(
         node, all_nodes,

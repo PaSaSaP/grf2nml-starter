@@ -20,7 +20,8 @@ from .references import (
 )
 from ..project_logging import get_logger, Progress
 from ..parser import Node, get_arguments
-from .switches import _switch_range_bounds
+from .inputs import Action3Inputs
+from .node_context import MutationContext, ResolutionContext
 
 from .action3_analysis import (
     _action3_dispatcher,
@@ -526,20 +527,20 @@ def _generate_cargo_action3(
     return _mark_generator_comments("\n".join(lines))
 
 
-def generate_action3(
-    node: Node,
-    all_nodes: list[Node],
-    declared_items: set[tuple[str, str]] | None = None,
-    action2_nodes_by_name: dict[str, Node] | None = None,
-    action2_by_ref_id: dict[int, list[str]] | None = None,
-    object_new_names: dict[str, str] | None = None,
-    house_graphics_data: tuple[
-        dict[int, tuple[int, str]],
-        dict[int, list[tuple[str, str]]],
-    ] | None = None,
-    house_graphics_emitted: set[int] | None = None,
-    only_item_id: int | None = None,
-) -> str:
+def _generate_action3_impl(inputs) -> str:
+    node = inputs.node
+    all_nodes = inputs.all_nodes
+    declared_items = inputs.declared_items
+    resolution = inputs.resolution
+    mutation = inputs.mutation
+    only_item_id = inputs.only_item_id
+
+    action2_nodes_by_name = resolution.action2_nodes_by_name if resolution is not None else None
+    action2_by_ref_id = resolution.action2_by_ref_id if resolution is not None else None
+    object_new_names = resolution.object_new_names if resolution is not None else None
+    house_graphics_data = mutation.house_graphics_data if mutation is not None else None
+    house_graphics_emitted = mutation.house_graphics_emitted if mutation is not None else None
+
     if action2_nodes_by_name is None or action2_by_ref_id is None:
         action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
     nodes_by_name = action2_nodes_by_name
@@ -727,3 +728,40 @@ def generate_action3(
         lines.extend(["    }", "}"])
 
     return _mark_generator_comments("\n".join(lines))
+
+def generate_action3(
+    node: Node,
+    all_nodes: list[Node],
+    declared_items: set[tuple[str, str]] | None = None,
+    action2_nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
+    object_new_names: dict[str, str] | None = None,
+    house_graphics_data: tuple[
+        dict[int, tuple[int, str]],
+        dict[int, list[tuple[str, str]]],
+    ] | None = None,
+    house_graphics_emitted: set[int] | None = None,
+    only_item_id: int | None = None,
+) -> str:
+    """Publiczny wrapper zachowujący dotychczasową sygnaturę."""
+    from .inputs import Action3Inputs
+    from .node_context import MutationContext, ResolutionContext
+
+    resolution = ResolutionContext(
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        object_new_names=object_new_names,
+    )
+    mutation = MutationContext(
+        house_graphics_data=house_graphics_data,
+        house_graphics_emitted=house_graphics_emitted,
+    )
+    inputs = Action3Inputs(
+        node=node,
+        all_nodes=all_nodes,
+        declared_items=declared_items,
+        resolution=resolution,
+        mutation=mutation,
+        only_item_id=only_item_id,
+    )
+    return _generate_action3_impl(inputs)

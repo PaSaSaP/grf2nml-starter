@@ -823,19 +823,21 @@ def _build_switch_output(
     return _mark_generator_comments("\n".join(lines))
 
 
-def generate_switch(
-    node: Node,
-    callback_variable_contexts: dict[str, str] | None = None,
-    cargo_labels=None,
-    action2_nodes_by_name: dict[str, Node] | None = None,
-    action2_by_ref_id: dict[int, list[str]] | None = None,
-    size_config=None,
-    callback_names: frozenset[str] | None = None,
-    object_new_names: dict[str, str] | None = None,
-    naming_diagnostics: dict[str, str] | None = None,
-    acceptance_cargo_ids: list[int] | None = None,
-    production_cargo_ids: list[int] | None = None,
-) -> str:
+def _generate_switch_impl(inputs) -> str:
+    node = inputs.node
+    resolution = inputs.resolution
+    cargo_labels = inputs.cargo_labels
+    size_config = inputs.size_config
+    acceptance_cargo_ids = inputs.acceptance_cargo_ids
+    production_cargo_ids = inputs.production_cargo_ids
+    callback_variable_contexts = inputs.callback_variable_contexts
+
+    action2_nodes_by_name = resolution.action2_nodes_by_name if resolution is not None else None
+    action2_by_ref_id = resolution.action2_by_ref_id if resolution is not None else None
+    callback_names = inputs.callback_names
+    object_new_names = resolution.object_new_names if resolution is not None else None
+    naming_diagnostics = resolution.switch_naming_diagnostics if resolution is not None else None
+
     ctx = _build_switch_context(
         node,
         callback_variable_contexts,
@@ -927,3 +929,40 @@ def generate_switch(
         ctx.default_node,
         switch_notes,
     )
+
+def generate_switch(
+    node: Node,
+    callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels=None,
+    action2_nodes_by_name: dict[str, Node] | None = None,
+    action2_by_ref_id: dict[int, list[str]] | None = None,
+    size_config=None,
+    callback_names: frozenset[str] | None = None,
+    object_new_names: dict[str, str] | None = None,
+    naming_diagnostics: dict[str, str] | None = None,
+    acceptance_cargo_ids: list[int] | None = None,
+    production_cargo_ids: list[int] | None = None,
+) -> str:
+    """Publiczny wrapper zachowujący dotychczasową sygnaturę."""
+    from .inputs import SwitchInputs
+    from .node_context import ResolutionContext
+
+    resolution = ResolutionContext(
+        switch_callback_contexts=callback_variable_contexts,
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        switch_callback_names=callback_names,
+        object_new_names=object_new_names,
+        switch_naming_diagnostics=naming_diagnostics,
+    )
+    inputs = SwitchInputs(
+        node=node,
+        cargo_labels=cargo_labels,
+        resolution=resolution,
+        size_config=size_config,
+        callback_variable_contexts=callback_variable_contexts,
+        callback_names=callback_names,
+        acceptance_cargo_ids=acceptance_cargo_ids,
+        production_cargo_ids=production_cargo_ids,
+    )
+    return _generate_switch_impl(inputs)
