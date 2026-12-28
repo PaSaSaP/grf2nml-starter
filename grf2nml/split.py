@@ -44,6 +44,7 @@ from .generator.references import (
     is_referenceable_node,
     resolve_action2_name,
 )
+from .generator.sprites_internal import _action1_counts
 
 logger = get_logger("split")
 
@@ -488,12 +489,7 @@ def _sprite_ref_to_action1_deps(
                 c_feature = _feature(c_args.get("feature", "UNKNOWN"))
                 if feature_str is not None and c_feature != feature_str:
                     continue
-                counts = None
-                try:
-                    from .generator.sprites import _action1_counts
-                    counts = _action1_counts(candidate)
-                except Exception:
-                    counts = None
+                counts = _action1_counts(candidate)
                 if counts is None:
                     continue
                 set_count, _sprite_count = counts
