@@ -8,7 +8,7 @@ from .ast_helpers import _ast_integer
 from .callback_results import apply_callback_return_codes
 from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
-from .defines import _format_item_header
+from .defines import _build_house_slave_map, _format_item_header
 from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
 from .references import (
     build_action2_maps,
@@ -264,6 +264,254 @@ def _generate_feature_action3(
     return _mark_generator_comments("\n".join(lines))
 
 
+class HouseGraphicsConflictError(ValueError):
+    """Raised when a slave default would overwrite a master graphics slot."""
+
+
+def _build_house_graphics_data(
+    all_nodes: list[Node],
+    nodes_by_name: dict[str, Node],
+    action2_by_ref_id: dict[int, list[str]],
+    object_new_names: dict[str, str] | None,
+) -> tuple[dict[int, tuple[int, str]], dict[int, list[tuple[str, str]]]]:
+    """Build slave mappings and per-ID graphics entries for FEAT_HOUSES.
+
+    Entries are kept as ordered ``(callback, target)`` pairs, mirroring the
+    lines that :func:`_generate_feature_action3` would emit. This lets slave
+    defaults be merged into a master block without touching generated text.
+    """
+    slave_map = _build_house_slave_map(all_nodes)
+    entries: dict[int, list[tuple[str, str]]] = {}
+    callback_names = ACTION3_CALLBACK_NAMES.get("FEAT_HOUSES", {})
+
+    for node in all_nodes:
+        if node.kind != "Action3":
+            continue
+        args = get_arguments(node)
+        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+            continue
+        ids = args.get("ids", [])
+        if not isinstance(ids, (list, tuple)) or not ids:
+            continue
+
+        dispatcher = _action3_dispatcher(node, "FEAT_HOUSES", nodes_by_name)
+        per_id: list[tuple[str, str]] = []
+        if args.get("wagon_override") is True:
+            per_id.append(
+                (
+                    "__comment__",
+                    "// TODO: FEAT_HOUSES wagon overrides are unsupported",
+                )
+            )
+        if args.get("maps") not in ({}, None):
+            per_id.append(
+                (
+                    "__comment__",
+                    "// TODO: FEAT_HOUSES Action3 maps are unsupported",
+                )
+            )
+        if dispatcher is None:
+            default_node = next(
+                (
+                    keyword.value
+                    for keyword in node.call.keywords
+                    if keyword.arg == "default"
+                ),
+                None,
+            )
+            if default_node is None:
+                per_id.append(
+                    (
+                        "__comment__",
+                        "// TODO: FEAT_HOUSES Action3 has no default target",
+                    )
+                )
+            else:
+                default_target = _action3_target(
+                    default_node,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    object_new_names,
+                )
+                if default_target.startswith("// TODO:"):
+                    per_id.append(("__comment__", default_target))
+                else:
+                    per_id.append(("default", default_target))
+        else:
+            dispatcher_name, callback_ranges, dispatcher_default = dispatcher
+            per_id.append(
+                (
+                    "__comment__",
+                    f"/// Callback entries expanded from Action2 dispatcher "
+                    f"{dispatcher_name}.",
+                )
+            )
+            for key_node, target_node in callback_ranges:
+                callback_id = _ast_integer(key_node)
+                if callback_id is None:
+                    per_id.append(
+                        (
+                            "__comment__",
+                            "// TODO: Unsupported callback range "
+                            f"{ast.unparse(key_node)}",
+                        )
+                    )
+                    continue
+                callback_name = callback_names.get(callback_id)
+                if callback_name is None:
+                    per_id.append(
+                        (
+                            "__comment__",
+                            f"// TODO: No unique NML callback name for "
+                            f"FEAT_HOUSES callback ID 0x{callback_id:X}",
+                        )
+                    )
+                    continue
+                target = _action3_target(
+                    target_node,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    object_new_names,
+                )
+                target = apply_callback_return_codes(
+                    target, {callback_name}
+                )
+                per_id.append((callback_name, target))
+            if dispatcher_default is not None:
+                item_default = _action3_target(
+                    dispatcher_default,
+                    nodes_by_name,
+                    action2_by_ref_id,
+                    object_new_names,
+                )
+                per_id.append(("default", item_default))
+
+        for item_id in ids:
+            if not isinstance(item_id, int) or isinstance(item_id, bool):
+                continue
+            existing = entries.get(item_id)
+            if existing is None:
+                entries[item_id] = list(per_id)
+                continue
+            existing_keys = {key for key, _ in existing}
+            for key, target in per_id:
+                if key == "__comment__":
+                    continue
+                if key in existing_keys:
+                    continue
+                existing.append((key, target))
+                existing_keys.add(key)
+
+    return slave_map, entries
+
+
+def _build_house_master_block(
+    master_id: int,
+    entries: dict[int, list[tuple[str, str]]],
+    slave_map: dict[int, tuple[int, str]],
+    declared_items: set[tuple[str, str]] | None,
+    mark_declared: bool = True,
+) -> str | None:
+    """Build one graphics block for a house master, including slave defaults."""
+    master_entries = list(entries.get(master_id, []))
+    occupied = {key for key, _ in master_entries if key != "__comment__"}
+
+    slave_defaults: list[tuple[str, str]] = []
+    for slave_id, (slave_master, slot) in slave_map.items():
+        if slave_master != master_id:
+            continue
+        slave_entries = entries.get(slave_id, [])
+        default_entry = next(
+            (entry for entry in slave_entries if entry[0] == "default"),
+            None,
+        )
+        if default_entry is None:
+            continue
+        if slot in occupied:
+            raise HouseGraphicsConflictError(
+                f"House graphics conflict: house {master_id} already defines "
+                f"{slot}, cannot merge default from house {slave_id}"
+            )
+        occupied.add(slot)
+        slave_defaults.append((slot, default_entry[1]))
+
+    if not master_entries and not slave_defaults:
+        return None
+
+    slot_order = {
+        "graphics_east": 0,
+        "graphics_west": 1,
+        "graphics_south": 2,
+    }
+    slave_defaults.sort(
+        key=lambda entry: slot_order.get(entry[0], 99)
+    )
+    merged = master_entries + slave_defaults
+
+    master_key = ("FEAT_HOUSES", str(master_id))
+    if declared_items is not None and master_key in declared_items:
+        header = f"item(FEAT_HOUSES, house_{master_id}) {{"
+    else:
+        header = f"item(FEAT_HOUSES, house_{master_id}, {master_id}) {{"
+        if mark_declared and declared_items is not None:
+            declared_items.add(master_key)
+
+    lines = [header, "    graphics {"]
+    for key, target in merged:
+        if key == "__comment__":
+            lines.append(f"        {target}")
+        else:
+            lines.append(f"        {key}: {target}")
+    lines.extend(["    }", "}"])
+    return "\n".join(lines)
+
+
+def _generate_house_action3(
+    args: dict[str, object],
+    declared_items: set[tuple[str, str]] | None,
+    slave_map: dict[int, tuple[int, str]],
+    entries: dict[int, list[tuple[str, str]]],
+    emitted_masters: set[int],
+) -> str:
+    ids = args.get("ids", [])
+    if not isinstance(ids, (list, tuple)) or not ids:
+        return "/// TODO: FEAT_HOUSES Action3 has no decodable IDs"
+
+    ordered_masters: list[int] = []
+    current_ids = {
+        item_id
+        for item_id in ids
+        if isinstance(item_id, int) and not isinstance(item_id, bool)
+    }
+    for item_id in ids:
+        if not isinstance(item_id, int) or isinstance(item_id, bool):
+            continue
+        master_id, _ = slave_map.get(item_id, (item_id, None))
+        if master_id in emitted_masters or master_id in ordered_masters:
+            continue
+        ordered_masters.append(master_id)
+
+    chunks: list[str] = []
+    for master_id in ordered_masters:
+        if master_id in emitted_masters:
+            continue
+        block = _build_house_master_block(
+            master_id,
+            entries,
+            slave_map,
+            declared_items,
+            mark_declared=(master_id in current_ids),
+        )
+        if block is None:
+            continue
+        emitted_masters.add(master_id)
+        chunks.append(block)
+
+    if not chunks:
+        return ""
+    return _mark_generator_comments("\n".join(chunks))
+
+
 def _generate_cargo_action3(
     node: Node,
     args: dict[str, object],
@@ -343,6 +591,11 @@ def generate_action3(
     action2_nodes_by_name: dict[str, Node] | None = None,
     action2_by_ref_id: dict[int, list[str]] | None = None,
     object_new_names: dict[str, str] | None = None,
+    house_graphics_data: tuple[
+        dict[int, tuple[int, str]],
+        dict[int, list[tuple[str, str]]],
+    ] | None = None,
+    house_graphics_emitted: set[int] | None = None,
 ) -> str:
     if action2_nodes_by_name is None or action2_by_ref_id is None:
         action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
@@ -357,6 +610,24 @@ def generate_action3(
 
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
+    if feature == "FEAT_HOUSES":
+        if house_graphics_data is None:
+            house_graphics_data = _build_house_graphics_data(
+                all_nodes,
+                nodes_by_name,
+                action2_by_ref_id,
+                object_new_names,
+            )
+        slave_map, entries = house_graphics_data
+        if house_graphics_emitted is None:
+            house_graphics_emitted = set()
+        return _generate_house_action3(
+            args,
+            declared_items,
+            slave_map,
+            entries,
+            house_graphics_emitted,
+        )
     if feature == "FEAT_INDUSTRYTILES":
         dispatcher = _action3_dispatcher(
             node,

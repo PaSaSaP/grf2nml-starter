@@ -69,6 +69,11 @@ def generate_node(
     name_to_industry: dict[str, int] | None = None,
     production_callback_diagnostics: dict[str, object] | None = None,
     modify_sprites: list[dict] | None = None,
+    house_graphics_data: tuple[
+        dict[int, tuple[int, str]],
+        dict[int, list[tuple[str, str]]],
+    ] | None = None,
+    house_graphics_emitted: set[int] | None = None,
 ) -> str:
     from .comments import generate_stub
 
@@ -135,6 +140,8 @@ def generate_node(
             action2_nodes_by_name,
             action2_by_ref_id,
             object_new_names=object_new_names,
+            house_graphics_data=house_graphics_data,
+            house_graphics_emitted=house_graphics_emitted,
         )
 
     if kind == "Switch":

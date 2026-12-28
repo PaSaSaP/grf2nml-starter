@@ -22,7 +22,12 @@ from .generator import (
     generate_stub,
     sorted_sprite_numbers,
 )
-from .generator.action3 import _action3_dispatcher, _feature, _is_current_callback_expression
+from .generator.action3 import (
+    _action3_dispatcher,
+    _build_house_graphics_data,
+    _feature,
+    _is_current_callback_expression,
+)
 from .generator.ast_helpers import _ast_integer
 from .generator.defines import _decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
@@ -772,6 +777,13 @@ def convert(
         len(object_new_names),
     )
     action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
+    house_graphics_data = _build_house_graphics_data(
+        tree_nodes,
+        action2_nodes_by_name,
+        action2_by_ref_id,
+        object_new_names,
+    )
+    house_graphics_emitted: set[int] = set()
 
     # Etap 3.25: powiązanie callbacków produkcji z definicjami branży.
     # Buduj mapę industry_id -> {production_cargo_ids, acceptance_cargo_ids}
@@ -928,6 +940,8 @@ def convert(
                 name_to_industry=name_to_industry,
                 production_callback_diagnostics=production_callback_diagnostics,
                 modify_sprites=modify_sprites,
+                house_graphics_data=house_graphics_data,
+                house_graphics_emitted=house_graphics_emitted,
             )
             consumed_node_indices.add(index)
         # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
@@ -962,6 +976,8 @@ def convert(
                 industry_cargos=industry_cargos,
                 name_to_industry=name_to_industry,
                 production_callback_diagnostics=production_callback_diagnostics,
+                house_graphics_data=house_graphics_data,
+                house_graphics_emitted=house_graphics_emitted,
             )
         if chunk:
             chunks.append(chunk)

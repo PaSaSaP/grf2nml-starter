@@ -101,7 +101,7 @@ def run_generate_house(source: str, cargo_table=None) -> str:
 
 
 HOUSE_PROPS = {
-    "substitute": [7, 8],
+    "substitute": [7, 9],
     "flags": [8, 0],
     "availability_years": [65340, 65340],
     "population": [140, 0],
@@ -133,10 +133,10 @@ class HouseDefineMultipleTests(unittest.TestCase):
         src = f"DefineMultiple(feature=HOUSE, first_id=8, count=2, props={HOUSE_PROPS!r})"
         out = run_convert_house(src)
         self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2)", out)
-        self.assertIn("item(FEAT_HOUSES, house_9, -1)", out)
+        self.assertIn("item(FEAT_HOUSES, house_9, -1, HOUSE_SIZE_1X1)", out)
         self.assertEqual(out.count("item(FEAT_HOUSES"), 2)
         self.assertIn("substitute: 7;", out)
-        self.assertIn("substitute: 8;", out)
+        self.assertIn("substitute: 9;", out)
         self.assertIn("years_available: [1980, 2175];", out)
         self.assertIn(
             "availability_mask: [bitmask(TOWNZONE_INNER_SUBURB), "
@@ -201,7 +201,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
     def test_larger_count_per_index(self):
         src = (
             "DefineMultiple(feature=HOUSE, first_id=8, count=3, props={"
-            "'substitute': [7, 8, 9], 'flags': [0, 0, 0], "
+            "'substitute': [7, 10, 9], 'flags': [0, 0, 0], "
             "'availability_years': [65340, 65340, 65340], "
             "'population': [1, 2, 3], 'mail_mult': [0, 0, 0], "
             "'passengers_acceptance': [3, 3, 3], "
@@ -258,7 +258,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
     def test_building_flags_order_independent(self):
         src = (
             "DefineMultiple(feature=HOUSE, first_id=35, count=1, props={"
-            "'substitute': [35], "
+            "'substitute': [30], "
             "'extra_flags': [0x0E], "
             "'flags': [0xE2]})"
         )
@@ -304,7 +304,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
     def test_extra_flags_generation_only_todo(self):
         src = (
             "DefineMultiple(feature=HOUSE, first_id=33, count=1, props={"
-            "'substitute': [33], 'flags': [0], 'extra_flags': [0x01]})"
+            "'substitute': [30], 'flags': [0], 'extra_flags': [0x01]})"
         )
         out = run_convert_house(src)
         self.assertIn("TODO: Unsupported house extra_flags bit 0x01", out)
@@ -313,7 +313,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
     def test_flags_unknown_high_bit_todo(self):
         src = (
             "DefineMultiple(feature=HOUSE, first_id=34, count=1, props={"
-            "'substitute': [34], 'flags': [0x100], 'extra_flags': [0]})"
+            "'substitute': [30], 'flags': [0x100], 'extra_flags': [0]})"
         )
         out = run_convert_house(src)
         self.assertIn("TODO: Unknown house flags bits: 0x100", out)

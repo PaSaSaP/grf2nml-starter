@@ -1153,6 +1153,23 @@ def _format_house_accepted_cargo_lines(
     return lines_for(entries_text, todo)
 
 
+# Substitute IDs that are additional tiles of multi-tile houses (old_houses).
+# Key = size code (0 = 1x1 standalone, 2 = 2x1, 3 = 1x2, 4 = 2x2).
+old_houses = {
+    0: set(),  # 1x1 standalone houses
+    2: {74, 76, 87},  # 2x1
+    3: {7, 66, 68, 99},  # 1x2
+    4: {20, 32, 40},  # 2x2
+}
+
+# Flat set of all additional-tile slave IDs (for quick membership test).
+_OLD_HOUSE_ADDITIONAL_TILES = {
+    slave_id
+    for master_ids in old_houses.values()
+    for master_id in master_ids
+    for slave_id in range(master_id + 1, master_id + (4 if old_houses[4] and master_id in old_houses[4] else 2))
+}
+
 DEFAULT_HOUSE_SIZES = {
     "00": "HOUSE_SIZE_1X1",
     "01": "HOUSE_SIZE_1X1",
@@ -1240,6 +1257,89 @@ DEFAULT_HOUSE_SIZES = {
     "98": "HOUSE_SIZE_1X1",
     "99": "HOUSE_SIZE_1X2",
 }
+
+# Master substitute IDs for multi-tile houses, derived from old_houses.
+_HOUSE_MASTER_SUBSTITUTES = {
+    master_id for master_ids in old_houses.values() for master_id in master_ids
+}
+
+
+def _build_house_slave_map(
+    all_nodes: list[Node],
+) -> dict[int, tuple[int, str]]:
+    """Map FEAT_HOUSES slave item IDs to (master ID, graphics slot).
+
+    Slave records are recognised with the same additional-tile substitute IDs
+    as :func:`generate_define_multiple` uses. The master is the nearest
+    preceding non-slave entry in the same DefineMultiple whose substitute is a
+    known multi-tile master, so the relationship comes from the record order
+    in the multi-tile house definition.
+    """
+    slaves: dict[int, tuple[int, str]] = {}
+    for node in all_nodes:
+        if node.kind != "DefineMultiple":
+            continue
+        args = get_arguments(node)
+        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+            continue
+        first_id = args.get("first_id")
+        count = args.get("count")
+        props = args.get("props", {})
+        if not isinstance(first_id, int) or isinstance(first_id, bool):
+            continue
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            continue
+        if not isinstance(props, dict):
+            continue
+        substitutes = props.get("substitute")
+        if not isinstance(substitutes, list) or len(substitutes) != count:
+            continue
+
+        entries = [
+            (first_id + index, substitutes[index])
+            for index in range(count)
+        ]
+        for index, (item_id, substitute) in enumerate(entries):
+            if not isinstance(substitute, int) or isinstance(substitute, bool):
+                continue
+            if substitute not in _OLD_HOUSE_ADDITIONAL_TILES:
+                continue
+
+            master_id = None
+            master_substitute = None
+            for back in range(index - 1, -1, -1):
+                candidate_id, candidate_substitute = entries[back]
+                if (
+                    not isinstance(candidate_substitute, int)
+                    or isinstance(candidate_substitute, bool)
+                ):
+                    continue
+                if candidate_substitute in _OLD_HOUSE_ADDITIONAL_TILES:
+                    continue
+                if candidate_substitute not in _HOUSE_MASTER_SUBSTITUTES:
+                    continue
+                master_id = candidate_id
+                master_substitute = candidate_substitute
+                break
+            if master_id is None:
+                continue
+
+            size = DEFAULT_HOUSE_SIZES.get(
+                str(master_substitute).zfill(2)
+            )
+            slot = None
+            if size == "HOUSE_SIZE_2X2":
+                slot = {
+                    1: "graphics_east",
+                    2: "graphics_west",
+                    3: "graphics_south",
+                }.get(substitute - master_substitute)
+            elif size in {"HOUSE_SIZE_1X2", "HOUSE_SIZE_2X1"}:
+                if substitute - master_substitute == 1:
+                    slot = "graphics_south"
+            if slot is not None:
+                slaves[item_id] = (master_id, slot)
+    return slaves
 
 
 def _generate_house_define(
@@ -2391,6 +2491,13 @@ def generate_define_multiple(
             item_props = {}
             for key, value in props_raw.items():
                 item_props[key] = value[index]
+            # For FEAT_HOUSES, skip records whose substitute is an additional
+            # tile of a multi-tile house (per old_houses mapping).
+            if feature == "FEAT_HOUSES":
+                sub = item_props.get("substitute")
+                if isinstance(sub, int) and not isinstance(sub, bool):
+                    if sub in _OLD_HOUSE_ADDITIONAL_TILES:
+                        continue
             # Build source string and parse to a Define node.
             props_repr = repr(item_props)
             source = (
