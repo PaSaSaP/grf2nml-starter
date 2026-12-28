@@ -59,12 +59,13 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/action3.py` | Action3 -> graphics/callbacks | `generate_action3()`, `_action3_target()`, `_action3_dispatcher()`, callback-context collection (`_collect_switch_callback_contexts`, `_collect_switch_callback_names`, `_collect_object_callback_names`, `_build_object_new_names`) | production |
 | `generator/switches.py` | Switch -> NML switch | `generate_switch()`, comparison-switch optimization, var->64 rewrite, percentage scaling | production |
 | `generator/random_switches.py` | RandomSwitch -> NML random_switch | `generate_random_switch()` | production |
-| `generator/sprites.py` | Sprites/layouts/ActionA | `generate_action1()` (spriteset), `generate_sprite_layout()` (spritelayout), `generate_replace_old_sprites()` (replace/alternative_sprites), FileSprite parsing | production |
+| `generator/sprites.py` | Sprites/layouts/ActionA facade | Re-exports `generate_action1()`, `generate_replace_old_sprites()`, `generate_sprite_layout()`, `FileSpriteInfo` from `sprite_action1.py`, `sprite_files.py`, `sprite_layout.py`; preserves `from .sprites import ...` paths | production |
+| `generator/sprite_action1.py` | Action1 spritesets | `generate_action1()`, `_Action1Entry`, `_action1_counts`, Action1 index building | production |
+| `generator/sprite_files.py` | FileSprite / ReplaceOldSprites | `generate_replace_old_sprites()`, `FileSpriteInfo`, `_file_sprite_info`, `_image_file_paths`, `_render_file_sprite`, `_sprite_helpers` | production |
 | `generator/variables.py` | Var spec -> NML var/getbits | `_format_var_inner()`, `_format_var_expression()`, VA2/Action2 table lookup, persistent/temp/parameter storage reads | production |
 | `generator/expressions.py` | Expression formatting | `_format_switch_expression()`, `_format_contextual_constant()`, `_format_expression_constants()`, pseudo-operator handling | production |
 | `generator/references.py` | Action2 reference resolution | `build_action2_maps()`, `resolve_action2_name()`, `is_action2_node()` | production |
 | `generator/loader.py` | Vendored table loading | Loads `global_constants.py`, `action2_variables.py`, `va2_variables.py`, `action3_callbacks.py` from `grf2nml/generator/data/` via AST (no execution) | production |
-| `generator/constants.py` | Static mapping data | `FEATURE_NAMES`, `ACTION3_FEATURE_NAMES`, `DEFINE_PROPERTY_MAP`, `INDUSTRY_*_MAP/FLAGS`, `BITMASK_PROPERTIES`, `CARGO_ACCEPTANCE_PROPERTIES`, `CONSTANT_CONTEXT_PREFIXES`, `VARIABLE_CONSTANT_CONTEXTS`, `SOURCE_ZOOM_LEVELS`, `GLOBAL_SPRITE_NAMES`, `SPRITE_PALETTE_NAMES`, `ACTION2_FEATURE_PARENTS`, `FEATURE_ABBREVIATIONS` | production |
 | `generator/callback_results.py` | Callback return-code constants | `CALLBACK_RESULT_CODES`, `callback_return_constant()`, `apply_callback_return_codes()` — numeric->named constant mapping | production |
 | `generator/bitmask.py` | Bitmask formatting | `_format_bitmask()`, `_decode_random_sounds()` | production |
 | `generator/global_variables.py` | Global var resolution | `resolve_global_var()` — maps var id/start/mask to NML global names (current_month, climate, etc.) | production |
@@ -75,7 +76,19 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/action3_analysis.py` | Action3 analysis/naming | analysis/naming helpers moved out of action3.py; re-exported | production |
 | `generator/expressions_internal.py` | Expression formatting internals | leaf helpers moved out of expressions.py; re-exported | production |
 | `generator/defines_compute.py` | Compute-parameter (GRM) generation | compute-parameter helpers + `generate_compute_parameters()` moved out of defines.py; re-exported | production |
-| `generator/sprites_internal.py` | Sprite helpers | file/Action1 sprite helpers + dataclasses moved out of sprites.py; re-exported | production |
+| `generator/sprite_layout.py` | Sprite layouts | `generate_sprite_layout()`, `generate_spriteset_for_layout()`, `_render_layout_part()`, `_render_coordinate_fields()`, ExtendedSpriteLayout offset calculation | production |
+| `generator/define_core.py` | Define core | `generate_define()` core: cargo acceptance, tile acceptance entries | production |
+| `generator/expression_context.py` | Expression context | `_constant_context_for_expression()`, `_context_from_target()`, `_context_from_var_spec()` | production |
+| `generator/house_define.py` | House defines | `_format_house_accepted_cargo_lines()`, house property formatting | production |
+| `generator/industry_define.py` | Industry defines | Industry-specific define property blocks | production |
+| `generator/cargo_define.py` | Cargo define helpers | `_format_cargo_id()`, cargo label formatting | production |
+| `generator/production_callback.py` | Production callbacks | `generate_industry_production_callback()` versions 0/1/2 | production |
+| `generator/action79.py` | Action 7/9 | `build_label_sprite_map()`, `build_sprite_index()`, `sorted_sprite_numbers()`, `generate_if_action()`, `generate_label_action()` | production |
+| `generator/error_messages.py` | Error messages | `generate_error_message()` | production |
+| `generator/expression_format.py` | Expression formatting | `_format_switch_expression()`, expression helpers | production |
+| `generator/expression_stores.py` | Expression stores | Store-condition switch expression helpers | production |
+| `generator/inputs.py` | Input handling | Input parsing and normalization | production |
+| `generator/node_context.py` | Node context | Node context tracking | production |
 
 ### 1.2 Test files (`grf2nml/tests/`)
 
@@ -190,7 +203,7 @@ flowchart TD
 
 ### 2.7 Module companions (split)
 
-Large modules were split into a companion module while preserving the public API via re-exports; generated NML output is byte-identical. Companions: `callback_graph.py` (callback analysis, from converter.py), `generator/action3_analysis.py` (Action3 analysis/naming, from action3.py), `generator/expressions_internal.py` (expression leaf helpers, from expressions.py), `generator/defines_compute.py` (compute-parameter/GRM helpers, from defines.py), `generator/sprites_internal.py` (file/Action1 sprite helpers + dataclasses, from sprites.py). Companions are self-contained (no import back into the original module).
+Large modules were split into companion modules while preserving the public API via re-exports; generated NML output is byte-identical. Companions: `callback_graph.py` (callback analysis, from converter.py), `generator/action3_analysis.py` (Action3 analysis/naming, from action3.py), `generator/expressions_internal.py` (expression leaf helpers, from expressions.py), `generator/defines_compute.py` (compute-parameter/GRM helpers, from defines.py). Sprite code was split into `generator/sprite_action1.py` (Action1 spritesets), `generator/sprite_files.py` (FileSprite/ReplaceOldSprites), and `generator/sprite_layout.py` (sprite layouts), re-exported through the `generator/sprites.py` facade. Companions are self-contained (no import back into the original module).
 
 ---
 
@@ -211,9 +224,9 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | Action0 house building flags (property 09) | `defines.py` `_format_house_building_flags` | `building_flags: bitmask(...)` | Named flags HOUSE_FLAG_NOT_SLOPED/ANIMATE/CHURCH/STADIUM (bits 1,5,6,7); size bits (0x01/0x04/0x08/0x10) excluded, go to item() 4th arg via substitute; undocumented bits -> TODO; no flags -> property omitted. |
 | Action0 house probability (property 18) | `defines.py` `_format_house_probability` | `probability: <float>` | NewGRF byte value divided by 16.0, emitted as float (e.g. 32 -> 2.0, 1 -> 0.0625); no clamping/rounding; HOUSE only. |
 | Action0 generic property map (substitute_type, land_shape_flags, anim_speed, cb25_triggers, flags) | `defines.py` via `DEFINE_PROPERTY_MAP` | `substitute`, `land_shape_flags`, `animation_speed`, `animation_triggers`, `special_flags` | One-to-one only; unknown props -> TODO. |
-| Action1 (set_count, sprite_count, first_set, FileSprite helpers) | `generator/sprites.py` `generate_action1()` | `spriteset(name, default_file) { [x,y,w,h,xofs,yofs,flags,file,mask] }` | Implemented for 8bpp ZOOM_NORMAL only; others -> TODO. |
-| SpriteRef (id, is_global, pal, use_recolour, always_transparent, no_transparent) | `sprites.py` `_sprite_ref_output()` | sprite name or `GROUNDSPRITE_*` + `recolour_mode`/`palette`/`always_draw` | Implemented; non-global refs resolved to preceding Action1 spriteset. |
-| Basic/Extended SpriteLayout (ground, building/buildings) | `sprites.py` `generate_sprite_layout()` | `spritelayout name { ground {…} building {…} }` | Implemented; offset/extent only for building; pixel_offset only for childsprite. |
+| Action1 (set_count, sprite_count, first_set, FileSprite helpers) | `generator/sprite_action1.py` `generate_action1()` | `spriteset(name, default_file) { [x,y,w,h,xofs,yofs,flags,file,mask] }` | Implemented for 8bpp ZOOM_NORMAL only; others -> TODO. |
+| SpriteRef (id, is_global, pal, use_recolour, always_transparent, no_transparent) | `generator/sprite_layout.py` `_sprite_ref_output()` | sprite name or `GROUNDSPRITE_*` + `recolour_mode`/`palette`/`always_draw` | Implemented; non-global refs resolved to preceding Action1 spriteset. |
+| Basic/Extended SpriteLayout (ground, building/buildings) | `generator/sprite_layout.py` `generate_sprite_layout()` | `spritelayout name { ground {…} building {…} }` | Implemented; offset/extent only for building; pixel_offset only for childsprite. |
 | ReplaceOldSprites / ModifySprites (offset==3) | `sprites.py` `generate_replace_old_sprites()` + `converter._modify_sprites_replace_pair()` | `replace name(first_sprite, file) { … }` / `alternative_sprites(name, zoom, depth, file) { … }` | Implemented for normal 8bpp base sets; alternative zoom/depth groups attached. |
 | Action2 Switch (feature, scope, code, ranges, default) | `generator/switches.py` `generate_switch()` | `switch(FEAT_*, SCOPE, name, expr) { key: return; … }` | Implemented; comparison-switch optimization; var->64 industry rewrite; pct scaling. |
 | Action2 Ref(target) | `references.py` `resolve_action2_name()` | switch/random_switch name | Resolved by name or unique ref_id; ambiguous refs -> TODO. |
