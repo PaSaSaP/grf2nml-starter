@@ -1209,7 +1209,10 @@ def _generate_house_define(
             callback_todo = "// TODO: Cannot decode house callback flags"
     callback_lines: list[str] = []
     if callback_value is not None:
-        callback_lines = [f"        callback_flags: {callback_value};"]
+        callback_lines = [
+            f"        // TODO: callback_flags is deprecated (original value: "
+            f"{callback_value}), manual verification required"
+        ]
     elif callback_todo is not None:
         callback_lines = [f"        {callback_todo}"]
 

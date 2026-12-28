@@ -146,10 +146,17 @@ class HouseDefineMultipleTests(unittest.TestCase):
         )
         self.assertIn("availability_mask: [0, 0];", out)
         self.assertIn(
-            "callback_flags: bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION);",
+            "// TODO: callback_flags is deprecated (original value: "
+            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)), "
+            "manual verification required",
             out,
         )
-        self.assertIn("callback_flags: 0;", out)
+        self.assertIn(
+            "// TODO: callback_flags is deprecated (original value: 0), "
+            "manual verification required",
+            out,
+        )
+        self.assertNotIn("callback_flags:", out)
         self.assertIn("probability: 2;", out)
         self.assertIn("probability: 0;", out)
         self.assertIn("population: 140;", out)
@@ -182,7 +189,12 @@ class HouseDefineMultipleTests(unittest.TestCase):
         self.assertIn("population: 0;", out)
         self.assertIn("mail_multiplier: 0;", out)
         self.assertIn("availability_mask: [0, 0];", out)
-        self.assertIn("callback_flags: 0;", out)
+        self.assertIn(
+            "// TODO: callback_flags is deprecated (original value: 0), "
+            "manual verification required",
+            out,
+        )
+        self.assertNotIn("callback_flags:", out)
         self.assertIn("probability: 1;", out)
         self.assertIn("minimum_lifetime: 0;", out)
 
@@ -338,16 +350,18 @@ class HouseDefineMultipleTests(unittest.TestCase):
             out,
         )
         self.assertIn(
-            "callback_flags: bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION);",
+            "// TODO: callback_flags is deprecated (original value: "
+            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)), "
+            "manual verification required",
             out,
         )
+        self.assertNotIn("callback_flags:", out)
         self.assertIn("probability: 2;", out)
         self.assertIn("minimum_lifetime: 20;", out)
         self.assertIn(
             "accepted_cargos: [[COALS, 3], [MAIL, 2], [PAPER, 2]];",
             out,
         )
-        self.assertNotIn("// TODO", out)
 
     def test_single_define_house_unsupported_property_todo(self):
         src = (
@@ -411,6 +425,51 @@ class HouseDefineMultipleTests(unittest.TestCase):
             run_generate_house(multi_src, cargo_table=CARGO_TABLE),
             expected,
         )
+
+
+class HouseCallbackFlagsDeprecationTests(unittest.TestCase):
+    """callback_flags is deprecated for FEAT_HOUSES and must not be emitted
+    as an NML property.  Its original value is preserved in a comment."""
+
+    def _house_with_callback_flags(self, cb1: int, cb2: int) -> str:
+        return (
+            "Define(feature=HOUSE, id=8, props={"
+            f"'substitute': 7, 'flags': 8, 'availability_years': 65340, "
+            f"'population': 140, 'mail_mult': 22, "
+            f"'cb_flags1': {cb1}, 'cb_flags2': {cb2}, "
+            f"'probability': 32, 'min_life': 20, 'min_year': 1980}})"
+        )
+
+    def test_callback_flags_not_emitted_as_property(self):
+        out = run_convert_house(self._house_with_callback_flags(1, 2))
+        self.assertNotIn("callback_flags:", out)
+
+    def test_callback_flags_value_preserved_in_comment(self):
+        # cb_flags1=1 (HOUSE_CBF_BUILD), cb_flags2=2 (HOUSE_CBF_CARGO_PRODUCTION)
+        # => combined = 0x201 = bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)
+        out = run_convert_house(self._house_with_callback_flags(1, 2))
+        self.assertIn(
+            "// TODO: callback_flags is deprecated (original value: "
+            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)), "
+            "manual verification required",
+            out,
+        )
+
+    def test_callback_flags_zero_preserved_in_comment(self):
+        out = run_convert_house(self._house_with_callback_flags(0, 0))
+        self.assertIn(
+            "// TODO: callback_flags is deprecated (original value: 0), "
+            "manual verification required",
+            out,
+        )
+        self.assertNotIn("callback_flags:", out)
+
+    def test_other_properties_still_generated(self):
+        out = run_convert_house(self._house_with_callback_flags(1, 2))
+        self.assertIn("substitute: 7;", out)
+        self.assertIn("population: 140;", out)
+        self.assertIn("probability: 2;", out)
+        self.assertIn("minimum_lifetime: 20;", out)
 
 
 if __name__ == "__main__":
