@@ -21,7 +21,28 @@ def block(output: str, start_marker: str) -> str:
 
 
 class RandomSwitchCallbackValueTests(unittest.TestCase):
-    def test_random_switch_cb_groups_emit_plain_numbers(self) -> None:
+    def test_random_switch_in_colour_callback_emits_palette_constants(self) -> None:
+        source = (
+            "cb_colour_rswitch_obj_ref_7_8 = RandomSwitch(\n"
+            "    feature=HOUSE,\n"
+            "    scope='self',\n"
+            "    groups=[CB(788), CB(782), CB(775), CB(789)]\n"
+            ")\n"
+            "leaf = Switch(feature=HOUSE, ref_id=20, related_scope=False, "
+            "code='colour', ranges={0x1: cb_colour_rswitch_obj_ref_7_8}, default=CB(0))\n"
+            "disp = Switch(feature=HOUSE, ref_id=22, related_scope=False, "
+            "code='current_callback', ranges={0x1E: leaf}, default=CB(0))\n"
+            "Action3(feature=HOUSE, ids=[1], default=disp)\n"
+        )
+        output = convert_source(source)
+        random_block = block(output, "random_switch(FEAT_HOUSES, SELF,")
+        self.assertIn("return PALETTE_CC_BROWN;", random_block)
+        self.assertIn("return PALETTE_CC_DARK_GREEN;", random_block)
+        self.assertIn("return PALETTE_IDENTITY;", random_block)
+        self.assertIn("return PALETTE_CC_GREY;", random_block)
+        self.assertNotIn("CB(", random_block)
+
+    def test_random_switch_standalone_keeps_plain_numbers(self) -> None:
         source = (
             "cb_colour_rswitch_obj_ref_7_8 = RandomSwitch(\n"
             "    feature=HOUSE,\n"
@@ -45,7 +66,7 @@ class RandomSwitchCallbackValueTests(unittest.TestCase):
         )
         self.assertNotIn("CB(", random_block)
 
-    def test_random_switch_in_callback_context_keeps_plain_numbers(self) -> None:
+    def test_random_switch_in_callback_context_emits_named_constants(self) -> None:
         source = (
             "rand = RandomSwitch(feature=INDUSTRY, ref_id=23, "
             "groups=[CB(0x400), CB(0x12)])\n"
@@ -63,11 +84,25 @@ class RandomSwitchCallbackValueTests(unittest.TestCase):
         self.assertEqual(
             random_block,
             "random_switch(FEAT_INDUSTRIES, SELF, cb_location_check_rswitch_ind_rand) {\n"
-            "    1: return 1024;\n"
+            "    1: return CB_RESULT_LOCATION_ALLOW;\n"
             "    1: return 18;\n"
             "}",
         )
-        self.assertNotIn("CB_RESULT_LOCATION_ALLOW", random_block)
+
+    def test_random_switch_colour_fallback_keeps_unmapped_numeric(self) -> None:
+        source = (
+            "r = RandomSwitch(feature=HOUSE, scope='self', groups=[CB(788), CB(1234)])\n"
+            "leaf = Switch(feature=HOUSE, ref_id=20, related_scope=False, "
+            "code='colour', ranges={0x1: r}, default=CB(0))\n"
+            "disp = Switch(feature=HOUSE, ref_id=22, related_scope=False, "
+            "code='current_callback', ranges={0x1E: leaf}, default=CB(0))\n"
+            "Action3(feature=HOUSE, ids=[1], default=disp)\n"
+        )
+        output = convert_source(source)
+        random_block = block(output, "random_switch(FEAT_HOUSES, SELF,")
+        self.assertIn("return PALETTE_CC_BROWN;", random_block)
+        self.assertIn("return 1234;", random_block)
+        self.assertNotIn("CB(", random_block)
 
     def test_regular_switch_cb_groups_keep_numeric_behavior(self) -> None:
         source = (

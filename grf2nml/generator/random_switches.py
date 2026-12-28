@@ -4,6 +4,7 @@ import ast
 import re
 
 from ..parser import Node, get_arguments
+from .callback_results import apply_callback_return_codes
 from .comments import _feature
 from .expressions import _format_switch_expression
 from .references import resolve_action2_name
@@ -55,6 +56,8 @@ def _random_switch_return_value(
     action2_tables=None,
     variable_index=None,
     object_new_names: dict[str, str] | None = None,
+    callback_names: frozenset[str] | None = None,
+    cargo_labels=None,
 ) -> str:
     """Format a random_switch group using the shared switch value mechanism.
 
@@ -77,12 +80,17 @@ def _random_switch_return_value(
         if formatted is not None:
             return f"return {formatted};"
         return f"// TODO: Cannot decode random switch group: {ast.unparse(value)}"
-    return _switch_return_value(
+    return_value = _switch_return_value(
         value,
         nodes_by_name=nodes_by_name,
         action2_by_ref_id=action2_by_ref_id,
         object_new_names=object_new_names,
     )
+    if callback_names:
+        return_value = apply_callback_return_codes(
+            return_value, callback_names, cargo_labels
+        )
+    return return_value
 
 
 def generate_random_switch(
@@ -130,6 +138,11 @@ def generate_random_switch(
 
     groups_node = args_node.get("groups")
     group_entries: list[tuple[str, str]] = []
+    callback_names = (
+        switch_callback_names.get(node.name)
+        if switch_callback_names and node.name
+        else None
+    )
     if isinstance(groups_node, ast.List):
         for elt in groups_node.elts:
             return_value = _random_switch_return_value(
@@ -140,6 +153,7 @@ def generate_random_switch(
                 action2_tables=action2_tables,
                 variable_index=variable_index,
                 object_new_names=object_new_names,
+                callback_names=callback_names,
             )
             group_entries.append(("1", return_value))
 
