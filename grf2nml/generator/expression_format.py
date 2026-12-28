@@ -1,14 +1,10 @@
-"""Przetwarzanie wyrażeń przełączników (switch) na składnię NML."""
-
+"""Formatowanie i generowanie wyrażeń przełączników (switch) na składnię NML."""
 
 import ast
 
-
 import copy
 
-
 import re
-
 
 from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
 
@@ -37,6 +33,28 @@ from .constants import (
 )
 
 
+from .expression_context import (
+    _action2_variable_feature,
+    _constant_context_for_expression,
+    _global_constant_name,
+    _variable_constant_context,
+)
+
+
+from .expression_stores import (
+    _CARGO_TOKEN_RE,
+    _FORMAT_EXPRESSION_CONSTANTS_CACHE,
+    _GROUND_SPRITE_FAMILIES,
+    _LOAD_ADDRESS_CALL_RE,
+    _NUMBER_ADDRESS_RE,
+    _PYTHON_KEYWORD_ARG_RE,
+    _SLOPE_OFFSET_TO_NAME,
+    _STEEP_SLOPES,
+    _TEMP_PERM_CALL_RE,
+    _VAR_BRACKET_INDEX_RE,
+)
+
+
 from .global_variables import resolve_global_var
 
 
@@ -56,122 +74,807 @@ from .variables import (
 )
 
 
+def _format_ground_sprite(value: int) -> str | None:
+    for base, name in _GROUND_SPRITE_FAMILIES.items():
+        offset = value - base
+        if 0 <= offset <= 18:
+            slope_name = _SLOPE_OFFSET_TO_NAME.get(offset)
+            if slope_name is None:
+                return name
+            return f"{name} + slope_to_sprite_offset({slope_name})"
+    return None
 
-_GLOBAL_CONSTANT_NAMES_BY_VALUE: dict[tuple[str | None, int], list[str]] = {}
+
+def _format_contextual_constant(
+    value: int,
+    context: str | None,
+    fallback: str | None = None,
+) -> str:
+    if context == "ground_sprite":
+        formatted = _format_ground_sprite(value)
+        if formatted is not None:
+            return formatted
+    name = _global_constant_name(value, context)
+    if name is not None:
+        return name
+    return fallback if fallback is not None else str(value)
 
 
+def _format_expression_constants(
+    code: str,
+    feature: str,
+    callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
+    variable_index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ]
+    | None = None,
+) -> str:
+    table = _coerce_cargo_table(cargo_labels)
+    if table is not None:
+        code = _normalize_var_bracket_expression(code)
+    cargo_key = (
+        None if table is None else tuple(sorted(table.labels.items()))
+    )
+    cvc_key = (
+        frozenset(callback_variable_contexts.items())
+        if callback_variable_contexts
+        else None
+    )
+    cache_key = (
+        code,
+        feature,
+        cvc_key,
+        cargo_key,
+        id(variable_index),
+    )
+    cached = _FORMAT_EXPRESSION_CONSTANTS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
 
-for _context_name, _prefixes in CONSTANT_CONTEXT_PREFIXES.items():
-    for _const_name in GLOBAL_CONSTANT_NUMERIC_NAMES:
-        _const_value = GLOBAL_CONSTANT_NUMBERS.get(_const_name)
-        if _const_value is None:
+    try:
+        parseable_code = re.sub(r"\band(?=\s*=)", "msk", code)
+        tree = ast.parse(parseable_code, mode="eval")
+    except SyntaxError:
+        return code
+
+    replacements = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare) or len(node.ops) != 1:
             continue
-        if not _const_name.startswith(_prefixes):
+        left, right = node.left, node.comparators[0]
+        left_integer = _ast_integer(left)
+        right_integer = _ast_integer(right)
+        if right_integer is not None:
+            context = _constant_context_for_expression(
+                ast.unparse(left),
+                feature,
+                [(right_integer, right_integer)],
+                callback_variable_contexts,
+                variable_index,
+            )
+            integer = right_integer
+            candidate = right
+        else:
+            context = _constant_context_for_expression(
+                ast.unparse(right),
+                feature,
+                [(left_integer, left_integer)]
+                if left_integer is not None
+                else None,
+                callback_variable_contexts,
+                variable_index,
+            )
+            integer = left_integer
+            candidate = left
+        if context is None or integer is None:
             continue
-        if _context_name == "sound_effect" and _const_name.startswith("SOUND_EVENT_"):
+        constant_name = _global_constant_name(integer, context)
+        if constant_name is not None:
+            replacements.append((candidate, constant_name))
+
+    for node, replacement in sorted(
+        replacements,
+        key=lambda item: item[0].col_offset,
+        reverse=True,
+    ):
+        start = node.col_offset
+        end = node.end_col_offset
+        code = code[:start] + replacement + code[end:]
+    result = code
+    _FORMAT_EXPRESSION_CONSTANTS_CACHE[cache_key] = result
+    return result
+
+
+def _format_switch_expression(
+    code: object,
+    feature: str = "",
+    switch_ranges: list[tuple[int, int]] | None = None,
+    default_range_exists: bool = False,
+    allow_persistent_storage: bool = True,
+    callback_variable_contexts: dict[str, str] | None = None,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
+    variable_feature: str | None = None,
+    variable_index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ]
+    | None = None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
+    format_store_condition: bool = False,
+    acceptance_cargo_ids: list[int] | None = None,
+    production_cargo_ids: list[int] | None = None,
+) -> tuple[str, str | None]:
+    if not isinstance(code, str):
+        return str(code), "// TODO: Cannot convert non-string switch expression"
+
+    # Etap 1: przygotowanie wyrażenia i kontekstu.
+    prepared = _prepare_expression(
+        code,
+        feature,
+        switch_ranges,
+        default_range_exists,
+        allow_persistent_storage,
+        callback_variable_contexts,
+        cargo_labels,
+        variable_feature,
+        variable_index,
+        action2_tables,
+        format_store_condition,
+        acceptance_cargo_ids,
+        production_cargo_ids,
+    )
+    if prepared[0] == "final":
+        return prepared[1], prepared[2]
+
+    (
+        _,
+        expression,
+        lookup_feature,
+        table,
+        allow_persistent_storage,
+        original_code,
+    ) = prepared
+
+    # Etap 2: ekstrakcja placeholderów zmiennych (var() i var[]).
+    expression, var_placeholders = _extract_var_placeholders(
+        expression,
+        lookup_feature,
+        switch_ranges,
+        default_range_exists,
+        allow_persistent_storage,
+        table,
+        action2_tables,
+    )
+
+    # Etap 3: ekstrakcja zagnieżdżonych operacji store (TEMP/PERM).
+    expression, nested_stores, todo_comment, is_unsupported = (
+        _extract_nested_stores(expression, var_placeholders, original_code)
+    )
+    if is_unsupported:
+        return expression, todo_comment
+
+    # Etap 4: podział i budowanie instrukcji store.
+    result = _split_and_build_stores(
+        expression,
+        nested_stores,
+        var_placeholders,
+        format_store_condition,
+        todo_comment,
+    )
+    if result is not None:
+        return result
+
+    # Etap 5: finalizacja wynikowego wyrażenia.
+    return _finalize_expression(
+        expression,
+        nested_stores,
+        var_placeholders,
+        format_store_condition,
+        todo_comment,
+    )
+
+
+def _prepare_expression(
+    code: object,
+    feature: str,
+    switch_ranges: list[tuple[int, int]] | None,
+    default_range_exists: bool,
+    allow_persistent_storage: bool,
+    callback_variable_contexts: dict[str, str] | None,
+    cargo_labels: CargoTable | dict[int, str] | None,
+    variable_feature: str | None,
+    variable_index: dict[
+        tuple[str, int], list[tuple[str, dict[str, object]]]
+    ]
+    | None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+    format_store_condition: bool,
+    acceptance_cargo_ids: list[int] | None,
+    production_cargo_ids: list[int] | None,
+) -> tuple:
+    """Etap 1: przygotowanie wyrażenia i kontekstu.
+
+    Zwraca ("final", wynik, komentarz_todo) dla wyrażeń wieloinstrukcyjnych
+    lub ("prepared", wyrażenie, lookup_feature, tabela_cargo,
+    allow_persistent_storage, oryginalny_kod) dla pojedynczej instrukcji.
+    """
+    original_code = code.strip()
+
+    table = _coerce_cargo_table(cargo_labels)
+    if table is not None:
+        code = _normalize_var_bracket_expression(code)
+    expression = _normalize_var_bracket_expression_3(code.strip())
+    lookup_feature = variable_feature or feature
+    # TOWN is the legacy singular alias and keeps the conservative raw
+    # persistent-storage behavior; FEAT_TOWNS supports persistent storage.
+    allow_persistent_storage = (
+        allow_persistent_storage and feature != "TOWN"
+    )
+    statements = _split_switch_statements(expression)
+    if len(statements) > 1:
+        formatted_statements = []
+        has_todo = False
+        for index, statement in enumerate(statements):
+            formatted, todo = _format_switch_expression(
+                statement,
+                feature,
+                switch_ranges if index == len(statements) - 1 else None,
+                default_range_exists if index == len(statements) - 1 else False,
+                allow_persistent_storage,
+                callback_variable_contexts,
+                table,
+                variable_feature,
+                variable_index,
+                action2_tables,
+                format_store_condition=format_store_condition
+                and _contains_store_or_assignment(statement),
+                acceptance_cargo_ids=acceptance_cargo_ids,
+                production_cargo_ids=production_cargo_ids,
+            )
+            formatted_statements.append(formatted)
+            if todo is not None:
+                has_todo = True
+        flat_parts = _flatten_store_sequences(formatted_statements)
+        result = "[" + ", ".join(flat_parts) + "]"
+        todo_comment = (
+            _original_expression_todo(original_code) if has_todo else None
+        )
+        return ("final", result, todo_comment)
+
+    expression = _format_expression_constants(
+        expression,
+        lookup_feature,
+        callback_variable_contexts,
+        table,
+        variable_index,
+    )
+    expression = re.sub(r"\bu/\s*", " / ", expression)
+    expression = re.sub(r"\bu>>\s*", " >> ", expression)
+    expression = re.sub(r"\bs>>\s*", " >> ", expression)
+    expression = re.sub(r"\b([us])<<\s*", " << ", expression)
+    is_parent_scope = (
+        variable_feature is not None and variable_feature != feature
+    )
+    if not is_parent_scope:
+        for old_name, modern_expression in INDUSTRY_VARIABLE_ALIASES.items():
+            expression = re.sub(
+                rf"\b{re.escape(old_name)}\b",
+                modern_expression,
+                expression,
+            )
+    else:
+        name_map = _variable_name_map_between_features(
+            feature, variable_feature
+        )
+        for old_name, new_name in name_map.items():
+            expression = re.sub(
+                rf"\b{re.escape(old_name)}\b",
+                new_name,
+                expression,
+            )
+    if acceptance_cargo_ids is not None or production_cargo_ids is not None:
+        expression = _map_cargo_tokens_in_expr(
+            expression,
+            acceptance_cargo_ids,
+            production_cargo_ids,
+            table,
+        )
+    expression = _format_va2_variable_names(
+        expression, lookup_feature, action2_tables
+    )
+    expression = _format_pseudo_operator(expression)
+    return (
+        "prepared",
+        expression,
+        lookup_feature,
+        table,
+        allow_persistent_storage,
+        original_code,
+    )
+
+
+def _extract_var_placeholders(
+    expression: str,
+    lookup_feature: str,
+    switch_ranges: list[tuple[int, int]] | None,
+    default_range_exists: bool,
+    allow_persistent_storage: bool,
+    table: CargoTable | dict[int, str] | None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+) -> tuple[str, dict[str, str]]:
+    """Etap 2: ekstrakcja placeholderów zmiennych (var() i var[]).
+
+    Zamienia wystąpienia var(...) i var[] na placeholdery
+    __DECOMP_VAR_N__, a ich sformatowane wartości przechowuje w słowniku.
+    Na końcu formatuje nazwane wywołania Action2.
+    """
+    var_placeholders: dict[str, str] = {}
+
+    var_parts = []
+    cursor = 0
+    while True:
+        start = expression.find("var(", cursor)
+        if start < 0:
+            var_parts.append(expression[cursor:])
+            break
+        var_parts.append(expression[cursor:start])
+        open_index = start + 3
+        depth = 0
+        end = open_index
+        while end < len(expression):
+            if expression[end] == "(":
+                depth += 1
+            elif expression[end] == ")":
+                depth -= 1
+                if depth == 0:
+                    end += 1
+                    break
+            end += 1
+        inner = expression[open_index + 1:end - 1]
+        placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
+        var_placeholders[placeholder] = _format_var_inner(
+            inner,
+            lookup_feature,
+            switch_ranges,
+            default_range_exists,
+            allow_persistent_storage,
+            cargo_labels=table,
+            action2_tables=action2_tables,
+        )
+        var_parts.append(placeholder)
+        cursor = end
+    expression = "".join(var_parts)
+
+    subscript_parts = []
+    cursor = 0
+    while True:
+        match = re.search(r"\bvar\s*\[", expression[cursor:])
+        if match is None:
+            subscript_parts.append(expression[cursor:])
+            break
+        start = cursor + match.start()
+        open_index = expression.find("[", start)
+        subscript_parts.append(expression[cursor:start])
+        depth = 1
+        end = open_index + 1
+        while end < len(expression) and depth:
+            if expression[end] == "[":
+                depth += 1
+            elif expression[end] == "]":
+                depth -= 1
+            end += 1
+        if depth:
+            subscript_parts.append(expression[start:])
+            break
+
+        arguments = _split_expression_arguments(
+            expression[open_index + 1:end - 1]
+        )
+        variable_id = (
+            _parse_integer_literal(arguments[0]) if arguments else None
+        )
+        if len(arguments) == 4 and variable_id in {0x7C, 0x7D, 0x7F}:
+            var_arguments = (
+                f"{arguments[0]}, shift={arguments[1]}, "
+                f"and={arguments[2]}, param=({arguments[3]})"
+            )
+            placeholder = f"__DECOMP_VAR_{len(var_placeholders)}__"
+            var_placeholders[placeholder] = _format_var_inner(
+                var_arguments,
+                lookup_feature,
+                switch_ranges,
+                default_range_exists,
+                allow_persistent_storage,
+                cargo_labels=table,
+                action2_tables=action2_tables,
+            )
+            subscript_parts.append(placeholder)
+        else:
+            subscript_parts.append(expression[start:end])
+        cursor = end
+    expression = "".join(subscript_parts)
+    expression = _format_named_action2_calls(
+        expression, lookup_feature, table
+    )
+    return expression, var_placeholders
+
+
+def _extract_nested_stores(
+    expression: str,
+    var_placeholders: dict[str, str],
+    original_code: str,
+) -> tuple[str, list[tuple[str, str, str]], str | None, bool]:
+    """Etap 3: ekstrakcja zagnieżdżonych operacji store (TEMP/PERM).
+
+    Zwraca (wyrażenie, lista_sklepów, komentarz_todo, czy_nieobsługiwane).
+    Gdy wyrażenie jest nieobsługiwane (warunkowe/skrócone TEMP/PERM),
+    zwraca oryginalny kod i flagę is_unsupported=True.
+    """
+    nested_stores: list[tuple[str, str, str]] = []
+    expression, nested_stores, was_transformed, unsupported = (
+        _extract_nested_register_assignments_ast(expression, var_placeholders)
+    )
+
+    todo_comment: str | None = None
+    if was_transformed:
+        todo_comment = _original_expression_todo(original_code)
+    elif unsupported:
+        todo_lines = original_code.split("\n")
+        todo_comment = (
+            "// TODO: Nested TEMP/PERM assignments inside conditional "
+            "(if/else) or short-circuit expressions cannot be extracted "
+            "safely; review the expression below:\n"
+            + "\n".join("// " + line for line in todo_lines)
+        )
+        return original_code, nested_stores, todo_comment, True
+
+    return expression, nested_stores, todo_comment, False
+
+
+def _split_and_build_stores(
+    expression: str,
+    nested_stores: list[tuple[str, str, str]],
+    var_placeholders: dict[str, str],
+    format_store_condition: bool,
+    todo_comment: str | None,
+) -> tuple[str, str | None] | None:
+    """Etap 4: podział wyrażenia na instrukcje store (STORE_TEMP/STORE_PERM).
+
+    Dzieli na znaku "=" na najwyższym poziomie i buduje instrukcje store
+    dla każdego celu TEMP/PERM. Zwraca None gdy nie ma instrukcji store do
+    zbudowania (wyrażenie nie zawiera przypisań).
+    """
+    assignment_split = []
+    depth = 0
+    start = 0
+    index = 0
+    while index < len(expression):
+        char = expression[index]
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        elif char == "=" and depth == 0:
+            before = expression[index - 1] if index > 0 else ""
+            after = expression[index + 1] if index + 1 < len(expression) else ""
+            if before not in "=!<>":
+                assignment_split.append(expression[start:index].strip())
+                start = index + 1
+                index += 1
+                continue
+        index += 1
+    if start > 0:
+        assignment_split.append(expression[start:].strip())
+    if len(assignment_split) <= 1:
+        return None
+
+    value = assignment_split[-1].strip()
+    targets = assignment_split[:-1]
+    stores = list(nested_stores)
+    for target in targets:
+        target_match = re.search(
+            r"(TEMP|PERM)\[([^\]]+)\]\s*$",
+            target,
+        )
+        if not target_match:
             continue
-        _GLOBAL_CONSTANT_NAMES_BY_VALUE.setdefault(
-            (_context_name, _const_value), []
-        ).append(_const_name)
+        storage, address = target_match.groups()
+        raw_address = address.strip()
+        address = _format_register_address(address)
+        value_expression = re.sub(
+            r"\b(TEMP|PERM)\[([^\]]+)\]",
+            lambda match: (
+                f"LOAD_{match.group(1)}({_format_register_address(match.group(2))})"
+            ),
+            value,
+        )
+        for placeholder, formatted in var_placeholders.items():
+            value_expression = value_expression.replace(placeholder, formatted)
+        value_expression = re.sub(r"\s+", " ", value_expression).strip()
+        value_expression = _simplify_nml_expression(value_expression)
+        function = f"STORE_{storage}"
+        stores.append((function, value_expression, raw_address, address))
+
+    if stores:
+        if len(stores) == 1 and not nested_stores:
+            function, value_expression, raw_address, address = stores[0]
+            formatted = f"{function}({value_expression}, {address})"
+        else:
+            formatted = "[" + ", ".join(
+                f"{function}({value_expression}, {address})"
+                for function, value_expression, _, address in stores
+            ) + "]"
+        if format_store_condition:
+            formatted = _format_switch_store_condition(formatted)
+        return _normalize_temp_perm_addresses(formatted), todo_comment
+
+    return None
 
 
+def _finalize_expression(
+    expression: str,
+    nested_stores: list[tuple[str, str, str]],
+    var_placeholders: dict[str, str],
+    format_store_condition: bool,
+    todo_comment: str | None,
+) -> tuple[str, str | None]:
+    """Etap 5: finalizacja wynikowego wyrażenia.
 
-_GROUND_SPRITE_FAMILIES = {
-    3924: "GROUNDSPRITE_CLEARED",
-    3943: "GROUNDSPRITE_GRASS_1_3",
-    3962: "GROUNDSPRITE_GRASS_2_3",
-    3981: "GROUNDSPRITE_NORMAL",
-    4493: "GROUNDSPRITE_SNOW_1_4",
-    4512: "GROUNDSPRITE_SNOW_2_4",
-    4531: "GROUNDSPRITE_SNOW_3_4",
-    4550: "GROUNDSPRITE_SNOW_4_4",
-}
+    Zamienia odwołania TEMP/PERM[] na LOAD_TEMP/LOAD_PERM, podstawia
+    placeholdery zmiennych, normalizuje whitespace, upraszcza wyrażenie NML,
+    dodaje zagnieżdżone store przed wyrażeniem głównym, opcjonalnie formatuje
+    warunek store i normalizuje adresy TEMP/PERM.
+    """
+    expression = re.sub(
+        r"\b(TEMP|PERM)\[([^\]]+)\]",
+        lambda match: (
+            f"LOAD_{match.group(1)}({_format_register_address(match.group(2))})"
+        ),
+        expression,
+    )
+    for placeholder, formatted in var_placeholders.items():
+        expression = expression.replace(placeholder, formatted)
+    expression = re.sub(r"\s+", " ", expression).strip()
+    expression = _simplify_nml_expression(expression)
 
+    # Dodaj zagnieżdżone sklepy przed wyrażeniem głównym
+    if nested_stores:
+        parts = [
+            f"{function}({value_expression}, {address})"
+            for function, value_expression, _, address in nested_stores
+        ]
+        parts.append(expression)
+        expression = "[" + ", ".join(parts) + "]"
 
-
-_SLOPE_OFFSET_TO_NAME = {
-    0: None,
-    1: "SLOPE_W",
-    2: "SLOPE_S",
-    3: "SLOPE_SW",
-    4: "SLOPE_E",
-    5: "SLOPE_EW",
-    6: "SLOPE_SE",
-    7: "SLOPE_WSE",
-    8: "SLOPE_N",
-    9: "SLOPE_NW",
-    10: "SLOPE_NS",
-    11: "SLOPE_NWS",
-    12: "SLOPE_NE",
-    13: "SLOPE_ENW",
-    14: "SLOPE_SEN",
-    15: "SLOPE_STEEP_N",
-    16: "SLOPE_STEEP_S",
-    17: "SLOPE_STEEP_W",
-    18: "SLOPE_STEEP_E",
-}
-
-
-
-_STEEP_SLOPES = {"SLOPE_STEEP_N", "SLOPE_STEEP_S", "SLOPE_STEEP_W", "SLOPE_STEEP_E"}
-
+    if format_store_condition:
+        expression = _format_switch_store_condition(expression)
+    return _normalize_temp_perm_addresses(expression), todo_comment
 
 
-_FORMAT_EXPRESSION_CONSTANTS_CACHE: dict[
-    tuple[str, str, frozenset[tuple[str, str]] | None, tuple[tuple[int, str], ...] | None],
-    str,
-] = {}
+def _format_named_action2_calls(
+    expression: str,
+    feature: str,
+    cargo_labels: CargoTable | dict[int, str] | None = None,
+) -> str:
+    cargo_table = _coerce_cargo_table(cargo_labels)
+    table = ACTION2_VARIABLE_TABLES.get(feature, {})
+    entries = dict(table)
+    for entry in table.values():
+        replaced_by = entry.get("replaced_by")
+        if isinstance(replaced_by, str):
+            entries.setdefault(replaced_by, entry)
+
+    replacements = []
+    index = 0
+    while index < len(expression):
+        if expression[index] in {"'", '"'}:
+            quote = expression[index]
+            index += 1
+            escaped = False
+            while index < len(expression):
+                character = expression[index]
+                index += 1
+                if escaped:
+                    escaped = False
+                elif character == "\\":
+                    escaped = True
+                elif character == quote:
+                    break
+            continue
+        if not (expression[index].isalpha() or expression[index] == "_"):
+            index += 1
+            continue
+
+        name_start = index
+        index += 1
+        while index < len(expression) and (
+            expression[index].isalnum() or expression[index] == "_"
+        ):
+            index += 1
+        name = expression[name_start:index]
+        open_index = index
+        while open_index < len(expression) and expression[open_index].isspace():
+            open_index += 1
+        entry = entries.get(name)
+        if entry is None or not entry.get("param_function"):
+            continue
+        if open_index >= len(expression) or expression[open_index] != "(":
+            continue
+        end = _find_call_end(expression, open_index)
+        if end is None:
+            continue
+
+        arguments = _split_expression_arguments(
+            expression[open_index + 1:end - 1]
+        )
+        param_function = str(entry["param_function"])
+        if not arguments:
+            continue
+        if param_function == "cargo_accepted_nearby":
+            param_value = _parse_integer_literal(arguments[0])
+            if param_value is not None:
+                decoded = _decode_action2_parameter(
+                    param_function, param_value, cargo_table
+                )
+                if decoded is not None:
+                    arguments[0] = decoded[0]
+                    replacements.append(
+                        (
+                            name_start,
+                            end,
+                            f"{name}({', '.join(arguments)})",
+                        )
+                    )
+                    index = end
+            continue
+        if len(arguments) != 1:
+            continue
+        param_value = _parse_integer_literal(arguments[0])
+        if param_value is None:
+            continue
+        decoded = _decode_action2_parameter(
+            param_function, param_value, cargo_table
+        )
+        if decoded is not None:
+            replacements.append(
+                (name_start, end, f"{name}({', '.join(decoded)})")
+            )
+            index = end
+
+    for start, end, replacement in reversed(replacements):
+        expression = expression[:start] + replacement + expression[end:]
+    return expression
 
 
+def _format_pseudo_operator(expression: str) -> str:
+    names = (
+        "cmpu",
+        "cmps",
+        "cmp",
+        "ucmp",
+        "minu",
+        "maxu",
+        "mins",
+        "maxs",
+        "divu",
+        "modu",
+        "divs",
+        "mods",
+        "rotu",
+        "TSTO",
+        "PSTO",
+        "hasbit",
+        "nhasbit",
+        "SHRU",
+        "SHR",
+        "SHL",
+    )
 
-_VAR_BRACKET_INDEX_RE = re.compile(r"^(?:0[xX][0-9A-Fa-f]+|\d+)$")
+    for name in names:
+        pattern = rf"\b{re.escape(name)}\("
+        cursor = 0
+        while True:
+            match = re.search(pattern, expression[cursor:])
+            if match is None:
+                break
+            start = cursor + match.start()
+            open_index = start + len(name)
+            depth = 0
+            end = open_index
+            while end < len(expression):
+                if expression[end] == "(":
+                    depth += 1
+                elif expression[end] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end += 1
+                        break
+                end += 1
+            if end > len(expression):
+                break
+            inner = expression[open_index + 1:end - 1]
+            arguments = _split_expression_arguments(inner)
+
+            if name in {"cmpu", "cmps", "cmp", "ucmp"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                replacement = (
+                    f"({left} < {right} ? 0 : "
+                    f"({left} == {right} ? 1 : 2))"
+                )
+            elif name in {"mins", "maxs", "minu", "maxu"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                function = "min" if name in {"mins", "minu"} else "max"
+                replacement = f"{function}({left}, {right})"
+            elif name in {"divu", "modu", "divs", "mods"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                operator = "/" if name in {"divu", "divs"} else "%"
+                replacement = f"({left} {operator} {right})"
+            elif name == "rotu" and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                replacement = (
+                    f"(({left} >> {right}) | "
+                    f"({left} << (32 - ({right}))))"
+                )
+            elif name == "TSTO" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                address = arguments[1].strip()
+                try:
+                    address_value = int(
+                        address,
+                        16 if address.lower().startswith("0x") else 10,
+                    )
+                except ValueError:
+                    address_value = 0
+                    address = f"UNKNOWN({address})"
+                replacement = (
+                    f"STORE_TEMP({value}, {_format_register_address(str(address_value))})"
+                    if address_value or address.isdigit()
+                    else f"STORE_TEMP({value}, {address})"
+                )
+            elif name == "PSTO" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                address = arguments[1].strip()
+                try:
+                    address_value = int(
+                        address,
+                        16 if address.lower().startswith("0x") else 10,
+                    )
+                except ValueError:
+                    address_value = 0
+                    address = f"UNKNOWN({address})"
+                replacement = (
+                    f"STORE_PERM({value}, {_format_register_address(str(address_value))})"
+                    if address_value or address.isdigit()
+                    else f"STORE_PERM({value}, {address})"
+                )
+            elif name == "hasbit" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                bit = _format_pseudo_operator(arguments[1].strip())
+                replacement = f"hasbit({value}, {bit})"
+            elif name == "nhasbit" and len(arguments) == 2:
+                value = _format_pseudo_operator(arguments[0].strip())
+                bit = _format_pseudo_operator(arguments[1].strip())
+                replacement = f"!hasbit({value}, {bit})"
+            elif name in {"SHRU", "SHR", "SHL"} and len(arguments) == 2:
+                left = _format_pseudo_operator(arguments[0].strip())
+                right = _format_pseudo_operator(arguments[1].strip())
+                operator = "<<" if name == "SHL" else ">>"
+                replacement = f"({left} {operator} {right})"
+            else:
+                cursor = end
+                continue
+
+            expression = expression[:start] + replacement + expression[end:]
+            cursor = start + len(replacement)
+
+    return expression
 
 
-
-_CARGO_TOKEN_RE = re.compile(r"\b(CARGO_INPUT|CARGO_OUTPUT)_(\d+)\b")
-
-
-
-_PYTHON_KEYWORD_ARG_RE = re.compile(r"\b(and|or)(?=\s*=)")
-
-
-
-_LOAD_ADDRESS_CALL_RE = re.compile(
-    r"\bLOAD_(TEMP|PERM)\((0x[0-9A-Fa-f]+|\d+)\)"
-)
-
-
-
-_TEMP_PERM_CALL_RE = re.compile(r"\b(LOAD|STORE)_(TEMP|PERM)\(")
-
-
-
-_NUMBER_ADDRESS_RE = re.compile(r"0[xX][0-9A-Fa-f]+|[0-9]+")
-
-
-
-_VARIABLE_TABLE_INDEX: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] = {}
-
-
-
-for _vtable_feature, _vtable in VA2_VARIABLE_TABLES.items():
-    for _vtable_name, _vtable_entry in _vtable.items():
-        _vtable_var_id = _vtable_entry.get("var")
-        if isinstance(_vtable_var_id, int):
-            _VARIABLE_TABLE_INDEX.setdefault(
-                (_vtable_feature, _vtable_var_id), []
-            ).append((_vtable_name, _vtable_entry))
-
-
-
-for _vtable_feature, _vtable in ACTION2_VARIABLE_TABLES.items():
-    for _vtable_name, _vtable_entry in _vtable.items():
-        _vtable_var_id = _vtable_entry.get("var")
-        if isinstance(_vtable_var_id, int):
-            _VARIABLE_TABLE_INDEX.setdefault(
-                (_vtable_feature, _vtable_var_id), []
-            ).append((_vtable_name, _vtable_entry))
-
+# --- Functions moved from expressions_internal.py ---
 
 
 def _split_switch_statements(code: str) -> list[str]:
@@ -222,7 +925,6 @@ def _split_switch_statements(code: str) -> list[str]:
     return statements
 
 
-
 def _normalize_var_bracket_expression(expression: str) -> str:
     """Zamień zapis ``var[...]`` na ``var(...)`` dla tabeli cargo.
 
@@ -243,7 +945,6 @@ def _normalize_var_bracket_expression(expression: str) -> str:
     else:
         param_text = f"({param})"
     return f"var({variable}, shift={start}, and={mask}, param={param_text})"
-
 
 
 def _normalize_var_bracket_expression_3(expression: str) -> str:
@@ -332,7 +1033,6 @@ def _normalize_var_bracket_expression_3(expression: str) -> str:
     return "".join(rebuilt)
 
 
-
 def _direct_store_call(expression: ast.AST) -> ast.Call | None:
     if (
         isinstance(expression, ast.Call)
@@ -345,7 +1045,6 @@ def _direct_store_call(expression: ast.AST) -> ast.Call | None:
     return None
 
 
-
 def _format_store_value(value: int) -> str:
     if -0xFFF <= value <= 0xFFF:
         formatted = str(value)
@@ -354,7 +1053,6 @@ def _format_store_value(value: int) -> str:
     else:
         formatted = f"0x{value & 0xFFFFFFFF:X}"
     return formatted
-
 
 
 def _unparse_preserving_hex(source: str, node: ast.AST) -> str:
@@ -397,7 +1095,6 @@ def _unparse_preserving_hex(source: str, node: ast.AST) -> str:
     return text
 
 
-
 def _char_offset(text: str, byte_offset: int) -> int:
     if byte_offset == 0:
         return 0
@@ -413,7 +1110,6 @@ def _char_offset(text: str, byte_offset: int) -> int:
         if cumulative == byte_offset:
             return index + 1
     return len(text)
-
 
 
 def _format_switch_store_condition(expression: str) -> str:
@@ -457,7 +1153,6 @@ def _format_switch_store_condition(expression: str) -> str:
     return result
 
 
-
 def _is_direct_store_condition(code: object) -> bool:
     if not isinstance(code, str):
         return False
@@ -469,7 +1164,6 @@ def _is_direct_store_condition(code: object) -> bool:
     except SyntaxError:
         return False
     return _direct_store_call(tree.body) is not None
-
 
 
 def _is_single_temp_perm_assignment(code: str) -> bool:
@@ -499,7 +1193,6 @@ def _is_single_temp_perm_assignment(code: str) -> bool:
     return re.fullmatch(r"(TEMP|PERM)\s*\[[^\]]*\]", targets[0]) is not None
 
 
-
 def _contains_store_or_assignment(code: object) -> bool:
     if not isinstance(code, str):
         return False
@@ -521,10 +1214,8 @@ def _contains_store_or_assignment(code: object) -> bool:
     return False
 
 
-
 def _is_store_condition(code: object) -> bool:
     return _contains_store_or_assignment(code)
-
 
 
 def _map_cargo_token(
@@ -559,7 +1250,6 @@ def _map_cargo_token(
     return text
 
 
-
 def _map_cargo_tokens_in_expr(
     expression: str,
     acceptance_cargo_ids: list[int] | None,
@@ -578,7 +1268,6 @@ def _map_cargo_tokens_in_expr(
         ),
         expression,
     )
-
 
 
 def _find_assignment_boundary(expression: str, include_top_level: bool = False):
@@ -662,7 +1351,6 @@ def _find_assignment_boundary(expression: str, include_top_level: bool = False):
     return best[1:]
 
 
-
 def _transform_assignments_to_calls(
     expression: str, include_top_level: bool = False
 ) -> tuple[str, bool]:
@@ -682,7 +1370,6 @@ def _transform_assignments_to_calls(
         expression = expression[:target_start] + replacement + expression[rhs_end:]
         transformed = True
     return expression, transformed
-
 
 
 def _collect_stores_from_ast(node, stores: list):
@@ -785,13 +1472,11 @@ def _collect_stores_from_ast(node, stores: list):
     return node
 
 
-
 def _escape_python_keywords(expression: str) -> str:
     """Rename ``and=``/``or=`` keyword arguments so Python can parse the AST."""
     return _PYTHON_KEYWORD_ARG_RE.sub(
         lambda match: match.group(1).capitalize(), expression
     )
-
 
 
 def _unescape_python_keywords(expression: str) -> str:
@@ -801,7 +1486,6 @@ def _unescape_python_keywords(expression: str) -> str:
         lambda match: match.group(1).lower(),
         expression,
     )
-
 
 
 def _format_load_addresses(expression: str) -> str:
@@ -815,7 +1499,6 @@ def _format_load_addresses(expression: str) -> str:
     )
 
 
-
 def _replace_address_token(text: str, address: str) -> str:
     leading = len(text) - len(text.lstrip())
     trailing = len(text) - len(text.rstrip())
@@ -824,7 +1507,6 @@ def _replace_address_token(text: str, address: str) -> str:
         + _format_register_address(address)
         + text[len(text) - trailing:]
     )
-
 
 
 def _rewrite_temp_perm_address(inner: str, is_load: bool) -> str:
@@ -841,7 +1523,6 @@ def _rewrite_temp_perm_address(inner: str, is_load: bool) -> str:
     if _NUMBER_ADDRESS_RE.fullmatch(stripped):
         return inner[:last_comma + 1] + _replace_address_token(tail, stripped)
     return inner
-
 
 
 def _normalize_temp_perm_addresses(expression: str) -> str:
@@ -903,7 +1584,6 @@ def _normalize_temp_perm_addresses(expression: str) -> str:
     return "".join(out)
 
 
-
 def _top_level_comma(text: str) -> int:
     """Return the index of the last top-level comma in a CALL argument list."""
     depth = 0
@@ -925,14 +1605,12 @@ def _top_level_comma(text: str) -> int:
     return last_comma
 
 
-
 def _original_expression_todo(original_code: str) -> str:
     """Build the TODO comment carrying the original switch expression."""
     return (
         "// TODO: Original expression (transformed below, semantics preserved):\n"
         + "\n".join("// " + line for line in original_code.split("\n"))
     )
-
 
 
 def _is_store_sequence(part: str) -> bool:
@@ -947,7 +1625,6 @@ def _is_store_sequence(part: str) -> bool:
     return first.startswith("STORE_") or first.startswith("LOAD_")
 
 
-
 def _flatten_store_sequences(parts: list[str]) -> list[str]:
     """Flatten statement-level store sequences into one bracketed list."""
     flattened: list[str] = []
@@ -959,7 +1636,6 @@ def _flatten_store_sequences(parts: list[str]) -> list[str]:
     return flattened
 
 
-
 def _contains_assign_call(node: ast.AST) -> bool:
     if (
         isinstance(node, ast.Call)
@@ -968,7 +1644,6 @@ def _contains_assign_call(node: ast.AST) -> bool:
     ):
         return True
     return any(_contains_assign_call(child) for child in ast.iter_child_nodes(node))
-
 
 
 def _contains_conditional_assignment(node: ast.AST) -> bool:
@@ -982,7 +1657,6 @@ def _contains_conditional_assignment(node: ast.AST) -> bool:
             return True
         return _contains_conditional_assignment(values[0])
     return any(_contains_conditional_assignment(child) for child in ast.iter_child_nodes(node))
-
 
 
 def _extract_nested_register_assignments_ast(
@@ -1064,7 +1738,6 @@ def _extract_nested_register_assignments_ast(
         formatted_stores.append((store_func, rhs_str, addr_formatted, addr_formatted))
 
     return result_expr, formatted_stores, True, False
-
 
 
 def _simplify_nml_expression(expression: str) -> str:
