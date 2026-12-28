@@ -334,11 +334,28 @@ def sprite_n_positions_after(
 # ---------------------------------------------------------------------------
 
 def _format_variable_name(variable_id: int) -> str:
-    """Resolve GRF variable ID to NML variable name, or hex fallback."""
+    """Resolve GRF variable ID to NML variable name, or hex fallback.
+
+    GRF parameters 0x00-0x7F map to NML ``param[N]``.  Global variables
+    (0x80-0xBF) are resolved through the bundled variable table.
+    """
+    if 0x00 <= variable_id <= 0x7F:
+        return f"param[{variable_id}]"
     var_name = resolve_global_var(variable_id, 0, 0xFFFFFFFF, False, None)
     if var_name is not None:
         return var_name
     return f"0x{variable_id:X}"
+
+
+def _varsize_mask(varsize: int) -> int:
+    """Return the bitmask for a GRF variable of ``varsize`` bytes."""
+    if varsize == 1:
+        return 0xFF
+    if varsize == 2:
+        return 0xFFFF
+    if varsize == 4:
+        return 0xFFFFFFFF
+    return 0xFFFFFFFF
 
 
 def _split_grf_value(value: object, size: int):
@@ -401,8 +418,12 @@ def format_condition(
     if condition_type in (0x00, 0x01):
         if not isinstance(value, int) or isinstance(value, bool):
             return None
-        var_expr = f"hasbit({var_name}, {value})"
-        return var_expr if condition_type == 0x00 else f"!{var_expr}"
+        var_expr = var_name
+        if var_name.startswith("param["):
+            mask = _varsize_mask(varsize)
+            var_expr = f"({var_name} & 0x{mask:X})"
+        hasbit_expr = f"hasbit({var_expr}, {value})"
+        return hasbit_expr if condition_type == 0x00 else f"!{hasbit_expr}"
 
     if condition_type in (0x02, 0x03, 0x04, 0x05):
         if not isinstance(value, int) or isinstance(value, bool):
@@ -418,10 +439,13 @@ def format_condition(
             if result is not None:
                 return result
 
-        value_expr = _format_value_with_constant(
-            var_name, value, varsize, is_static
-        )
-        return f"({var_name} {op} {value_expr})"
+        # GRF parameters (0x00-0x7F) are masked to their declared size.
+        masked_var = var_name
+        if var_name.startswith("param["):
+            mask = _varsize_mask(varsize)
+            masked_var = f"({var_name} & 0x{mask:X})"
+        value_expr = _format_value_with_constant(var_name, value, varsize, is_static)
+        return f"({masked_var} {op} {value_expr})"
 
     if condition_type in GRFID_CONDITION_TYPES:
         split = _split_grf_value(value, varsize)

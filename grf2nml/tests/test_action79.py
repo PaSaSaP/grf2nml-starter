@@ -447,19 +447,31 @@ class IfGenerationTests(unittest.TestCase):
         # Numeric !=
         out = _generate_if([make_if(sprite_number=100, variable=100,
                                     condition=3, value=1, skip=1)])
-        self.assertEqual(out, 'if (0x64 != 1) { /* skip=1 sprites */ }\n')
+        self.assertEqual(
+            out,
+            'if ((param[100] & 0xFFFFFFFF) != 1) { /* skip=1 sprites */ }\n'
+        )
         # Numeric ==
         out = _generate_if([make_if(sprite_number=100, variable=100,
                                     condition=2, value=7, skip=1)])
-        self.assertEqual(out, 'if (0x64 == 7) { /* skip=1 sprites */ }\n')
+        self.assertEqual(
+            out,
+            'if ((param[100] & 0xFFFFFFFF) == 7) { /* skip=1 sprites */ }\n'
+        )
         # Numeric <
         out = _generate_if([make_if(sprite_number=100, variable=100,
                                     condition=4, value=7, skip=1)])
-        self.assertEqual(out, 'if (0x64 < 7) { /* skip=1 sprites */ }\n')
+        self.assertEqual(
+            out,
+            'if ((param[100] & 0xFFFFFFFF) < 7) { /* skip=1 sprites */ }\n'
+        )
         # Numeric >
         out = _generate_if([make_if(sprite_number=100, variable=100,
                                     condition=5, value=7, skip=1)])
-        self.assertEqual(out, 'if (0x64 > 7) { /* skip=1 sprites */ }\n')
+        self.assertEqual(
+            out,
+            'if ((param[100] & 0xFFFFFFFF) > 7) { /* skip=1 sprites */ }\n'
+        )
 
     def test_condition_0x08_variable_136(self):
         meo = chr(0x91)
@@ -654,11 +666,11 @@ class LabelGenerationTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn('/// Label 42: ""', output)
-        self.assertIn('if (0x64 != 1) { /* skip=42, existing label above */ }', output)
+        self.assertIn('if ((param[100] & 0xFF) != 1) { /* skip=42, existing label above */ }', output)
         # Label stays at its original position (before the If).
         self.assertLess(
             output.index('/// Label 42:'),
-            output.index('if (0x64 != 1)'),
+            output.index('if ((param[100] & 0xFF) != 1)'),
         )
 
 
@@ -679,7 +691,7 @@ class LabelInSkipRangeTests(unittest.TestCase):
         output = _convert(source)
         # skip=3 matches the Label below, so the comment reports the label.
         self.assertIn(
-            'if (0x64 != 1) { /* skip=3, existing label below */ }', output
+            'if ((param[100] & 0xFF) != 1) { /* skip=3, existing label below */ }', output
         )
         # The Label inside the skip range is still emitted as a comment.
         self.assertIn('/// Label 3: ""', output)
@@ -719,7 +731,7 @@ class ImageFileNotCountedTests(unittest.TestCase):
         # ImageFile is not a sprite; FileSprite counts as one.  skip=2 covers
         # the FileSprite (101) and Counted1 (102); Counted2 (103) is outside.
         self.assertIn(
-            'if (0x64 != 1) { /* skip=2 sprites */ }', output
+            'if ((param[100] & 0xFF) != 1) { /* skip=2 sprites */ }', output
         )
 
 
@@ -755,7 +767,7 @@ class LabelPositionalArgsTests(unittest.TestCase):
         output = _convert(source)
         self.assertIn('/// Label 224: ""', output)
         self.assertIn(
-            'if (0x64 != 1) { /* skip=224, existing label below */ }', output
+            'if ((param[100] & 0xFF) != 1) { /* skip=224, existing label below */ }', output
         )
         # Label comment appears exactly once.
         self.assertEqual(output.count('/// Label 224: ""'), 1)
@@ -852,7 +864,7 @@ class LabelLookupPriorityTests(unittest.TestCase):
         )
         # If finds the first Label below it (the empty one).
         self.assertIn(
-            'if (0x64 != 1) { /* skip=224, existing label below */ }', output
+            'if ((param[100] & 0xFF) != 1) { /* skip=224, existing label below */ }', output
         )
 
 
@@ -884,19 +896,19 @@ class SymbolicConstantTests(unittest.TestCase):
     def test_climate_ambiguous_value_uses_deterministic_constant(self):
         # Value 2 maps to CLIMATE_TROPIC / CLIMATE_TROPICAL; CLIMATE_TROPIC
         # wins because it is listed first in the priority list.
-        out = format_condition(0x03, 1, 2, 2)
+        out = format_condition(0x83, 1, 2, 2)
         self.assertEqual(out, '(climate == CLIMATE_TROPIC)')
 
     def test_climate_unambiguous_value_uses_constant(self):
-        out = format_condition(0x03, 1, 2, 1)
+        out = format_condition(0x83, 1, 2, 1)
         self.assertEqual(out, '(climate == CLIMATE_ARCTIC)')
 
     def test_game_mode_uses_constant(self):
-        out = format_condition(0x12, 1, 2, 1)
+        out = format_condition(0x92, 1, 2, 1)
         self.assertEqual(out, '(game_mode == GAMEMODE_GAME)')
 
     def test_difficulty_level_uses_constant(self):
-        out = format_condition(0x22, 1, 2, 2)
+        out = format_condition(0xA2, 1, 2, 2)
         self.assertEqual(out, '(difficulty_level == DIFFICULTY_HARD)')
 
     def test_unknown_variable_keeps_number(self):
@@ -905,16 +917,16 @@ class SymbolicConstantTests(unittest.TestCase):
 
     def test_value_for_different_variable_not_applied(self):
         # LOADING_STAGE_TEST = 1025 but climate has no constant for 1025
-        out = format_condition(0x03, 1, 2, 1025)
+        out = format_condition(0x83, 1, 2, 1025)
         self.assertEqual(out, '(climate == 1025)')
 
     def test_current_palette_ambiguous_value_uses_deterministic_constant(self):
         # Value 0 maps to PALETTE_DOS / PALETTE_DEFAULT; PALETTE_DEFAULT wins.
-        out = format_condition(0x0D, 0, 2, 0)
+        out = format_condition(0x8D, 0, 2, 0)
         self.assertEqual(out, '(current_palette == PALETTE_DEFAULT)')
 
         # Value 1 maps to PALETTE_WIN / PALETTE_LEGACY; PALETTE_WIN wins.
-        out = format_condition(0x0D, 0, 2, 1)
+        out = format_condition(0x8D, 0, 2, 1)
         self.assertEqual(out, '(current_palette == PALETTE_WIN)')
 
     def test_if_generates_constant_with_skip_and_label(self):
@@ -981,9 +993,9 @@ class StaticLoadingStageTests(unittest.TestCase):
 
     def test_dynamic_variable_0_not_remapped(self):
         # is_static=False must not apply the static variable-0 special case;
-        # this output is unchanged from before the fix.
+        # variable 0 is GRF parameter 0, masked to its declared size.
         out = format_condition(0, 1, 2, 1, is_static=False)
-        self.assertEqual(out, '(0x0 == 1)')
+        self.assertEqual(out, '((param[0] & 0xFF) == 1)')
 
     def test_dynamic_loading_stage_does_not_truncate(self):
         # Dynamic loading_stage with a value that only matches via low-byte
@@ -1045,7 +1057,9 @@ class StaticLoadingStageTests(unittest.TestCase):
                   "value=1, skip=1)")
         )
         output = _convert(source)
-        self.assertIn("if (0x0 == 1) { /* skip=1 sprites */ }", output)
+        self.assertIn(
+            "if ((param[0] & 0xFF) == 1) { /* skip=1 sprites */ }", output
+        )
 
 
 class StaticClimateTests(unittest.TestCase):
@@ -1116,10 +1130,9 @@ class StaticClimateTests(unittest.TestCase):
         )
 
     def test_convert_dynamic_climate_not_action9(self):
-        # VarAction2 climate (0x03) without static flag is not remapped to
-        # loading_stage; it resolves to native climate like any other climate.
+        # Climate in Action 7/9/D space is 0x83; variable 3 is GRF param 3.
         source = source_with_sprites(
-            (100, "If(is_static=False, variable=3, varsize=1, "
+            (100, "If(is_static=False, variable=131, varsize=1, "
                   "condition=2, value=2, skip=1)")
         )
         output = _convert(source)
@@ -1139,6 +1152,143 @@ class StaticClimateTests(unittest.TestCase):
         self.assertIn("CLIMATE_TROPIC: return 10;", output)
         self.assertIn("CLIMATE_TEMPERATE: return 20;", output)
         self.assertIn("return 30;", output)
+
+
+class StaticGrfParamTests(unittest.TestCase):
+    """Static (Action 9) conditions on GRF parameters (0x00-0x7F) map to
+    NML param[N] with the appropriate varsize mask, while global variables
+    (0x80-0xBF) are unaffected."""
+
+    def test_convert_static_param_0_eq(self):
+        source = source_with_sprites(
+            (100, "If(is_static=False, variable=0, varsize=1, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if ((param[0] & 0xFF) == 1) { /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_param_1_eq(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=1, varsize=1, condition=2, "
+                  "value=1, skip=3)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if ((param[1] & 0xFF) == 1) { /* skip=3 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_param_127_eq(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=127, varsize=1, condition=2, "
+                  "value=255, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if ((param[127] & 0xFF) == 255) { /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_param_varsize_1_2_4(self):
+        for varsize, mask in ((1, 0xFF), (2, 0xFFFF), (4, 0xFFFFFFFF)):
+            with self.subTest(varsize=varsize):
+                source = source_with_sprites(
+                    (100, f"If(is_static=True, variable=1, varsize={varsize}, "
+                          f"condition=2, value=1, skip=1)")
+                )
+                output = _convert(source)
+                self.assertIn(
+                    f"if ((param[1] & 0x{mask:X}) == 1) {{ /* skip=1 sprites */ }}",
+                    output,
+                )
+
+    def test_convert_static_param_all_operators(self):
+        operators = {2: "==", 3: "!=", 4: "<", 5: ">"}
+        for condition, op in operators.items():
+            with self.subTest(condition=condition):
+                source = source_with_sprites(
+                    (100, f"If(is_static=True, variable=1, varsize=1, "
+                          f"condition={condition}, value=1, skip=1)")
+                )
+                output = _convert(source)
+                self.assertIn(
+                    f"if ((param[1] & 0xFF) {op} 1) {{ /* skip=1 sprites */ }}",
+                    output,
+                )
+
+    def test_convert_static_param_bit_conditions(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=1, varsize=1, condition=0, "
+                  "value=3, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (hasbit((param[1] & 0xFF), 3)) { /* skip=1 sprites */ }",
+            output,
+        )
+
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=1, varsize=1, condition=1, "
+                  "value=3, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (!hasbit((param[1] & 0xFF), 3)) { /* skip=1 sprites */ }",
+            output,
+        )
+
+    def test_convert_static_param_mask_not_omitted(self):
+        # Mask is applied even when the comparison value fits in one byte.
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=1, varsize=2, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if ((param[1] & 0xFFFF) == 1) { /* skip=1 sprites */ }",
+            output,
+        )
+        self.assertNotIn("if ((param[1] == 1)", output)
+
+    def test_convert_static_global_variable_not_param(self):
+        # Climate (0x83) is a global variable, not GRF parameter 131.
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=131, varsize=1, condition=2, "
+                  "value=2, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (climate == CLIMATE_TROPIC) { /* skip=1 sprites */ }",
+            output,
+        )
+        self.assertNotIn("param[131]", output)
+
+    def test_convert_static_loading_stage_still_works(self):
+        # Variable 0 with is_static=True maps to loading_stage (0x84), not param[0].
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if (loading_stage == LOADING_STAGE_RESERVE) { /* skip=1 sprites */ }",
+            output,
+        )
+        self.assertNotIn("param[0]", output)
+
+    def test_convert_dynamic_param_1_eq(self):
+        source = source_with_sprites(
+            (100, "If(is_static=False, variable=1, varsize=1, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if ((param[1] & 0xFF) == 1) { /* skip=1 sprites */ }",
+            output,
+        )
 
 
 if __name__ == "__main__":
