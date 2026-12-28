@@ -143,29 +143,50 @@ def _merge_object_properties(
     return merged
 
 
-def convert(
-    input_path: str,
-    output_path: str,
-    log_file: str | None = None,
-    log_level: str = "INFO",
-    cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
-    cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
-    cargo_labels: CargoTable | Mapping[int, str] | None = None,
-    size_config=None,
-    split_dir: str | Path | None = None,
-) -> None:
-    """Konwertuj plik źródłowy na NML.
+@dataclass
+class _ConversionResult:
+    """Wynik właściwej konwersji (etap 2).
 
-    Args:
-        input_path: Ścieżka do pliku wejściowego (wyjście dekompresora GRF).
-        output_path: Ścieżka do pliku wyjściowego NML.
-        log_file: Opcjonalna ścieżka do pliku logu diagnostycznego.
-        log_level: Poziom szczegółowości dla pliku logu (DEBUG, INFO, WARNING).
-        cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
-        cargo_table: Alias dla ``cargotable``.
-        cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
-        size_config: Opcjonalna ścieżka do pliku lub mapa {nazwa: rozmiar},
-            nadpisująca tylko pole ``size`` zmiennych NML.
+    Przechowuje wszystkie dane potrzebne do finalizacji i zapisu wyników,
+    w tym konteksty wymagane przez --split.
+    """
+    chunks: list[str]
+    counts: dict[str, int]
+    sprite_ok: int
+    sprite_fail: int
+    tree_nodes: list[Node]
+    declared_items: set[tuple[str, str]]
+    node_chunks: dict[int, str]
+    action2_nodes_by_name: dict[str, Node]
+    action2_by_ref_id: dict[int, list[str]]
+    switch_callback_names: dict[str, frozenset] | None
+    object_new_names: dict[str, str] | None
+    switch_naming_diagnostics: dict[str, str] | None
+    house_graphics_data: tuple[
+        dict[int, tuple[int, str]],
+        dict[int, list[tuple[str, str]]],
+    ] | None
+    sprite_index: dict[int, int]
+    sorted_sprites: list[int]
+    label_sprite_map: dict[int, int]
+    industry_cargos: dict[int, dict[str, list[int] | None]]
+    name_to_industry: dict[str, int]
+    production_callback_diagnostics: dict
+
+
+def _prepare_conversion_inputs(
+    log_file: str | None,
+    log_level: str,
+    cargotable: str | Path | CargoTable | Mapping[int, str] | None,
+    cargo_table: str | Path | CargoTable | Mapping[int, str] | None,
+    cargo_labels: CargoTable | Mapping[int, str] | None,
+    size_config,
+) -> tuple[object, CargoTable | None]:
+    """Etap 1: przygotowanie i walidacja danych wejściowych.
+
+    Konfiguruje logowanie, rozpoznaje cargotable i przygotowuje nadpisania
+    rozmiarów zmiennych. Kolejność side-effectów jest zachowana:
+    logowanie, potem cargotable, potem size_config.
     """
     setup_logging(log_file=log_file, log_level=log_level)
 
@@ -181,8 +202,22 @@ def convert(
             cargo_table_obj.source or "<memory>",
         )
 
-    chunks = []
-    counts = {}
+    return size_overrides, cargo_table_obj
+
+
+def _convert_impl(
+    input_path: str,
+    size_overrides,
+    cargo_table_obj: CargoTable | None,
+) -> _ConversionResult:
+    """Etap 2: właściwa konwersja.
+
+    Parsuje wejście, buduje konteksty callbacków i generuje NML dla każdego
+    węzła. Kolejność operacji jest zachowana zgodnie z oryginalną
+    implementacją convert().
+    """
+    chunks: list[str] = []
+    counts: dict[str, int] = {}
 
     # Etap 1: parsowanie na węzły AST (postęp raportowany w parser.py)
     logger.info("Rozpoczynam parsowanie pliku: %s", input_path)
@@ -440,44 +475,80 @@ def convert(
 
     logger.info("Wygenerowano %d fragmentów NML", len(chunks))
 
+    return _ConversionResult(
+        chunks=chunks,
+        counts=counts,
+        sprite_ok=sprite_ok,
+        sprite_fail=sprite_fail,
+        tree_nodes=tree_nodes,
+        declared_items=declared_items,
+        node_chunks=node_chunks,
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        switch_callback_names=switch_callback_names,
+        object_new_names=object_new_names,
+        switch_naming_diagnostics=switch_naming_diagnostics,
+        house_graphics_data=house_graphics_data,
+        sprite_index=sprite_index,
+        sorted_sprites=sorted_sprites,
+        label_sprite_map=label_sprite_map,
+        industry_cargos=industry_cargos,
+        name_to_industry=name_to_industry,
+        production_callback_diagnostics=production_callback_diagnostics,
+    )
+
+
+def _finalize_outputs(
+    output_path: str,
+    result: _ConversionResult,
+    split_dir: str | Path | None,
+    cargo_table_obj: CargoTable | None,
+    size_overrides,
+) -> None:
+    """Etap 3: finalizacja i zapis wyników.
+
+    Zapisuje wygenerowane NML, wypisuje statystyki i wykonuje opcjonalny
+    podział na pliki per-obiekt (--split). Kolejność side-effectów jest
+    zachowana: zapis wyjścia, potem statystyki, potem split.
+    """
     # Zapisz wyjście
     header = [
         "/// Generated by grf2nml-starter",
         "/// This is a partial conversion. Review every TODO before compiling.",
         "",
     ]
-    output = "\n".join(header + chunks) + "\n"
+    output = "\n".join(header + result.chunks) + "\n"
     Path(output_path).write_bytes(output.encode("utf-8"))
 
     logger.info("Zapisano wynik do: %s", output_path)
     print(f"Saved: {output_path}")
     print("Recognized constructs:")
-    for kind, count in sorted(counts.items()):
+    for kind, count in sorted(result.counts.items()):
         print(f"  {kind}: {count}")
-    print(f"Sprites: ok={sprite_ok} failed={sprite_fail}")
+    print(f"Sprites: ok={result.sprite_ok} failed={result.sprite_fail}")
 
     # Opcjonalny podział wygenerowanego PNML na pliki per-obiekt (--split).
     if split_dir is not None:
         logger.info("Rozpoczynam podział PNML do katalogu: %s", split_dir)
         split_ctx = split_module.build_split_context(
-            tree_nodes=tree_nodes,
-            action2_nodes_by_name=action2_nodes_by_name,
-            action2_by_ref_id=action2_by_ref_id,
-            switch_callback_names=switch_callback_names,
-            object_new_names=object_new_names,
-            switch_naming_diagnostics=switch_naming_diagnostics,
-            house_graphics_data=house_graphics_data,
+            tree_nodes=result.tree_nodes,
+            action2_nodes_by_name=result.action2_nodes_by_name,
+            action2_by_ref_id=result.action2_by_ref_id,
+            switch_callback_names=result.switch_callback_names,
+            object_new_names=result.object_new_names,
+            switch_naming_diagnostics=result.switch_naming_diagnostics,
+            house_graphics_data=result.house_graphics_data,
             cargo_labels=cargo_table_obj,
             size_config=size_overrides,
-            sprite_index=sprite_index,
-            sorted_sprites=sorted_sprites,
-            label_sprite_map=label_sprite_map,
-            industry_cargos=industry_cargos,
-            name_to_industry=name_to_industry,
-            production_callback_diagnostics=production_callback_diagnostics,
-            node_chunks=node_chunks,
+            sprite_index=result.sprite_index,
+            sorted_sprites=result.sorted_sprites,
+            label_sprite_map=result.label_sprite_map,
+            industry_cargos=result.industry_cargos,
+            name_to_industry=result.name_to_industry,
+            production_callback_diagnostics=result.production_callback_diagnostics,
+            node_chunks=result.node_chunks,
         )
-        file_contents = split_module.generate_split_files(tree_nodes, split_ctx)
+        file_contents = split_module.generate_split_files(result.tree_nodes, split_ctx)
         all_pnml = split_module.generate_all_pnml(file_contents)
         if all_pnml:
             file_contents["all.pnml"] = all_pnml
@@ -503,3 +574,34 @@ def convert(
             "Zapisano %d plików podziału w katalogu: %s",
             len(file_contents), split_dir,
         )
+
+
+def convert(
+    input_path: str,
+    output_path: str,
+    log_file: str | None = None,
+    log_level: str = "INFO",
+    cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
+    cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
+    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+    size_config=None,
+    split_dir: str | Path | None = None,
+) -> None:
+    """Konwertuj plik źródłowy na NML.
+
+    Args:
+        input_path: Ścieżka do pliku wejściowego (wyjście dekompresora GRF).
+        output_path: Ścieżka do pliku wyjściowego NML.
+        log_file: Opcjonalna ścieżka do pliku logu diagnostycznego.
+        log_level: Poziom szczegółowości dla pliku logu (DEBUG, INFO, WARNING).
+        cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
+        cargo_table: Alias dla ``cargotable``.
+        cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
+        size_config: Opcjonalna ścieżka do pliku lub mapa {nazwa: rozmiar},
+            nadpisująca tylko pole ``size`` zmiennych NML.
+    """
+    size_overrides, cargo_table_obj = _prepare_conversion_inputs(
+        log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
+    )
+    result = _convert_impl(input_path, size_overrides, cargo_table_obj)
+    _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)
