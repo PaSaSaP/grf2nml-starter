@@ -959,32 +959,31 @@ class SymbolicConstantTests(unittest.TestCase):
 
 
 class StaticLoadingStageTests(unittest.TestCase):
-    """Static (Action 9) conditions remap variable 0 to loading_stage and
-    interpret the value with varsize, but preserve comparison operators."""
+    """Static (Action 9) conditions on variable 0 map to param[0] like any
+    other GRF parameter; no special loading_stage remapping is applied."""
 
     def test_static_variable_0_eq_preserved(self):
         # is_static=True, variable=0, condition=2 (==), value=1, varsize=1.
-        # Variable 0 -> loading_stage (0x84); 0x01 truncates to
-        # LOADING_STAGE_RESERVE (0x0101); operator == is preserved.
+        # Variable 0 is GRF parameter 0, masked to one byte; operator == preserved.
         out = format_condition(0, 1, 2, 1, is_static=True)
-        self.assertEqual(out, '(loading_stage == LOADING_STAGE_RESERVE)')
+        self.assertEqual(out, '((param[0] & 0xFF) == 1)')
 
     def test_static_variable_0_ne_preserved(self):
         out = format_condition(0, 1, 3, 1, is_static=True)
-        self.assertEqual(out, '(loading_stage != LOADING_STAGE_RESERVE)')
+        self.assertEqual(out, '((param[0] & 0xFF) != 1)')
 
     def test_static_variable_0_lt_preserved(self):
         out = format_condition(0, 1, 4, 1, is_static=True)
-        self.assertEqual(out, '(loading_stage < LOADING_STAGE_RESERVE)')
+        self.assertEqual(out, '((param[0] & 0xFF) < 1)')
 
     def test_static_variable_0_gt_preserved(self):
         out = format_condition(0, 1, 5, 1, is_static=True)
-        self.assertEqual(out, '(loading_stage > LOADING_STAGE_RESERVE)')
+        self.assertEqual(out, '((param[0] & 0xFF) > 1)')
 
     def test_static_variable_0_exact_4byte_value(self):
-        # 257 = 0x0101 = LOADING_STAGE_RESERVE with varsize=4 (exact match).
+        # 257 with varsize=4: param[0] masked to 4 bytes, numeric value.
         out = format_condition(0, 4, 2, 257, is_static=True)
-        self.assertEqual(out, '(loading_stage == LOADING_STAGE_RESERVE)')
+        self.assertEqual(out, '((param[0] & 0xFFFFFFFF) == 257)')
 
     def test_static_explicit_loading_stage_preserved_operator(self):
         # Explicit 0x84 with is_static keeps the operator (no inversion).
@@ -1010,8 +1009,7 @@ class StaticLoadingStageTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn(
-            "if (loading_stage == LOADING_STAGE_RESERVE) "
-            "{ /* skip=1 sprites */ }",
+            "if ((param[0] & 0xFF) == 1) { /* skip=1 sprites */ }",
             output,
         )
 
@@ -1022,8 +1020,7 @@ class StaticLoadingStageTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn(
-            "if (loading_stage != LOADING_STAGE_RESERVE) "
-            "{ /* skip=1 sprites */ }",
+            "if ((param[0] & 0xFF) != 1) { /* skip=1 sprites */ }",
             output,
         )
 
@@ -1034,8 +1031,7 @@ class StaticLoadingStageTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn(
-            "if (loading_stage < LOADING_STAGE_RESERVE) "
-            "{ /* skip=1 sprites */ }",
+            "if ((param[0] & 0xFF) < 1) { /* skip=1 sprites */ }",
             output,
         )
 
@@ -1046,8 +1042,7 @@ class StaticLoadingStageTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn(
-            "if (loading_stage > LOADING_STAGE_RESERVE) "
-            "{ /* skip=1 sprites */ }",
+            "if ((param[0] & 0xFF) > 1) { /* skip=1 sprites */ }",
             output,
         )
 
@@ -1125,7 +1120,7 @@ class StaticClimateTests(unittest.TestCase):
         )
         output = _convert(source)
         self.assertIn(
-            "if (loading_stage == LOADING_STAGE_RESERVE) { /* skip=1 sprites */ }",
+            "if ((param[0] & 0xFF) == 1) { /* skip=1 sprites */ }",
             output,
         )
 
@@ -1266,18 +1261,18 @@ class StaticGrfParamTests(unittest.TestCase):
         )
         self.assertNotIn("param[131]", output)
 
-    def test_convert_static_loading_stage_still_works(self):
-        # Variable 0 with is_static=True maps to loading_stage (0x84), not param[0].
+    def test_convert_static_param_0_eq_with_is_static(self):
+        # Variable 0 with is_static=True maps to param[0], same as dynamic.
         source = source_with_sprites(
             (100, "If(is_static=True, variable=0, varsize=1, condition=2, "
                   "value=1, skip=1)")
         )
         output = _convert(source)
         self.assertIn(
-            "if (loading_stage == LOADING_STAGE_RESERVE) { /* skip=1 sprites */ }",
+            "if ((param[0] & 0xFF) == 1) { /* skip=1 sprites */ }",
             output,
         )
-        self.assertNotIn("param[0]", output)
+        self.assertNotIn("loading_stage", output)
 
     def test_convert_dynamic_param_1_eq(self):
         source = source_with_sprites(
@@ -1289,6 +1284,38 @@ class StaticGrfParamTests(unittest.TestCase):
             "if ((param[1] & 0xFF) == 1) { /* skip=1 sprites */ }",
             output,
         )
+
+
+class Variable0StaticRegressionTests(unittest.TestCase):
+    """Regression tests for Action 9 (is_static=True) with variable=0.
+
+    Variable 0 must always map to param[0], never to loading_stage,
+    regardless of the is_static flag.
+    """
+
+    def test_static_variable_0_eq_generates_param0(self):
+        # If(is_static=True, variable=0, varsize=1, condition=2, value=1,
+        # skip=1) must generate (param[0] & 0xFF) == 1, not loading_stage.
+        out = format_condition(0, 1, 2, 1, is_static=True)
+        self.assertEqual(out, '((param[0] & 0xFF) == 1)')
+
+    def test_convert_static_variable_0_eq_full_block(self):
+        source = source_with_sprites(
+            (100, "If(is_static=True, variable=0, varsize=1, condition=2, "
+                  "value=1, skip=1)")
+        )
+        output = _convert(source)
+        self.assertIn(
+            "if ((param[0] & 0xFF) == 1) { /* skip=1 sprites */ }",
+            output,
+        )
+        self.assertNotIn("loading_stage", output)
+
+    def test_static_and_dynamic_variable_0_identical(self):
+        # Static and dynamic must produce the same result for variable 0.
+        static = format_condition(0, 1, 2, 1, is_static=True)
+        dynamic = format_condition(0, 1, 2, 1, is_static=False)
+        self.assertEqual(static, dynamic)
 
 
 if __name__ == "__main__":

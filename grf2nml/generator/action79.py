@@ -42,10 +42,6 @@ OPENTTD_VERSION_VAR = 161
 # Variable ID for GRF parameters / GRFIDs (0x58 = 88)
 GRFID_VAR = 88
 
-# In static (Action 9) conditions, variable 0 refers to the loading_stage
-# global variable (0x84) rather than GRF parameter 0.
-STATIC_LOADING_STAGE_VAR = 0x84
-
 # Condition type for "greater than"
 CONDITION_GREATER_THAN = 0x05
 
@@ -399,10 +395,9 @@ def format_condition(
     (0x06-0x0A) and label availability conditions (0x0B-0x12).  Returns None
     when the combination is not supported.
 
-    When ``is_static`` is True, ``variable_id == 0`` refers to the
-    ``loading_stage`` variable (0x84) and the comparison value is interpreted
-    with ``varsize`` (including low-byte constant matching).  Comparison
-    operators are preserved exactly as given by ``condition_type``.
+    Comparison operators are preserved exactly as given by ``condition_type``.
+    Variable IDs 0x00-0x7F map to NML ``param[N]`` regardless of ``is_static``;
+    global variables (0x80-0xBF) are resolved through the bundled variable table.
     """
     if not isinstance(variable_id, int) or isinstance(variable_id, bool):
         return None
@@ -410,8 +405,6 @@ def format_condition(
         return None
     if not isinstance(condition_type, int) or isinstance(condition_type, bool):
         return None
-    if is_static and variable_id == 0:
-        variable_id = STATIC_LOADING_STAGE_VAR
 
     var_name = _format_variable_name(variable_id)
 
