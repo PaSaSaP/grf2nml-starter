@@ -941,5 +941,65 @@ class SplitSpritesetTests(unittest.TestCase):
                     )
 
 
+    def test_action1_following_deps_no_nameerror(self) -> None:
+        """Action1 followed by ImageFile/FileSprite must not raise NameError
+        in --split mode (compute_dependencies → _action1_following_deps)."""
+        source = "\n".join([
+            "sprite_a = Action1(feature=HOUSE, id=0, "
+            "ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
+            "img_a = ImageFile('resources/a.png')",
+            "g.add(FileSprite(img_a, 5, 5, 16, 16))",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertTrue(len(files) > 0)
+
+    def test_action1_with_comment_between_no_nameerror(self) -> None:
+        """Comment between Action1 and FileSprite must be skipped, not break."""
+        source = "\n".join([
+            "sprite_a = Action1(feature=HOUSE, id=0, "
+            "ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
+            "# comment between action1 and sprite",
+            "img_a = ImageFile('resources/a.png')",
+            "g.add(FileSprite(img_a, 5, 5, 16, 16))",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertTrue(len(files) > 0)
+
+    def test_action1_without_name_sprite_ref_deps(self) -> None:
+        """Unnamed Action1 referenced by layout SpriteRef(is_global=False)
+        must resolve via element node identity (else branch at line 461)."""
+        source = "\n".join([
+            _define_house(0, 0),
+            # Unnamed Action1 — no variable assignment
+            "Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
+            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertTrue(len(files) > 0)
+        self.assertIn("all.pnml", files)
+
+    def test_action1_with_name_sprite_ref_deps(self) -> None:
+        """Named Action1 referenced by layout SpriteRef(is_global=False)
+        must resolve via name (if branch at line 458)."""
+        source = "\n".join([
+            _define_house(0, 0),
+            self._spriteset("house_0_sprites"),
+            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertTrue(len(files) > 0)
+        self.assertIn("all.pnml", files)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -295,6 +295,7 @@ def _house_graphics_deps(
 def _action1_following_deps(
     element: SplitElement,
     ctx: SplitContext,
+    elements: list[SplitElement],
     resolve_to_element_ids,
 ) -> set[str]:
     """Zależności Action1: kolejne węzły ImageFile/FileSprite bezpośrednio po nim."""
@@ -353,6 +354,7 @@ def _reference_edge_deps(
 def _sprite_ref_to_action1_deps(
     element: SplitElement,
     ctx: SplitContext,
+    elements: list[SplitElement],
     nodes_by_ref_id: dict[int, list[str]],
     resolve_to_element_ids,
 ) -> set[str]:
@@ -501,7 +503,7 @@ def compute_dependencies(
 
         if kind == "action1":
             element.deps = _action1_following_deps(
-                element, ctx, resolve_to_element_ids
+                element, ctx, elements, resolve_to_element_ids
             )
             continue
 
@@ -514,7 +516,7 @@ def compute_dependencies(
             )
             if kind == "layout":
                 deps |= _sprite_ref_to_action1_deps(
-                    element, ctx, nodes_by_ref_id, resolve_to_element_ids
+                    element, ctx, elements, nodes_by_ref_id, resolve_to_element_ids
                 )
 
         element.deps = deps
