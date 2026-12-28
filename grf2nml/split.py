@@ -49,7 +49,7 @@ from .generator.references import (
     is_referenceable_node,
     resolve_action2_name,
 )
-from .generator.sprites_internal import _action1_counts
+from .generator.sprite_action1 import _action1_counts
 
 logger = get_logger("split")
 
