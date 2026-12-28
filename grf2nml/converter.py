@@ -33,6 +33,7 @@ from .generator.defines import _decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
 from .generator.sprites import generate_replace_old_sprites
 from .generator.variable_sizes import resolve_size_override_set
+from . import split as split_module
 
 logger = get_logger("converter")
 
@@ -714,6 +715,7 @@ def convert(
     cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
     cargo_labels: CargoTable | Mapping[int, str] | None = None,
     size_config=None,
+    split_dir: str | Path | None = None,
 ) -> None:
     """Konwertuj plik źródłowy na NML.
 
@@ -882,6 +884,7 @@ def convert(
     sprite_ok = 0
     sprite_fail = 0
     declared_items: set[tuple[str, str]] = set()
+    node_chunks: dict[int, str] = {}
 
     logger.info("Rozpoczynam generowanie NML dla %d węzłów", total)
     progress = Progress(logger, "generating", total=total)
@@ -979,6 +982,7 @@ def convert(
                 house_graphics_data=house_graphics_data,
                 house_graphics_emitted=house_graphics_emitted,
             )
+            node_chunks[id(node)] = chunk
         if chunk:
             chunks.append(chunk)
 
@@ -1014,3 +1018,51 @@ def convert(
     for kind, count in sorted(counts.items()):
         print(f"  {kind}: {count}")
     print(f"Sprites: ok={sprite_ok} failed={sprite_fail}")
+
+    # Opcjonalny podział wygenerowanego PNML na pliki per-obiekt (--split).
+    if split_dir is not None:
+        logger.info("Rozpoczynam podział PNML do katalogu: %s", split_dir)
+        split_ctx = split_module.build_split_context(
+            tree_nodes=tree_nodes,
+            action2_nodes_by_name=action2_nodes_by_name,
+            action2_by_ref_id=action2_by_ref_id,
+            switch_callback_names=switch_callback_names,
+            object_new_names=object_new_names,
+            switch_naming_diagnostics=switch_naming_diagnostics,
+            house_graphics_data=house_graphics_data,
+            cargo_labels=cargo_table_obj,
+            size_config=size_overrides,
+            sprite_index=sprite_index,
+            sorted_sprites=sorted_sprites,
+            label_sprite_map=label_sprite_map,
+            industry_cargos=industry_cargos,
+            name_to_industry=name_to_industry,
+            production_callback_diagnostics=production_callback_diagnostics,
+            node_chunks=node_chunks,
+        )
+        file_contents = split_module.generate_split_files(tree_nodes, split_ctx)
+        all_pnml = split_module.generate_all_pnml(file_contents)
+        if all_pnml:
+            file_contents["all.pnml"] = all_pnml
+        manifest_path = Path(split_dir) / ".grf2nml_split_manifest"
+        previous_manifest: set[str] | None = None
+        if manifest_path.exists():
+            try:
+                previous_manifest = set(
+                    manifest_path.read_text(encoding="utf-8").splitlines()
+                )
+            except OSError:
+                previous_manifest = None
+        generated = split_module.write_split_output(
+            split_dir, file_contents, previous_manifest=previous_manifest
+        )
+        try:
+            manifest_path.write_text(
+                "\n".join(sorted(generated)) + "\n", encoding="utf-8"
+            )
+        except OSError:
+            pass
+        logger.info(
+            "Zapisano %d plików podziału w katalogu: %s",
+            len(file_contents), split_dir,
+        )

@@ -41,6 +41,11 @@ def main():
         help="opcjonalny plik konfiguracji nadpisujący rozmiary zmiennych "
         "NML (format: nazwa = rozmiar, jedna na linię)",
     )
+    parser.add_argument(
+        "--split",
+        default=None,
+        help="opcjonalny katalog do zapisu podzielonego PNML (per-obiekt)",
+    )
     args = parser.parse_args()
 
     setup_logging(log_file=args.log_file, log_level=args.log_level)
@@ -53,6 +58,7 @@ def main():
             log_level=args.log_level,
             cargotable=args.cargotable,
             size_config=args.size_config,
+            split_dir=args.split,
         )
     except CargoTableError as exc:
         logging.getLogger("grf2nml").error(str(exc))

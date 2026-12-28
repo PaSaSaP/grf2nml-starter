@@ -21,6 +21,7 @@ REFERENCEABLE_KINDS = frozenset(
         "ExtendedSpriteLayout",
         "SpriteLayout",
         "GenericSpriteLayout",
+        "Action1",
     }
 )
 

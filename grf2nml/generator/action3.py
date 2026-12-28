@@ -9,6 +9,7 @@ from .callback_results import apply_callback_return_codes
 from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _build_house_slave_map, _format_item_header
+from .defines import _build_house_slave_map, _format_item_header
 from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
 from .references import (
     build_action2_maps,
@@ -162,6 +163,7 @@ def _generate_feature_action3(
     action2_by_ref_id: dict[int, list[str]],
     declared_items: set[tuple[str, str]] | None = None,
     object_new_names: dict[str, str] | None = None,
+    only_id: int | None = None,
 ) -> str:
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -185,6 +187,8 @@ def _generate_feature_action3(
     for item_id in ids:
         if not isinstance(item_id, int) or isinstance(item_id, bool):
             lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
+            continue
+        if only_id is not None and item_id != only_id:
             continue
 
         if feature == "FEAT_INDUSTRYTILES":
@@ -520,6 +524,7 @@ def _generate_cargo_action3(
     action2_by_ref_id: dict[int, list[str]],
     declared_items: set[tuple[str, str]] | None = None,
     object_new_names: dict[str, str] | None = None,
+    only_id: int | None = None,
 ) -> str:
     dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
     if dispatcher is not None:
@@ -562,6 +567,8 @@ def _generate_cargo_action3(
     for item_id in ids:
         if not isinstance(item_id, int) or isinstance(item_id, bool):
             lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
+            continue
+        if only_id is not None and item_id != only_id:
             continue
         if declared_items is not None and (feature, str(item_id)) in declared_items:
             continue
@@ -644,6 +651,7 @@ def generate_action3(
             action2_by_ref_id,
             declared_items,
             object_new_names,
+            only_id=only_item_id,
         )
     if feature == "FEAT_CARGOS":
         return _generate_cargo_action3(
@@ -654,6 +662,7 @@ def generate_action3(
             action2_by_ref_id,
             declared_items,
             object_new_names,
+            only_id=only_item_id,
         )
     if feature not in ACTION3_FEATURE_NAMES.values():
         return generate_stub(node)
@@ -676,6 +685,7 @@ def generate_action3(
             action2_by_ref_id,
             declared_items,
             object_new_names,
+            only_id=only_item_id,
         )
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -695,6 +705,8 @@ def generate_action3(
     for industry_id in ids:
         if not isinstance(industry_id, int) or isinstance(industry_id, bool):
             lines.append(f"// TODO: Cannot decode industry ID {industry_id!r}")
+            continue
+        if only_item_id is not None and industry_id != only_item_id:
             continue
 
         lines.extend(
