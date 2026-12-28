@@ -1,0 +1,78 @@
+{
+  "cases": {
+    "cargotable_overlay.py": {
+      "description": "",
+      "input": "cargotable_overlay.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "a67ea782c9e964a64aa29c94c8ec41a1957b7bf89e9bba3d0827479f9a95e2c2"
+    },
+    "house_multitile.py": {
+      "description": "",
+      "input": "house_multitile.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "63b8a9d53ec1e8fbb40fa0c2e7653d55ad80b98c17c827e0c433d46f13c6a922"
+    },
+    "house_simple.py": {
+      "description": "",
+      "input": "house_simple.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "7786e56a8a2866e26ddc0ab398af753d4000ec28f42aace5931e69d17e94a337"
+    },
+    "industry_tile.py": {
+      "description": "",
+      "input": "industry_tile.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "32cb46769c192e63af327ee069cc95d6a658a54fccaeac38bf013d7680043a74"
+    },
+    "production_callback.py": {
+      "description": "",
+      "input": "production_callback.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "d112eb67e030d42f0d1e5125000d642a2b8a71e66b6dbf0cadc5ebb4da1c84a7"
+    },
+    "size_config_overlay.py": {
+      "description": "",
+      "input": "size_config_overlay.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "322e4c9671dae79e4cd107a4609d093afe355f778176e986bd03041f22e02df4"
+    },
+    "split_deps.py": {
+      "description": "",
+      "input": "split_deps.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "7cdcddd8b20a75b33a7ed04c3da5c414b23ff1146b47e675bf5f04909ed8a991"
+    },
+    "split_multi_owner.py": {
+      "description": "",
+      "input": "split_multi_owner.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "22065ac2440798449562a0b28b311ff952f9a7dbddefc3aa51eae0696c6deeaa"
+    },
+    "sprites_layout.py": {
+      "description": "",
+      "input": "sprites_layout.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "947e47e369804f8178379fd6819a178ea22cce660b663b3087cbfe65e46627cf"
+    },
+    "switch_vars.py": {
+      "description": "",
+      "input": "switch_vars.py",
+      "options": {},
+      "split_files": null,
+      "standard_sha256": "4ac6ce531566f43bca15bbb536125795d0f5a81e6fb626660197fb7b4c72fbb9"
+    }
+  },
+  "commit": "c9edc21b6c15d35f8d4ab817314717a421b40650",
+  "created_utc": "2026-12-28T17:08:38.833360Z",
+  "notes": "Baseline Etapu 0. Konwersja wykonywana przez publiczne API grf2nml.converter.convert(). Każdy case to plik .py w tym katalogu; opcje (np. --split, --cargotable, --size-config) w polu options.",
+  "python": "3.14.2"
+}

@@ -1,0 +1,7 @@
+DefineMultiple(feature=HOUSE, first_id=8, count=3, props={'substitute': [74, 75, 76], 'population': [140, 0, 0]})
+ref_master_8 = Switch(feature=HOUSE, ref_id=240, code='CB(10)', default=CB(10))
+ref_slave_9 = Switch(feature=HOUSE, ref_id=241, code='CB(20)', default=CB(20))
+ref_slave_10 = Switch(feature=HOUSE, ref_id=242, code='CB(30)', default=CB(30))
+Action3(feature=HOUSE, ids=[8], default=ref_master_8)
+Action3(feature=HOUSE, ids=[9], default=ref_slave_9)
+Action3(feature=HOUSE, ids=[10], default=ref_slave_10)

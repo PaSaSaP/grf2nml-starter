@@ -1,0 +1,4 @@
+# rozmiary zmiennych NML dla korpusu baseline
+other_house_count_town = 16
+old_house_count_town = 16
+nearby_tile_slope = 8
