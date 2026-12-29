@@ -431,6 +431,72 @@ def _build_house_graphics_data(
     return slave_map, entries, master_sizes
 
 
+def _describe_callback_target(target: str, key: str | None = None) -> str:
+    """Describe a callback target for a TODO comment.
+
+    Returns ``switch '<name>'`` for a plain switch reference and a quoted
+    expression otherwise, so the comment always shows what the callback
+    references. Generation targets may carry a ``cb_<key>_switch_obj_`` (or
+    ``cb_default_switch_obj_``) prefix that is stripped to recover the switch.
+    """
+    ref = target.strip()
+    if ref.endswith(";"):
+        ref = ref[:-1]
+    if key is not None:
+        prefix = f"cb_{key}_switch_obj_"
+        if ref.startswith(prefix):
+            ref = ref[len(prefix) :]
+    prefix = "cb_default_switch_obj_"
+    if ref.startswith(prefix):
+        ref = ref[len(prefix) :]
+    if ref.isidentifier() and not ref[0].isdigit():
+        return f"switch '{ref}'"
+    return f"'{ref}'"
+
+
+def _slave_callback_todos(
+    master_id: int, slave_id: int, slave_entries: list[tuple[str, str]]
+) -> list[str]:
+    """Build TODO comments for a slave tile's callbacks that are dropped.
+
+    Only the slave ``default`` is merged into the master block; every other
+    callback is currently dropped. One TODO is emitted per dropped callback,
+    naming the callback, the switch it references, the master house and the
+    slave tile. Informational dispatcher notes are not callbacks and are
+    skipped.
+    """
+    todos: list[str] = []
+    for key, target in slave_entries:
+        if key == "default":
+            continue
+        if key == "__comment__":
+            text = target.strip()
+            if text.startswith("/// Callback entries expanded"):
+                # informational dispatcher note, not a dropped callback
+                continue
+            cleaned = text.lstrip("/").strip()
+            if cleaned.startswith("TODO:"):
+                cleaned = cleaned[len("TODO:") :].strip()
+            todos.append(
+                f"/// TODO: Slave house tile house_{master_id} (tile {slave_id}) "
+                f"has unsupported callback detail: {cleaned}"
+            )
+            continue
+        todos.append(
+            f"/// TODO: Slave house tile house_{master_id} (tile {slave_id}) "
+            f"defines callback '{key}' referencing "
+            f"{_describe_callback_target(target, key)}. "
+            f"This callback is not currently supported by the converter."
+        )
+    seen: set[str] = set()
+    unique: list[str] = []
+    for todo in todos:
+        if todo not in seen:
+            seen.add(todo)
+            unique.append(todo)
+    return unique
+
+
 def _build_house_master_block(
     master_id: int,
     entries: dict[int, list[tuple[str, str]]],
@@ -474,6 +540,16 @@ def _build_house_master_block(
         key=lambda entry: slot_order.get(entry[0], 99)
     )
     merged = master_entries + slave_defaults
+
+    todo_comments: list[str] = []
+    for slave_id, (slave_master, _slot) in slave_map.items():
+        if slave_master != master_id:
+            continue
+        todo_comments.extend(
+            _slave_callback_todos(master_id, slave_id, entries.get(slave_id, []))
+        )
+    if todo_comments:
+        merged = merged + [("__comment__", todo) for todo in todo_comments]
 
     master_key = ("FEAT_HOUSES", str(master_id))
     size_constant = None
