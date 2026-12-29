@@ -130,18 +130,48 @@ def _full_example_source() -> str:
 
 class TestSmallInputTxt:
     """
-    Uses the actual small_input.txt from the project root.
-    This is the file that exposed the PARA-inside-INFO nesting bug.
+    Equivalent of the former small_input.txt fixture (not tracked in this
+    repository, so the old path-based test failed on the missing file).
+
+    Uses the real grftopy layout where PARA is nested inside b'INFO', which
+    is the layout that exposed the PARA-inside-INFO nesting bug.
     """
 
-    SMALL_INPUT = Path(__file__).parent.parent / "small_input.txt"
-
-    def test_file_exists(self):
-        assert self.SMALL_INPUT.exists(), f"small_input.txt not found at {self.SMALL_INPUT}"
+    SMALL_INPUT_SOURCE = (
+        "SetProperties(\n"
+        "    props={\n"
+        "        b'INFO': {\n"
+        "            b'PARA': {\n"
+        "                b'\\x00\\x00\\x00\\x00': {\n"
+        "                    b'NAME': [(127, b'Original TTD Houses'), (46, b'Ursprungliga TTD hus')],\n"
+        "                    b'TYPE': [b'\\x01'],\n"
+        "                },\n"
+        "                b'\\x01\\x00\\x00\\x00': {\n"
+        "                    b'NAME': [(127, b'Roadside trees style'), (46, b'Trotoar-tr\\xe4d stil')],\n"
+        "                    b'TYPE': [b'\\x00'],\n"
+        "                    b'LIMI': [b'\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00'],\n"
+        "                    b'VALU': {\n"
+        "                        b'\\x00\\x00\\x00\\x00': [(127, b'Swedish houses'), (46, b'Svenska hus')],\n"
+        "                        b'\\x01\\x00\\x00\\x00': [(127, b'Original TTD'), (46, b'Original TTD')],\n"
+        "                    },\n"
+        "                },\n"
+        "                b'\\x02\\x00\\x00\\x00': {\n"
+        "                    b'NAME': [(127, b'Flags'), (46, b'Flaggor')],\n"
+        "                    b'TYPE': [b'\\x00'],\n"
+        "                    b'LIMI': [b'\\x00\\x00\\x00\\x00\\x01\\x00\\x00\\x00'],\n"
+        "                    b'VALU': {\n"
+        "                        b'\\x00\\x00\\x00\\x00': [(127, b'Swedish flags'), (46, b'Svenska flaggor')],\n"
+        "                        b'\\x01\\x00\\x00\\x00': [(127, b'No flags'), (46, b'Inga flaggor')],\n"
+        "                    },\n"
+        "                },\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        ")\n"
+    )
 
     def test_english_lng_has_all_param_entries(self):
-        source = self.SMALL_INPUT.read_text(encoding="utf-8")
-        files = _run_pipeline(source)
+        files = _run_pipeline(self.SMALL_INPUT_SOURCE)
         assert "english" in files, "english.lng was not generated"
         en = _read_entries(files["english"])
         assert en.get("STR_PARAM_0_NAME") == "Original TTD Houses"
@@ -153,8 +183,7 @@ class TestSmallInputTxt:
         assert en.get("STR_PARAM_2_PNAME_1") == "No flags"
 
     def test_swedish_lng_has_all_param_entries(self):
-        source = self.SMALL_INPUT.read_text(encoding="utf-8")
-        files = _run_pipeline(source)
+        files = _run_pipeline(self.SMALL_INPUT_SOURCE)
         assert "swedish" in files, "swedish.lng was not generated"
         sv = _read_entries(files["swedish"])
         assert sv.get("STR_PARAM_0_NAME") == "Ursprungliga TTD hus"
@@ -166,8 +195,7 @@ class TestSmallInputTxt:
         assert sv.get("STR_PARAM_2_PNAME_1") == "Inga flaggor"
 
     def test_exactly_7_entries_each_language(self):
-        source = self.SMALL_INPUT.read_text(encoding="utf-8")
-        files = _run_pipeline(source)
+        files = _run_pipeline(self.SMALL_INPUT_SOURCE)
         en = _read_entries(files["english"])
         sv = _read_entries(files["swedish"])
         en_params = {k: v for k, v in en.items() if k.startswith("STR_PARAM_")}

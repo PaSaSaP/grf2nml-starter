@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "scripts"))
 
-from grftolng import decode_grf  # noqa: E402
+from grftolng import decode_grf, utf8_length  # noqa: E402
 
 
 class DecodeGrfLatin1Tests(unittest.TestCase):
@@ -216,6 +216,94 @@ class DecodeGrfBoundaryTests(unittest.TestCase):
         result, warnings = decode_grf(b"\xc3\x9eHello\x00World")
         self.assertEqual(result, "Hello")
         self.assertEqual(warnings, [])
+
+
+class DecodeGrfExtendedEdgeTests(unittest.TestCase):
+    """Additional edge cases: missing/unknown extended codes and boundaries."""
+
+    def test_missing_extended_code_after_9a(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xee\x82\x9a")
+        self.assertEqual(result, "[GRF:9A]")
+        self.assertEqual(warnings, ["Missing extended code after 9A"])
+
+    def test_missing_index_after_9a_10(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xee\x82\x9a\x10")
+        self.assertEqual(result, "[[CASE_VALUE:?]]")
+        self.assertEqual(warnings, ["Missing index after 9A 10"])
+
+    def test_unknown_extended_code(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xee\x82\x9a\x13")
+        self.assertEqual(result, "[GRF:9A 13]")
+        self.assertEqual(warnings, ["Unknown extended code: 0x9A13"])
+
+    def test_case_default_and_end(self):
+        result, warnings = decode_grf(
+            b"\xc3\x9e\xee\x82\x9a\x14"
+            b"\xc3\x9e\xee\x82\x9a\x11"
+            b"\xc3\x9e\xee\x82\x9a\x12"
+        )
+        self.assertEqual(result, "[[CASE_BEGIN]][[CASE_DEFAULT]][[CASE_END]]")
+        self.assertEqual(warnings, [])
+
+    def test_utf8_four_byte_character(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xf0\x9f\x98\x80")
+        self.assertEqual(result, "\U0001F600")
+        self.assertEqual(warnings, [])
+
+    def test_utf8_invalid_lead_is_control(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xf5")
+        self.assertEqual(result, "[CTRL:F5]")
+        self.assertEqual(warnings, ["Unknown control code: 0xF5"])
+
+    def test_pua_just_outside_range_preserved(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xee\x84\x80")
+        self.assertEqual(result, "\ue100")
+        self.assertEqual(warnings, [])
+
+    def test_utf8_invalid_lead_is_control(self):
+        result, warnings = decode_grf(b"\xc3\x9e\xf5")
+        self.assertEqual(result, "[CTRL:F5]")
+        self.assertEqual(warnings, ["Unknown control code: 0xF5"])
+
+    def test_utf8_control_between_text(self):
+        result, warnings = decode_grf(b"\xc3\x9eHello\x0dWorld")
+        self.assertEqual(result, "Hello{}World")
+        self.assertEqual(warnings, [])
+
+
+class TestUtf8Length(unittest.TestCase):
+    """Boundary and invalid-sequence checks for utf8_length()."""
+
+    def test_valid_two_byte(self):
+        self.assertEqual(utf8_length(bytearray(b"\xc3\xa4"), 0), 2)
+
+    def test_valid_three_byte(self):
+        self.assertEqual(utf8_length(bytearray(b"\xe2\x82\xac"), 0), 3)
+
+    def test_valid_four_byte(self):
+        self.assertEqual(utf8_length(bytearray(b"\xf0\x9f\x98\x80"), 0), 4)
+
+    def test_truncated_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xe2\x82"), 0), 0)
+
+    def test_bad_continuation_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xe2\x28\xa1"), 0), 0)
+
+    def test_overlong_three_byte_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xe0\x9f\xbf"), 0), 0)
+
+    def test_surrogate_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xed\xa0\x80"), 0), 0)
+
+    def test_overlong_four_byte_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xf0\x8f\xbf\xbf"), 0), 0)
+
+    def test_above_unicode_max_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xf4\x90\x80\x80"), 0), 0)
+
+    def test_invalid_lead_returns_zero(self):
+        self.assertEqual(utf8_length(bytearray(b"\xc0\xaf"), 0), 0)
+        self.assertEqual(utf8_length(bytearray(b"\xf5\x80\x80\x80"), 0), 0)
 
 
 if __name__ == "__main__":

@@ -490,3 +490,105 @@ class TestDefineStringsUnaffected:
     def test_define_strings_does_not_match_set_properties(self):
         src = "SetProperties(props={b'PARA': {}})"
         assert list(find_define_strings(src)) == []
+
+
+# ===========================================================================
+# parse_define_strings — bad input
+# ===========================================================================
+
+class TestParseDefineStringsErrors:
+    def _call(self, source: str) -> ast.Call:
+        return ast.parse(source).body[0].value
+
+    def test_missing_strings_argument_raises(self):
+        call = self._call("DefineStrings(feature='TRAIN', lang=0, offset=0)")
+        with pytest.raises(ValueError, match="Missing argument: strings"):
+            parse_define_strings(call)
+
+    def test_missing_props_argument_raises(self):
+        call = self._call("SetProperties()")
+        with pytest.raises(ValueError, match="Missing argument: props"):
+            parse_set_properties(call)
+
+    def test_strings_not_a_list_raises(self):
+        call = self._call(
+            "DefineStrings(feature='TRAIN', lang=0, offset=0, strings='nope')"
+        )
+        with pytest.raises(ValueError, match="strings must be a list or tuple"):
+            parse_define_strings(call)
+
+    def test_non_bytes_string_raises(self):
+        call = self._call(
+            "DefineStrings(feature='TRAIN', lang=0, offset=0, strings=[b'ok', 'bad'])"
+        )
+        with pytest.raises(ValueError, match="Every string must be bytes"):
+            parse_define_strings(call)
+
+    def test_feature_attribute_cannot_be_literal_evaluated(self):
+        call = self._call(
+            "DefineStrings(feature=MODULE.FEATURE, lang=0, offset=0, strings=[b'ok'])"
+        )
+        with pytest.raises(ValueError):
+            parse_define_strings(call)
+
+
+# ===========================================================================
+# parse_set_properties — structural edge cases (no grftopy dependency)
+# ===========================================================================
+
+class TestParseSetPropertiesEdges:
+    def _parse(self, props_source: str):
+        call = ast.parse(f"SetProperties(props={props_source})").body[0].value
+        return parse_set_properties(call)
+
+    def test_non_dict_param_skipped(self):
+        triples = self._parse(
+            "{b'PARA': {b'\\x00\\x00\\x00\\x00': b'not a dict'}}"
+        )
+        assert triples == []
+
+    def test_non_list_name_skipped(self):
+        triples = self._parse(
+            "{b'PARA': {b'\\x00\\x00\\x00\\x00': {b'NAME': b'not a list'}}}"
+        )
+        assert triples == []
+
+    def test_non_dict_valu_skipped(self):
+        triples = self._parse(
+            "{b'PARA': {b'\\x00\\x00\\x00\\x00': {b'NAME': [(0, b'ok')], "
+            "b'VALU': b'not a dict'}}}"
+        )
+        assert triples == [(0, "STR_PARAM_0_NAME", "ok")]
+
+    def test_non_list_valu_entry_skipped(self):
+        triples = self._parse(
+            "{b'PARA': {b'\\x00\\x00\\x00\\x00': {b'NAME': [(0, b'ok')], "
+            "b'VALU': {b'\\x00\\x00\\x00\\x00': b'not a list'}}}}"
+        )
+        assert triples == [(0, "STR_PARAM_0_NAME", "ok")]
+
+    def test_para_inside_info_found(self):
+        # Regression: PARA nested one level inside INFO must be found.
+        triples = self._parse(
+            "{b'INFO': {b'PARA': {b'\\x00\\x00\\x00\\x00': {b'NAME': [(0, b'nested')]}}}, "
+            "b'OTHER': {b'NAME': [(0, b'ignored')]}}"
+        )
+        assert triples == [(0, "STR_PARAM_0_NAME", "nested")]
+
+    def test_para_two_levels_deep_not_found(self):
+        # _find_para searches only one level deep (documented behavior).
+        triples = self._parse(
+            "{b'A': {b'B': {b'PARA': {b'\\x00\\x00\\x00\\x00': "
+            "{b'NAME': [(0, b'deep')]}}}}}"
+        )
+        assert triples == []
+
+
+# ===========================================================================
+# find_set_properties — bad input
+# ===========================================================================
+
+class TestFindSetPropertiesBadInput:
+    def test_invalid_syntax_raises(self):
+        with pytest.raises(SyntaxError):
+            list(find_set_properties("SetProperties("))

@@ -6,7 +6,7 @@ import re
 import sys
 import argparse
 from pathlib import Path
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 
 LANGUAGES = {
@@ -106,7 +106,7 @@ TTD_CHARS = {
 }
 
 
-def get_control(code: int):
+def get_control(code: int) -> str | None:
     if code == 0x0D:
         return "{}"
     if code == 0x0E:
@@ -118,7 +118,7 @@ def get_control(code: int):
     return None
 
 
-def utf8_length(data: bytearray, i: int):
+def utf8_length(data: bytes | bytearray, i: int) -> int:
     """Return valid UTF-8 sequence length or zero."""
 
     b = data[i]
@@ -154,18 +154,21 @@ def utf8_length(data: bytearray, i: int):
 
 
 
-def decode_grf(data: bytearray):
+def decode_grf(data: bytes | bytearray) -> tuple[str, list[str]]:
     out: list[str] = []
     chunk: list[int] = []
     warnings: list[str] = []
-    utf8_mode = False
+    utf8_mode: bool = False
 
-    def flush():
+    def flush() -> None:
         if chunk:
-            out.append(bytes(chunk).decode("utf-8"))
+            if utf8_mode:
+                out.append(bytes(chunk).decode("utf-8"))
+            else:
+                out.append(bytes(chunk).decode("latin-1"))
             chunk.clear()
 
-    def append_control(code: int):
+    def append_control(code: int) -> None:
         if code in TTD_CHARS:
             out.append(TTD_CHARS[code])
             return
@@ -178,7 +181,7 @@ def decode_grf(data: bytearray):
             out.append(f"[CTRL:{code:02X}]")
             warnings.append(f"Unknown control code: 0x{code:02X}")
 
-    def append_extended(ext: int, i: int):
+    def append_extended(ext: int, i: int) -> int:
         """Decode an extended 9A code. Returns the new input position."""
 
         if ext == 0x14:
@@ -245,66 +248,67 @@ def decode_grf(data: bytearray):
             i += 1
             continue
 
-        # Valid UTF-8 sequence
-        length = utf8_length(data, i)
+        # Bytes 0x80-0xFF
+        if utf8_mode:
+            # UTF-8 mode: try to decode as UTF-8 sequence
+            length = utf8_length(data, i)
 
-        if length:
-            char = data[i:i + length].decode("utf-8")
-            codepoint = ord(char)
+            if length:
+                char = data[i:i + length].decode("utf-8")
+                codepoint = ord(char)
 
-            if utf8_mode and 0xE020 <= codepoint <= 0xE0FF:
-                code = codepoint & 0xFF
+                if 0xE000 <= codepoint <= 0xE0FF:
+                    code = codepoint & 0xFF
 
-                # Extended GRF code marker: U+E09A
-                if code == 0x9A:
+                    # Extended GRF code marker: U+E09A
+                    if code == 0x9A:
+                        flush()
+
+                        i += length
+
+                        if i < len(data):
+                            ext = data[i]
+                            i += 1
+                            i = append_extended(ext, i)
+                        else:
+                            warnings.append("Missing extended code after 9A")
+                            out.append("[GRF:9A]")
+
+                        continue
+
+                    # Other TTD control codes encoded through the PUA
                     flush()
-
-                    i += length
-
-                    if i < len(data):
-                        ext = data[i]
-                        i += 1
-                        i = append_extended(ext, i)
-                    else:
-                        warnings.append("Missing extended code after 9A")
-                        out.append("[GRF:9A]")
-
-                    continue
-
-                # Other TTD control codes encoded through the PUA
-                flush()
-                result = get_control(code)
-
-                if result is not None:
-                    out.append(result)
+                    append_control(code)
                 else:
-                    # Preserve ordinary TTD glyphs
-                    out.append(char)
+                    chunk.extend(data[i:i + length])
 
-            else:
-                chunk.extend(data[i:i + length])
+                i += length
+                continue
 
-            i += length
+            # Invalid UTF-8 sequence -> control code
+            flush()
+            append_control(b)
+            i += 1
             continue
 
-        # Invalid UTF-8 sequence or standalone GRF control byte
-        flush()
-        append_control(b)
+        # Latin-1 mode: bytes 0x80-0xFF are Latin-1 characters
+        chunk.append(b)
         i += 1
+        continue
 
     flush()
 
     return "".join(out), warnings
 
 
-def get_value(call: ast.Call, name: str):
+def get_value(call: ast.Call, name: str) -> ast.AST:
     for kw in call.keywords:
         if kw.arg == name:
             return kw.value
     raise ValueError(f"Missing argument: {name}")
 
 
-def parse_define_strings(call: ast.Call): 
+def parse_define_strings(call: ast.Call) -> tuple[str, int, int, list[bytes] | tuple[bytes, ...]]:
     feature_node = get_value(call, "feature")
     lang_node = get_value(call, "lang")
     offset_node = get_value(call, "offset")
@@ -316,9 +320,9 @@ def parse_define_strings(call: ast.Call):
     else:
         feature = ast.literal_eval(feature_node)
 
-    lang: str = ast.literal_eval(lang_node)
-    offset: str = ast.literal_eval(offset_node)
-    strings: str = ast.literal_eval(strings_node)
+    lang: int = ast.literal_eval(lang_node)
+    offset: int = ast.literal_eval(offset_node)
+    strings: list[bytes] | tuple[bytes, ...] = ast.literal_eval(strings_node)
 
     if not isinstance(strings, (list, tuple)):
         raise ValueError("strings must be a list or tuple")
@@ -336,7 +340,7 @@ def _le4_to_int(key: bytes) -> int:
     return int.from_bytes(key, "little")
 
 
-def find_set_properties(source: str):
+def find_set_properties(source: str) -> Iterator[ast.Call]:
     """
     Yield every ast.Call node whose function name is ``SetProperties``.
     Mirror of find_define_strings().
@@ -353,7 +357,18 @@ def find_set_properties(source: str):
             yield node
 
 
-def _find_para(props):
+def _as_para(value: object) -> dict[bytes, object] | None:
+    """Return *value* as a byte-keyed dict, or None if it is not a dict."""
+    if not isinstance(value, dict):
+        return None
+
+    result: dict[bytes, object] = {}
+    for key, item in value.items():
+        result[bytes(key)] = item
+    return result
+
+
+def _find_para(props: dict[bytes, object]) -> dict[bytes, object]:
     """
     Return the b'PARA' dict from a SetProperties props structure.
 
@@ -361,26 +376,23 @@ def _find_para(props):
     another section such as b'INFO'.  Search one level deep so both layouts
     are handled without over-reaching into the parameter data itself.
     """
-    if not isinstance(props, dict):
-        return {}
-
     # Top-level PARA (synthesised / test input)
     if b"PARA" in props:
-        candidate = props[b"PARA"]
-        if isinstance(candidate, dict):
-            return candidate
+        para = _as_para(props[b"PARA"])
+        if para is not None:
+            return para
 
     # One level deeper — real grftopy output puts PARA inside b'INFO'
     for value in props.values():
         if isinstance(value, dict) and b"PARA" in value:
-            candidate = value[b"PARA"]
-            if isinstance(candidate, dict):
-                return candidate
+            para = _as_para(value[b"PARA"])
+            if para is not None:
+                return para
 
     return {}
 
 
-def parse_set_properties(call):
+def parse_set_properties(call: ast.Call) -> list[tuple[int, str, str]]:
     """
     Extract parameter name/value strings from a SetProperties call.
 
@@ -390,7 +402,7 @@ def parse_set_properties(call):
     Only NAME and VALU entries are extracted; all other keys are ignored.
     """
     props_node = get_value(call, "props")
-    props = ast.literal_eval(props_node)
+    props: dict[bytes, object] = ast.literal_eval(props_node)
 
     if not isinstance(props, dict):
         raise ValueError("SetProperties props must be a dict")
@@ -398,16 +410,16 @@ def parse_set_properties(call):
     para = _find_para(props)
 
     # Collect (lang_id, string_id, text) triples — list preserves order.
-    results = []
+    results: list[tuple[int, str, str]] = []
 
     # Sort parameter keys by their integer value so output is deterministic.
     param_keys = sorted(para.keys(), key=_le4_to_int)
 
     for param_key in param_keys:
         param_id = _le4_to_int(param_key)
-        param_data = para[param_key]
+        param_data = _as_para(para[param_key])
 
-        if not isinstance(param_data, dict):
+        if param_data is None:
             continue
 
         # --- NAME ---------------------------------------------------------
@@ -421,9 +433,9 @@ def parse_set_properties(call):
                 results.append((lid, string_id, decoded))
 
         # --- VALU ---------------------------------------------------------
-        valu = param_data.get(b"VALU")
+        valu = _as_para(param_data.get(b"VALU"))
 
-        if valu is not None and isinstance(valu, dict):
+        if valu is not None:
             value_keys = sorted(valu.keys(), key=_le4_to_int)
 
             for value_key in value_keys:
@@ -454,7 +466,7 @@ def find_define_strings(source: str) -> Iterator[ast.Call]:
             yield node
 
 
-def update_lng(path, lang, entries):
+def update_lng(path: Path, lang: int, entries: dict[str, str]) -> None:
     newline = "\n"
 
     if path.exists():
@@ -504,15 +516,15 @@ def update_lng(path, lang, entries):
 
 
 
-def postprocess_string_parameters(paths):
+def postprocess_string_parameters(paths: Iterable[Path]) -> None:
     english_path = Path("english.lng")
 
     if not english_path.exists():
         print("WARNING: english.lng not found, skipping parameter check")
         return
 
-    def read_entries(path):
-        entries = {}
+    def read_entries(path: Path) -> dict[str, str]:
+        entries: dict[str, str] = {}
 
         for line in path.read_text(encoding="utf-8").splitlines():
             match = re.match(r"^(STR_[A-Z0-9_]+):(.*)$", line)
@@ -521,7 +533,7 @@ def postprocess_string_parameters(paths):
 
         return entries
 
-    def convert_cases(line, case_names):
+    def convert_cases(line: str, case_names: list[str]) -> list[str]:
         match = re.match(r"^(STR_[A-Z0-9_]+):(.*)$", line)
 
         if not match or "[[CASE_BEGIN]]" not in match.group(2):
@@ -613,7 +625,7 @@ def postprocess_string_parameters(paths):
 
             if case_match:
                 case_names = case_match.group(1).split()
-                converted = []
+                converted: list[str] = []
 
                 for line in lines:
                     new_lines = convert_cases(line, case_names)
@@ -648,15 +660,15 @@ def postprocess_string_parameters(paths):
             print(f"{path}: post-processing completed")
 
 
-def postprocess_string_parameters_1(paths):
+def postprocess_string_parameters_1(paths: Iterable[Path]) -> None:
     english_path = Path("english.lng")
 
     if not english_path.exists():
         print("WARNING: english.lng not found, skipping parameter check")
         return
 
-    def read_entries(path):
-        entries = {}
+    def read_entries(path: Path) -> dict[str, str]:
+        entries: dict[str, str] = {}
 
         for line in path.read_text(encoding="utf-8").splitlines():
             match = re.match(r"^(STR_[A-Z0-9_]+):(.*)$", line)
@@ -678,7 +690,6 @@ def postprocess_string_parameters_1(paths):
         if path == english_path or not path.exists():
             continue
 
-        entries = read_entries(path)
         modified = False
         lines = path.read_text(encoding="utf-8").splitlines()
 
@@ -705,7 +716,7 @@ def postprocess_string_parameters_1(paths):
             print(f"{path}: added {{SKIP}} markers")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Convert grf-py DefineStrings to NML .lng files"
     )
@@ -723,7 +734,7 @@ def main():
     else:
         source = sys.stdin.read()
 
-    all_entries = {}
+    all_entries: dict[tuple[int, Path], dict[str, str]] = {}
 
     try:
         for call in find_define_strings(source):
@@ -772,7 +783,7 @@ def main():
             update_lng(path, lang, entries)
 
         # Final cross-language parameter synchronization.
-        modified_paths = {path for lang, path in all_entries}
+        modified_paths = {key[1] for key in all_entries}
         postprocess_string_parameters(modified_paths)
 
     except Exception as e:
