@@ -146,14 +146,12 @@ class HouseDefineMultipleTests(unittest.TestCase):
         )
         self.assertIn("availability_mask: [0, 0];", out)
         self.assertIn(
-            "// TODO: callback_flags is deprecated (original value: "
-            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)), "
-            "manual verification required",
+            "// NOTICE: callback_flags is deprecated (original value: "
+            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION))",
             out,
         )
         self.assertIn(
-            "// TODO: callback_flags is deprecated (original value: 0), "
-            "manual verification required",
+            "// NOTICE: callback_flags is deprecated (original value: 0)",
             out,
         )
         self.assertNotIn("callback_flags:", out)
@@ -190,8 +188,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         self.assertIn("mail_multiplier: 0;", out)
         self.assertIn("availability_mask: [0, 0];", out)
         self.assertIn(
-            "// TODO: callback_flags is deprecated (original value: 0), "
-            "manual verification required",
+            "// NOTICE: callback_flags is deprecated (original value: 0)",
             out,
         )
         self.assertNotIn("callback_flags:", out)
@@ -407,9 +404,8 @@ class HouseDefineMultipleTests(unittest.TestCase):
             out,
         )
         self.assertIn(
-            "// TODO: callback_flags is deprecated (original value: "
-            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)), "
-            "manual verification required",
+            "// NOTICE: callback_flags is deprecated (original value: "
+            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION))",
             out,
         )
         self.assertNotIn("callback_flags:", out)
@@ -523,17 +519,15 @@ class HouseCallbackFlagsDeprecationTests(unittest.TestCase):
         # => combined = 0x201 = bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)
         out = run_convert_house(self._house_with_callback_flags(1, 2))
         self.assertIn(
-            "// TODO: callback_flags is deprecated (original value: "
-            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION)), "
-            "manual verification required",
+            "// NOTICE: callback_flags is deprecated (original value: "
+            "bitmask(HOUSE_CBF_BUILD, HOUSE_CBF_CARGO_PRODUCTION))",
             out,
         )
 
     def test_callback_flags_zero_preserved_in_comment(self):
         out = run_convert_house(self._house_with_callback_flags(0, 0))
         self.assertIn(
-            "// TODO: callback_flags is deprecated (original value: 0), "
-            "manual verification required",
+            "// NOTICE: callback_flags is deprecated (original value: 0)",
             out,
         )
         self.assertNotIn("callback_flags:", out)

@@ -906,8 +906,8 @@ def _generate_house_define(
     callback_lines: list[str] = []
     if callback_value is not None:
         callback_lines = [
-            f"        // TODO: callback_flags is deprecated (original value: "
-            f"{callback_value}), manual verification required"
+            f"        // NOTICE: callback_flags is deprecated (original value: "
+            f"{callback_value})"
         ]
     elif callback_todo is not None:
         callback_lines = [f"        {callback_todo}"]
