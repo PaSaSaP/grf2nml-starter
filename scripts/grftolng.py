@@ -415,6 +415,110 @@ def parse_define_strings(call):
     return feature, lang, offset, strings
 
 
+def _le4_to_int(key: bytes) -> int:
+    """Convert a 4-byte little-endian bytes key to an integer."""
+    if len(key) != 4:
+        raise ValueError(f"Expected 4-byte key, got {len(key)} bytes: {key!r}")
+    return int.from_bytes(key, "little")
+
+
+def _pick_text(pairs, lang_id: int):
+    """
+    Pick the text for *lang_id* from a list of (lang_id, bytes) pairs.
+
+    Returns the decoded string, or None if *lang_id* is not present.
+    *lang_id* 0x7F is treated as English (0x00) for the same reason
+    as in the existing DefineStrings handling.
+    """
+    normalised = 0x00 if lang_id == 0x7F else lang_id
+    for lid, raw in pairs:
+        if lid == lang_id or (lang_id == 0x00 and lid == 0x7F):
+            decoded, _ = decode_grf(raw)
+            return decoded
+    return None
+
+
+def find_set_properties(source):
+    """
+    Yield every ast.Call node whose function name is ``SetProperties``.
+    Mirror of find_define_strings().
+    """
+    tree = ast.parse(source)
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+
+        func = node.func
+
+        if isinstance(func, ast.Name) and func.id == "SetProperties":
+            yield node
+
+
+def parse_set_properties(call):
+    """
+    Extract parameter name/value strings from a SetProperties call.
+
+    Returns a list of ``(lang_id, string_id, text)`` triples, one per
+    language × string combination found in PARA → NAME and PARA → VALU.
+
+    Only NAME and VALU entries are extracted; all other keys are ignored.
+    """
+    props_node = get_value(call, "props")
+    props = ast.literal_eval(props_node)
+
+    if not isinstance(props, dict):
+        raise ValueError("SetProperties props must be a dict")
+
+    para = props.get(b"PARA", {})
+
+    if not isinstance(para, dict):
+        raise ValueError("SetProperties props[b'PARA'] must be a dict")
+
+    # Collect {(lang_id, string_id): text} — use a list to preserve order.
+    results = []
+
+    # Sort parameter keys by their integer value so output is deterministic.
+    param_keys = sorted(para.keys(), key=_le4_to_int)
+
+    for param_key in param_keys:
+        param_id = _le4_to_int(param_key)
+        param_data = para[param_key]
+
+        if not isinstance(param_data, dict):
+            continue
+
+        # --- NAME ---------------------------------------------------------
+        name_entries = param_data.get(b"NAME")
+
+        if name_entries is not None and isinstance(name_entries, list):
+            # name_entries is a list of (lang_id, bytes) pairs.
+            for lid, raw in name_entries:
+                decoded, _ = decode_grf(raw)
+                string_id = f"STR_PARAM_{param_id}_NAME"
+                results.append((lid, string_id, decoded))
+
+        # --- VALU ---------------------------------------------------------
+        valu = param_data.get(b"VALU")
+
+        if valu is not None and isinstance(valu, dict):
+            value_keys = sorted(valu.keys(), key=_le4_to_int)
+
+            for value_key in value_keys:
+                value_id = _le4_to_int(value_key)
+                value_entries = valu[value_key]
+
+                if not isinstance(value_entries, list):
+                    continue
+
+                for lid, raw in value_entries:
+                    decoded, _ = decode_grf(raw)
+                    string_id = f"STR_PARAM_{param_id}_PNAME_{value_id}"
+                    results.append((lid, string_id, decoded))
+
+    return results
+
+
 def find_define_strings(source):
     tree = ast.parse(source)
 
@@ -730,8 +834,16 @@ def main():
                         file=sys.stderr
                     )
 
+        for call in find_set_properties(source):
+            for lid, string_id, text in parse_set_properties(call):
+                lang = 0x00 if lid == 0x7F else lid
+                filename = LANGUAGES.get(lang, f"lang_{lang:02X}")
+                path = Path(f"{filename}.lng")
+                entries = all_entries.setdefault((lang, path), {})
+                entries[string_id] = text
+
         if not all_entries:
-            print("No DefineStrings found.")
+            print("No DefineStrings or SetProperties found.")
             return
 
         for (lang, path), entries in all_entries.items():
