@@ -1,0 +1,27 @@
+{
+    "include": [
+        "./grf2nml"
+    ],
+    "exclude": [
+        "**/__pycache__",
+        "**/.pytest_cache",
+        "**/*.pyc",
+        "grf2nml/tests/samples"
+    ],
+    "pythonVersion": "3.14",
+    "pythonPlatform": "Windows",
+    "typeCheckingMode": "standard",
+    "reportMissingImports": true,
+    "reportMissingTypeStubs": true,
+    "reportUnusedVariable": true,
+    "reportUnusedImport": true,
+    "reportDuplicateImport": true,
+    "reportWildcardImportFromLibrary": true,
+    "reportMissingTypeArgument": true,
+    "reportUnknownMemberType": true,
+    "reportUnknownArgumentType": true,
+    "reportUnknownVariableType": true,
+    "reportUnknownLambdaType": true,
+    "reportUnknownParameterType": true,
+    "reportMissingParameterType": true
+}
