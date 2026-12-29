@@ -28,6 +28,7 @@ from .generator.action3 import (
     _feature,
     _is_current_callback_expression,
 )
+from .generator.node_args import DefineArgs
 from .generator.ast_helpers import _ast_integer
 from .generator.defines import _decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
@@ -269,7 +270,7 @@ def _convert_impl(
     for node in tree_nodes:
         if node.kind != "Define":
             continue
-        args = get_arguments(node)
+        args: DefineArgs = get_arguments(node)
         if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
             continue
         industry_id = args.get("id")

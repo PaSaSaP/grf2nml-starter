@@ -35,6 +35,7 @@ from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, get_arguments
+from .node_args import DefineArgs
 
 from .defines_compute import (
     _COMPUTE_PARAMETER_OPERATIONS,
@@ -133,7 +134,7 @@ def _prior_declared_items(
         if candidate is node:
             break
         if candidate.kind == "Define":
-            args = get_arguments(candidate)
+            args: DefineArgs = get_arguments(candidate)
             feature = _feature(args.get("feature", "UNKNOWN"))
             item_id = args.get("id")
             if item_id is not None:
@@ -154,7 +155,7 @@ def _prepare_define(
     cargo_labels: CargoTable | Mapping[int, str] | None,
 ) -> tuple[str, object, list[tuple[str, object]] | None, CargoTable | None]:
     """Przygotowuje wspólne dane potrzebne do generowania definicji."""
-    args = get_arguments(node)
+    args: DefineArgs = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
     props = _define_properties(node, args.get("props", {}))
