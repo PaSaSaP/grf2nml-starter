@@ -165,6 +165,7 @@ class _ConversionResult:
     house_graphics_data: tuple[
         dict[int, tuple[int, str]],
         dict[int, list[tuple[str, str]]],
+        dict[int, str],
     ] | None
     sprite_index: dict[int, int]
     sorted_sprites: list[int]

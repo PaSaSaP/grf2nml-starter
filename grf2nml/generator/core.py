@@ -77,6 +77,7 @@ def _prepare_node_context(
     house_graphics_data: tuple[
         dict[int, tuple[int, str]],
         dict[int, list[tuple[str, str]]],
+        dict[int, str],
     ] | None,
     house_graphics_emitted: set[int] | None,
 ) -> NodeBuildContext:
@@ -430,6 +431,7 @@ def generate_node(
     house_graphics_data: tuple[
         dict[int, tuple[int, str]],
         dict[int, list[tuple[str, str]]],
+        dict[int, str],
     ] | None = None,
     house_graphics_emitted: set[int] | None = None,
 ) -> str:

@@ -328,6 +328,16 @@ class HouseDefineMultipleTests(unittest.TestCase):
         out = run_convert_house(src)
         self.assertIn("watched_cargo_types: [CARGO_0x03, CARGO_0x05];", out)
 
+    def test_house_max_year_0xff_uses_65535(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=1, props={"
+            "'substitute': [0], 'flags': [8], 'population': [140], "
+            "'mail_mult': [22], 'name': [56328], 'min_life': [20], "
+            "'min_year': [1980], 'max_year': [255]})"
+        )
+        out = run_define_multiple(src)
+        self.assertIn("years_available: [1980, 65535];", out)
+
     def test_single_define_house_supported_properties(self):
         src = (
             "Define(feature=HOUSE, id=8, props={"

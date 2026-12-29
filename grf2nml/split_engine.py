@@ -61,6 +61,7 @@ def build_elements(
     house_graphics_data: tuple[
         dict[int, tuple[int, str]],
         dict[int, list[tuple[str, str]]],
+        dict[int, str],
     ] | None,
 ) -> list[SplitElement]:
     """Buduje listę elementów ze węzłów drzewa.
@@ -72,7 +73,7 @@ def build_elements(
     slave_map: dict[int, tuple[int, str]] = {}
     entries: dict[int, list[tuple[str, str]]] = {}
     if house_graphics_data is not None:
-        slave_map, entries = house_graphics_data
+        slave_map, entries, _ = house_graphics_data
 
     elements: list[SplitElement] = []
     seen_element_ids: set[str] = set()
@@ -488,7 +489,7 @@ def compute_dependencies(
 
     house_entries: dict[int, list[tuple[str, str]]] = {}
     if ctx.house_graphics_data is not None:
-        _, house_entries = ctx.house_graphics_data
+        _, house_entries, _ = ctx.house_graphics_data
 
     nodes_by_ref_id = ctx.action2_by_ref_id
 
@@ -691,13 +692,14 @@ def _generate_element_content(
         master_id = element.sub_id
         if master_id is None:
             return ""
-        slave_map, entries = (
+        slave_map, entries, master_sizes = (
             ctx.house_graphics_data if ctx.house_graphics_data is not None
-            else ({}, {})
+            else ({}, {}, None)
         )
         try:
             result = _build_house_master_block(
                 master_id, entries, slave_map, declared_items,
+                master_sizes=master_sizes,
                 mark_declared=True,
             )
             return result or ""

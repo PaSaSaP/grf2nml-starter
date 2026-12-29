@@ -287,6 +287,8 @@ def _format_house_years_available(
         return None, "// TODO: Cannot decode availability years"
     if not (0 <= min_value <= 0xFFFF and 0 <= max_value <= 0xFFFF):
         return None, "// TODO: availability years out of range"
+    if max_value == 0xFF:
+        max_value = 0xFFFF
     return f"[{min_value}, {max_value}]", None
 
 def _format_house_random_colours(value: object) -> tuple[str | None, str | None]:
@@ -699,9 +701,6 @@ def _build_house_header(
         )
 
     declared_key = ("FEAT_HOUSES", str(item_id))
-    if declared_items is not None and declared_key in declared_items:
-        header = f"item(FEAT_HOUSES, house_{item_id}) {{"
-
     if declared_items is not None:
         declared_items.add(declared_key)
 

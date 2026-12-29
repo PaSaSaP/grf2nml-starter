@@ -38,6 +38,7 @@ class SplitContext:
     house_graphics_data: tuple[
         dict[int, tuple[int, str]],
         dict[int, list[tuple[str, str]]],
+        dict[int, str],
     ] | None = None
     cargo_labels: object = None
     size_config: object = None
@@ -92,6 +93,7 @@ def build_split_context(
     house_graphics_data: tuple[
         dict[int, tuple[int, str]],
         dict[int, list[tuple[str, str]]],
+        dict[int, str],
     ] | None = None,
     cargo_labels: object = None,
     size_config: object = None,

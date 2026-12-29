@@ -10,6 +10,10 @@ from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _build_house_slave_map, _format_item_header
 from .defines import _build_house_slave_map, _format_item_header
+from .house_define import (
+    DEFAULT_HOUSE_SIZES,
+    _OLD_HOUSE_ADDITIONAL_TILES,
+)
 from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
 from .references import (
     build_action2_maps,
@@ -317,14 +321,22 @@ def _build_house_graphics_data(
     nodes_by_name: dict[str, Node],
     action2_by_ref_id: dict[int, list[str]],
     object_new_names: dict[str, str] | None,
-) -> tuple[dict[int, tuple[int, str]], dict[int, list[tuple[str, str]]]]:
+) -> tuple[
+    dict[int, tuple[int, str]],
+    dict[int, list[tuple[str, str]]],
+    dict[int, str],
+]:
     """Build slave mappings and per-ID graphics entries for FEAT_HOUSES.
 
     Entries are kept as ordered ``(callback, target)`` pairs, mirroring the
     lines that :func:`_generate_feature_action3` would emit. This lets slave
     defaults be merged into a master block without touching generated text.
+
+    The third return value maps every house master ID to its size constant so
+    repeated declarations still emit the correct ``item()`` arguments.
     """
     slave_map = _build_house_slave_map(all_nodes)
+    master_sizes: dict[int, str] = {}
     entries: dict[int, list[tuple[str, str]]] = {}
     callback_names = ACTION3_CALLBACK_NAMES.get("FEAT_HOUSES", {})
 
@@ -363,7 +375,60 @@ def _build_house_graphics_data(
                 existing.append((key, target))
                 existing_keys.add(key)
 
-    return slave_map, entries
+    for node in all_nodes:
+        if node.kind != "DefineMultiple":
+            continue
+        args = get_arguments(node)
+        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+            continue
+        first_id = args.get("first_id")
+        count = args.get("count")
+        props = args.get("props", {})
+        if not isinstance(first_id, int) or isinstance(first_id, bool):
+            continue
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            continue
+        if not isinstance(props, dict):
+            continue
+        substitutes = props.get("substitute")
+        if not isinstance(substitutes, list) or len(substitutes) != count:
+            continue
+
+        entries_multi = [
+            (first_id + index, substitutes[index])
+            for index in range(count)
+        ]
+        for item_id, substitute in entries_multi:
+            if not isinstance(substitute, int) or isinstance(substitute, bool):
+                continue
+            if substitute in _OLD_HOUSE_ADDITIONAL_TILES:
+                continue
+            size = DEFAULT_HOUSE_SIZES.get(str(substitute).zfill(2))
+            if size is not None:
+                master_sizes[item_id] = size
+
+    for node in all_nodes:
+        if node.kind != "Define":
+            continue
+        args = get_arguments(node)
+        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+            continue
+        item_id = args.get("id")
+        props = args.get("props", {})
+        if not isinstance(item_id, int) or isinstance(item_id, bool):
+            continue
+        if not isinstance(props, dict):
+            continue
+        substitute = props.get("substitute")
+        if not isinstance(substitute, int) or isinstance(substitute, bool):
+            continue
+        if substitute in _OLD_HOUSE_ADDITIONAL_TILES:
+            continue
+        size = DEFAULT_HOUSE_SIZES.get(str(substitute).zfill(2))
+        if size is not None:
+            master_sizes[item_id] = size
+
+    return slave_map, entries, master_sizes
 
 
 def _build_house_master_block(
@@ -371,6 +436,7 @@ def _build_house_master_block(
     entries: dict[int, list[tuple[str, str]]],
     slave_map: dict[int, tuple[int, str]],
     declared_items: set[tuple[str, str]] | None,
+    master_sizes: dict[int, str] | None = None,
     mark_declared: bool = True,
 ) -> str | None:
     """Build one graphics block for a house master, including slave defaults."""
@@ -410,12 +476,15 @@ def _build_house_master_block(
     merged = master_entries + slave_defaults
 
     master_key = ("FEAT_HOUSES", str(master_id))
-    if declared_items is not None and master_key in declared_items:
-        header = f"item(FEAT_HOUSES, house_{master_id}) {{"
+    size_constant = None
+    if master_sizes is not None:
+        size_constant = master_sizes.get(master_id)
+    if size_constant is not None:
+        header = f"item(FEAT_HOUSES, house_{master_id}, -1, {size_constant}) {{"
     else:
-        header = f"item(FEAT_HOUSES, house_{master_id}, {master_id}) {{"
-        if mark_declared and declared_items is not None:
-            declared_items.add(master_key)
+        header = f"item(FEAT_HOUSES, house_{master_id}, -1) {{"
+    if mark_declared and declared_items is not None:
+        declared_items.add(master_key)
 
     lines = [header, "    graphics {"]
     for key, target in merged:
@@ -433,6 +502,7 @@ def _generate_house_action3(
     slave_map: dict[int, tuple[int, str]],
     entries: dict[int, list[tuple[str, str]]],
     emitted_masters: set[int],
+    master_sizes: dict[int, str] | None = None,
 ) -> str:
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or not ids:
@@ -461,6 +531,7 @@ def _generate_house_action3(
             entries,
             slave_map,
             declared_items,
+            master_sizes=master_sizes,
             mark_declared=(master_id in current_ids),
         )
         if block is None:
@@ -583,7 +654,7 @@ def _generate_action3_impl(inputs) -> str:
                 action2_by_ref_id,
                 object_new_names,
             )
-        slave_map, entries = house_graphics_data
+        slave_map, entries, master_sizes = house_graphics_data
         if house_graphics_emitted is None:
             house_graphics_emitted = set()
         return _generate_house_action3(
@@ -592,6 +663,7 @@ def _generate_action3_impl(inputs) -> str:
             slave_map,
             entries,
             house_graphics_emitted,
+            master_sizes,
         )
     if feature == "FEAT_INDUSTRYTILES":
         dispatcher = _action3_dispatcher(

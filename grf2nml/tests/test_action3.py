@@ -884,7 +884,7 @@ Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_240_1
         output = self._convert(source)
         self.assertIn("switch(FEAT_HOUSES, SELF, ref_240_1, current_callback)", output)
         self.assertIn("construction_check: cb_construction_check_switch_obj_ref_241_1;", output)
-        self.assertIn("item(FEAT_HOUSES, house_1, 1) {", output)
+        self.assertIn("item(FEAT_HOUSES, house_1, -1) {", output)
 
     def test_convert_object_dispatcher(self) -> None:
         source = """ref_240_1 = Switch(feature=OBJECT, ref_id=240, related_scope=False, code='current_callback', ranges={0x157: ref_241_1}, default=CB(0))

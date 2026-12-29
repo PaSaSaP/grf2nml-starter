@@ -65,14 +65,44 @@ def _extract_block(output: str, header_fragment: str) -> str:
     return output[start:end]
 
 
-def _master_graphics(output: str) -> str:
-    return _extract_block(output, "item(FEAT_HOUSES, house_8) {")
+def _master_graphics(
+    output: str, size: str = "HOUSE_SIZE_1X1", house_id: int = 8
+) -> str:
+    header = f"item(FEAT_HOUSES, house_{house_id}, -1, {size}) {{"
+    start = output.rindex(header) + len(header)
+    graphics_start = output.index("    graphics {", start)
+    block_start = output.rfind("\n", output.rindex(header), graphics_start) + 1
+    brace_depth = 0
+    index = graphics_start
+    while index < len(output):
+        char = output[index]
+        if char == "{":
+            brace_depth += 1
+        elif char == "}":
+            brace_depth -= 1
+            if brace_depth == 0:
+                return output[block_start:index + 1].rstrip("\n")
+        index += 1
+    raise ValueError("unterminated graphics block")
 
 
 def _master_property(output: str, size: str) -> str:
-    return _extract_block(
-        output, f"item(FEAT_HOUSES, house_8, -1, {size}) {{"
-    )
+    header = f"item(FEAT_HOUSES, house_8, -1, {size}) {{"
+    start = output.index(header) + len(header)
+    property_start = output.index("    property {", start)
+    block_start = output.rfind("\n", output.index(header), property_start) + 1
+    brace_depth = 0
+    index = property_start
+    while index < len(output):
+        char = output[index]
+        if char == "{":
+            brace_depth += 1
+        elif char == "}":
+            brace_depth -= 1
+            if brace_depth == 0:
+                return output[block_start:index + 1].rstrip("\n")
+        index += 1
+    raise ValueError("unterminated property block")
 
 
 class HouseGraphicsMergeTests(unittest.TestCase):
@@ -103,7 +133,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X1")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_south: return 20;", graphics)
         self.assertNotIn("graphics_east:", graphics)
@@ -122,7 +152,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_1X2")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_south: return 20;", graphics)
         self.assertNotIn("item(FEAT_HOUSES, house_9", output)
@@ -143,7 +173,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X2")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_east: return 20;", graphics)
         self.assertIn("graphics_west: return 30;", graphics)
@@ -164,7 +194,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X1")
         self.assertIn("default: return 10;", graphics)
         self.assertNotIn("graphics_south:", graphics)
         self.assertNotIn("item(FEAT_HOUSES, house_9", output)
@@ -184,11 +214,30 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X2")
         self.assertIn("default: return 10;", graphics)
         self.assertNotIn("graphics_east:", graphics)
         self.assertNotIn("graphics_west:", graphics)
         self.assertNotIn("graphics_south:", graphics)
+
+    def test_master_define_multiple_then_action3_keeps_size_args(self) -> None:
+        source = "\n".join(
+            [
+                _switch("ref_master", "CB(10)"),
+                _switch("ref_slave", "CB(20)"),
+                _define_multiple(8, [74, 75]),
+                _action3([8], "ref_master"),
+                _action3([9], "ref_slave"),
+            ]
+        )
+        output = _run_convert(source)
+        self.assertIn(
+            "item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_2X1) {", output
+        )
+        self.assertNotIn("item(FEAT_HOUSES, house_8) {", output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X1")
+        self.assertIn("default: return 10;", graphics)
+        self.assertIn("graphics_south: return 20;", graphics)
 
     def test_master_without_default_still_merges_slave_default(self) -> None:
         source = "\n".join(
@@ -202,7 +251,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X1")
         self.assertIn("construction_check:", graphics)
         self.assertIn("graphics_south: return 20;", graphics)
         self.assertNotIn("default:", graphics)
@@ -223,7 +272,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             output,
         )
         master_block = _extract_block(
-            output, "item(FEAT_HOUSES, house_8, 8) {"
+            output, "item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X2) {"
         )
         self.assertIn("default: return 10;", master_block)
         self.assertIn("graphics_south: return 20;", master_block)
@@ -245,7 +294,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X1")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_south: return 20;", graphics)
         self.assertNotIn("construction_check:", graphics)
@@ -276,8 +325,12 @@ class HouseGraphicsMergeTests(unittest.TestCase):
         )
         self.assertEqual(property_without_slave, property_with_slave)
 
-        graphics_without_slave = _master_graphics(_run_convert(base))
-        graphics_with_slave = _master_graphics(_run_convert(with_slave))
+        graphics_without_slave = _master_graphics(
+            _run_convert(base), "HOUSE_SIZE_2X1"
+        )
+        graphics_with_slave = _master_graphics(
+            _run_convert(with_slave), "HOUSE_SIZE_2X1"
+        )
         without_slave_line = [
             line
             for line in graphics_with_slave.splitlines()
@@ -350,8 +403,12 @@ class HouseGraphicsMergeTests(unittest.TestCase):
                 _action3([11], "ref_slave_3"),
             ]
         )
-        graphics_without_slaves = _master_graphics(_run_convert(base))
-        graphics_with_slaves = _master_graphics(_run_convert(with_slaves))
+        graphics_without_slaves = _master_graphics(
+            _run_convert(base), "HOUSE_SIZE_2X2"
+        )
+        graphics_with_slaves = _master_graphics(
+            _run_convert(with_slaves), "HOUSE_SIZE_2X2"
+        )
         without_slave_lines = [
             line
             for line in graphics_with_slaves.splitlines()
@@ -387,7 +444,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_1X2")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_south: return 20;", graphics)
         self.assertNotIn("item(FEAT_HOUSES, house_9", output)
@@ -401,7 +458,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X1")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_south: return 10;", graphics)
         self.assertNotIn("item(FEAT_HOUSES, house_9", output)
@@ -415,7 +472,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        graphics = _master_graphics(output)
+        graphics = _master_graphics(output, "HOUSE_SIZE_2X2")
         self.assertIn("default: return 10;", graphics)
         self.assertIn("graphics_east: return 10;", graphics)
         self.assertIn("graphics_west: return 10;", graphics)
@@ -433,10 +490,14 @@ class HouseGraphicsMergeTests(unittest.TestCase):
             ]
         )
         output = _run_convert(source)
-        self.assertIn("item(FEAT_HOUSES, house_8) {", output)
-        self.assertIn("item(FEAT_HOUSES, house_9) {", output)
+        self.assertIn("item(FEAT_HOUSES, house_8, -1, HOUSE_SIZE_1X1) {", output)
+        self.assertIn(
+            "item(FEAT_HOUSES, house_9, -1, HOUSE_SIZE_2X1) {", output
+        )
         self.assertNotIn("item(FEAT_HOUSES, house_10", output)
-        house_9_block = _extract_block(output, "item(FEAT_HOUSES, house_9) {")
+        house_9_block = _master_graphics(
+            output, "HOUSE_SIZE_2X1", house_id=9
+        )
         self.assertIn("default: return 10;", house_9_block)
         self.assertIn("graphics_south: return 10;", house_9_block)
         self.assertNotIn("graphics_east:", house_9_block)
