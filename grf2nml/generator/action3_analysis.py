@@ -284,6 +284,9 @@ def _collect_contexts_by_node(
     all_nodes: list[Node],
     plan_seeds,
     include_code: bool,
+    house_slave_map: dict[int, tuple[int, str]] | None = None,
+    house_entries: dict[int, list[tuple[str, str]]] | None = None,
+    house_synthetic_callback_names: bool = False,
 ) -> dict[str, list[object]]:
     """Propagate per-Action3 callback contexts through the reference graph.
 
@@ -361,6 +364,28 @@ def _collect_contexts_by_node(
                 context = "default" if key == "default" else key
                 walk(ref_name, context)
 
+    # Synthetic graphics_* entries from merged slave tiles also reference
+    # switches.  Propagate context to those targets using an empty context
+    # dict (no FEAT_HOUSE variable contexts exist) so dependent switches
+    # inherit the house context through the reference graph.
+    if house_slave_map and house_entries:
+        for slave_id, (master_id, slot) in house_slave_map.items():
+            if slot not in {"graphics_west", "graphics_east", "graphics_south"}:
+                continue
+            for key, target in house_entries.get(slave_id, []):
+                if key == "__comment__":
+                    continue
+                target_name = target.rstrip(";").strip()
+                if target_name.startswith("// TODO:"):
+                    continue
+                if target_name not in nodes_by_name:
+                    continue
+                if house_synthetic_callback_names:
+                    context = "default" if key == "default" else key
+                else:
+                    context = {}
+                walk(target_name, context)
+
     for name, contexts in contexts_by_node.items():
         logger.debug("callback context for %s: %r", name, contexts)
 
@@ -417,7 +442,22 @@ def _plan_callback_name_seeds(
                 seeds.append(
                     (target_name, callback_name)
                 )
-    else:
+    if dispatcher is None and feature == "FEAT_HOUSES":
+        # Dla FEAT_HOUSES cel domyślny Action3 zawsze jest grafikią domyślną
+        # („default”) nawet jeśli switch docelowy nie jest dyspozytorem
+        # current_callback. Traktuj go na równych zasadach z pozostałymi
+        # źródłami kontekstu callbacku.
+        default_node = next(
+            (kw.value for kw in action3.call.keywords if kw.arg == "default"),
+            None,
+        )
+        if isinstance(default_node, ast.Name):
+            default_target = resolve_reference_name(
+                default_node, nodes_by_name, nodes_by_ref_id
+            )
+            if default_target is not None:
+                seeds.append((default_target, "default"))
+    elif dispatcher is None:
         # Action3 bez rozpoznawanego dyspozytora (nie jest current_callback
         # dispatcherem) nie wyznacza kontekstu callbacku: jego 'default' nie
         # jest konkretnym callbackiem i nie powinien tworzyć kontekstu
@@ -439,8 +479,20 @@ def _collect_switch_callback_names(
             action3, nodes_by_name, nodes_by_ref_id
         )
 
+    from .action3 import _build_house_graphics_data
+
+    nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
+    house_slave_map, house_entries, _ = _build_house_graphics_data(
+        all_nodes, nodes_by_name, nodes_by_ref_id, None
+    )
+
     contexts_by_node = _collect_contexts_by_node(
-        all_nodes, plan, include_code=True
+        all_nodes,
+        plan,
+        include_code=True,
+        house_slave_map=house_slave_map,
+        house_entries=house_entries,
+        house_synthetic_callback_names=True,
     )
     return {
         name: frozenset(contexts)
@@ -530,20 +582,45 @@ def _collect_switch_naming_diagnostics(
 
 def _collect_switch_callback_contexts(
     all_nodes: list[Node],
+    object_new_names: dict[str, str] | None = None,
 ) -> dict[str, dict[str, str]]:
     def plan(action3, nodes_by_name, nodes_by_ref_id):
         return _plan_variable_context_seeds(
             action3, nodes_by_name, nodes_by_ref_id
         )
 
+    # Build house graphics data locally to avoid circular import at module
+    # level.  object_new_names=None is sufficient: we only need target names
+    # for context propagation, not renamed names.
+    from .action3 import _build_house_graphics_data
+
+    nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
+    house_slave_map, house_entries, _ = _build_house_graphics_data(
+        all_nodes, nodes_by_name, nodes_by_ref_id, object_new_names
+    )
+
     contexts_by_node = _collect_contexts_by_node(
-        all_nodes, plan, include_code=False
+        all_nodes,
+        plan,
+        include_code=False,
+        house_slave_map=house_slave_map,
+        house_entries=house_entries,
     )
     resolved: dict[str, dict[str, str]] = {}
     for action2_name, context_list in contexts_by_node.items():
-        first = context_list[0]
-        if first is not None and all(ctx == first for ctx in context_list):
-            resolved[action2_name] = first
+        non_none = [ctx for ctx in context_list if ctx is not None]
+        if not non_none:
+            continue
+        # House graphics entries use an empty dict context; resolve when all
+        # non-None contexts are empty dicts (even alongside None entries).
+        if all(ctx == {} for ctx in non_none):
+            resolved[action2_name] = {}
+        # Old behaviour: resolve only when every context (no None entries)
+        # is identical and non-None.
+        elif len(non_none) == len(context_list) and all(
+            ctx == non_none[0] for ctx in non_none
+        ):
+            resolved[action2_name] = non_none[0]
     return resolved
 
 

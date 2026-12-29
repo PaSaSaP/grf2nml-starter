@@ -284,6 +284,23 @@ def _house_graphics_deps(
         if target_name.startswith("// TODO:"):
             continue
         deps.update(resolve_to_element_ids(target_name))
+    # Also include slave tile targets: slave defaults merged into the master
+    # graphics block reference switches that must be tracked as dependencies
+    # (and receive proper house context) for correct split file assignment.
+    if ctx.house_graphics_data is not None:
+        slave_map, _, _ = ctx.house_graphics_data
+        for slave_id, (slave_master, slot) in slave_map.items():
+            if slave_master != master_id:
+                continue
+            if slot not in {"graphics_west", "graphics_east", "graphics_south"}:
+                continue
+            for key, target in house_entries.get(slave_id, []):
+                if key == "__comment__":
+                    continue
+                target_name = target.rstrip(";").strip()
+                if target_name.startswith("// TODO:"):
+                    continue
+                deps.update(resolve_to_element_ids(target_name))
     target_names = _action3_deps(
         element.node, ctx.nodes_by_name, ctx.action2_by_ref_id,
         ctx.object_new_names,

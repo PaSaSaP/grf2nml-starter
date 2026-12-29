@@ -196,7 +196,9 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     if r.switch_callback_contexts is None and all_nodes is not None and any(
         candidate.kind == "Action3" for candidate in all_nodes
     ):
-        r.switch_callback_contexts = _collect_switch_callback_contexts(all_nodes)
+        r.switch_callback_contexts = _collect_switch_callback_contexts(
+            all_nodes, r.object_new_names
+        )
     if r.switch_callback_names is None and all_nodes is not None and any(
         candidate.kind == "Action3" for candidate in all_nodes
     ):
@@ -351,7 +353,9 @@ def _handle_if(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -> st
     if r.switch_callback_contexts is None and all_nodes is not None and any(
         candidate.kind == "Action3" for candidate in all_nodes
     ):
-        r.switch_callback_contexts = _collect_switch_callback_contexts(all_nodes)
+        r.switch_callback_contexts = _collect_switch_callback_contexts(
+            all_nodes, r.object_new_names
+        )
     if r.switch_callback_names is None and all_nodes is not None and any(
         candidate.kind == "Action3" for candidate in all_nodes
     ):
