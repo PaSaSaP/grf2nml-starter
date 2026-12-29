@@ -365,104 +365,126 @@ def _sprite_ref_to_action1_deps(
     args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     feature_str = feature if feature != "UNKNOWN" else None
-    for sprite_field in ("ground", "terrain", "building", "childsprite"):
+    for sprite_field in ("ground", "terrain", "building", "buildings", "childsprite"):
         sprite_value = args.get(sprite_field)
         if sprite_value is None:
             continue
         if isinstance(sprite_value, str):
             sprite_value = _parse_eval(sprite_value)
+        elif isinstance(sprite_value, (dict, list)):
+            sprite_value = _parse_eval(repr(sprite_value))
         if sprite_value is None:
             continue
-        # Stare: rozwiąż nazwane referencje (np. house_0_sprites(0))
-        for target_name in _reference_targets_in_ast(
-            sprite_value, ctx.nodes_by_name, nodes_by_ref_id
-        ):
-            deps.update(resolve_to_element_ids(target_name))
-        # Nowe: rozwiąż SpriteRef(id=N, is_global=False) → Action1
-        refs_to_resolve: list[ast.AST] = []
-        if isinstance(sprite_value, ast.Dict):
-            for v in sprite_value.values:
-                refs_to_resolve.append(v)
-        else:
-            refs_to_resolve.append(sprite_value)
-        for ref_node in refs_to_resolve:
-            if not (
-                isinstance(ref_node, ast.Call)
-                and isinstance(ref_node.func, ast.Name)
-                and ref_node.func.id == "SpriteRef"
+        # Normalizacja: buildings to lista słowników; pozostałe pojedyncze wartości.
+        sprite_items = (
+            list(sprite_value.elts)
+            if isinstance(sprite_value, ast.List)
+            else [sprite_value]
+        )
+        for sprite_item in sprite_items:
+            # Wyciągnij wartość pola 'sprite' jeśli element to słownik.
+            sprite_val = sprite_item
+            if isinstance(sprite_item, ast.Dict):
+                for key_node, value_node in zip(
+                    sprite_item.keys, sprite_item.values
+                ):
+                    if (
+                        isinstance(key_node, ast.Constant)
+                        and key_node.value == "sprite"
+                    ):
+                        sprite_val = value_node
+                        break
+            # Nazwane referencje (np. house_11_sprites(0))
+            for target_name in _reference_targets_in_ast(
+                sprite_item, ctx.nodes_by_name, nodes_by_ref_id
             ):
-                continue
-            fields = {
-                kw.arg: kw.value
-                for kw in ref_node.keywords
-                if kw.arg is not None
-            }
-            id_node = fields.get("id")
-            is_global_node = fields.get("is_global")
-            if not (
-                isinstance(is_global_node, ast.Constant)
-                and type(is_global_node.value) is bool
-            ):
-                continue
-            if is_global_node.value:
-                continue
-            sprite_id = None
-            if isinstance(id_node, ast.Constant) and isinstance(id_node.value, int):
-                sprite_id = id_node.value
-            if sprite_id is None:
-                continue
-            # Znajdź Action1 pasujący do feature i zakresu setów
-            layout_line = node.line
-            best_action1 = None
-            best_line = -1
-            for candidate in ctx.all_nodes:
-                if candidate.kind != "Action1":
+                deps.update(resolve_to_element_ids(target_name))
+            # SpriteRef(id=N, is_global=False) -> Action1
+            refs_to_resolve: list[ast.AST] = []
+            if isinstance(sprite_val, ast.Dict):
+                for v in sprite_val.values:
+                    refs_to_resolve.append(v)
+            else:
+                refs_to_resolve.append(sprite_val)
+            for ref_node in refs_to_resolve:
+                if not (
+                    isinstance(ref_node, ast.Call)
+                    and isinstance(ref_node.func, ast.Name)
+                    and ref_node.func.id == "SpriteRef"
+                ):
                     continue
-                try:
+                fields = {
+                    kw.arg: kw.value
+                    for kw in ref_node.keywords
+                    if kw.arg is not None
+                }
+                id_node = fields.get("id")
+                is_global_node = fields.get("is_global")
+                if not (
+                    isinstance(is_global_node, ast.Constant)
+                    and type(is_global_node.value) is bool
+                ):
+                    continue
+                if is_global_node.value:
+                    continue
+                sprite_id = None
+                if isinstance(id_node, ast.Constant) and isinstance(id_node.value, int):
+                    sprite_id = id_node.value
+                if sprite_id is None:
+                    continue
+                # Znajdź Action1 pasujący do feature i zakresu setów
+                layout_line = node.line
+                best_action1 = None
+                best_line = -1
+                for candidate in ctx.all_nodes:
+                    if candidate.kind != "Action1":
+                        continue
+                    try:
+                        c_args = get_arguments(candidate)
+                        c_feature = _feature(c_args.get("feature", "UNKNOWN"))
+                    except Exception:
+                        continue
+                    if candidate.line >= layout_line:
+                        continue
                     c_args = get_arguments(candidate)
                     c_feature = _feature(c_args.get("feature", "UNKNOWN"))
-                except Exception:
-                    continue
-                if candidate.line >= layout_line:
-                    continue
-                c_args = get_arguments(candidate)
-                c_feature = _feature(c_args.get("feature", "UNKNOWN"))
-                if feature_str is not None and c_feature != feature_str:
-                    continue
-                counts = _action1_counts(candidate)
-                if counts is None:
-                    continue
-                set_count, _sprite_count = counts
-                first_set_node = c_args.get("first_set")
-                if (
-                    first_set_node is None
-                    or first_set_node == "None"
-                    or (
-                        isinstance(first_set_node, ast.Constant)
-                        and first_set_node.value is None
-                    )
-                ):
-                    first_set = 0
-                else:
-                    try:
-                        first_set = int(
-                            ast.literal_eval(ast.unparse(first_set_node))
+                    if feature_str is not None and c_feature != feature_str:
+                        continue
+                    counts = _action1_counts(candidate)
+                    if counts is None:
+                        continue
+                    set_count, _sprite_count = counts
+                    first_set_node = c_args.get("first_set")
+                    if (
+                        first_set_node is None
+                        or first_set_node == "None"
+                        or (
+                            isinstance(first_set_node, ast.Constant)
+                            and first_set_node.value is None
                         )
-                    except Exception:
-                        first_set = None
-                if first_set is None:
-                    continue
-                if first_set <= sprite_id < first_set + set_count:
-                    if candidate.line > best_line:
-                        best_line = candidate.line
-                        best_action1 = candidate
-            if best_action1 is not None:
-                if best_action1.name:
-                    deps.update(resolve_to_element_ids(best_action1.name))
-                else:
-                    for elem in elements:
-                        if elem.node is best_action1:
-                            deps.add(elem.id)
+                    ):
+                        first_set = 0
+                    else:
+                        try:
+                            first_set = int(
+                                ast.literal_eval(ast.unparse(first_set_node))
+                            )
+                        except Exception:
+                            first_set = None
+                    if first_set is None:
+                        continue
+                    if first_set <= sprite_id < first_set + set_count:
+                        if candidate.line > best_line:
+                            best_line = candidate.line
+                            best_action1 = candidate
+                if best_action1 is not None:
+                    if best_action1.name:
+                        deps.update(resolve_to_element_ids(best_action1.name))
+                    else:
+                        for elem in elements:
+                            if elem.node is best_action1:
+                                deps.add(elem.id)
+                                break
     return deps
 
 

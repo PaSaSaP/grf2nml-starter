@@ -1000,6 +1000,98 @@ class SplitSpritesetTests(unittest.TestCase):
         self.assertTrue(len(files) > 0)
         self.assertIn("all.pnml", files)
 
+    def test_spriteset_only_in_childsprite_goes_to_house_file(self) -> None:
+        """Spriteset used only in childsprite must land in house PNML."""
+        source = "\n".join([
+            _define_house(0, 0),
+            self._spriteset("child_sprites"),
+            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': 123}, "
+            "childsprite={'sprite': child_sprites(0)})",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertIn("house_0.pnml", files)
+        self.assertIn("source name: child_sprites", files["house_0.pnml"])
+        self.assertNotIn("shared_house.pnml", files)
+        self.assertNotIn("shared.pnml", files)
+
+    def test_spriteset_only_in_building_goes_to_house_file(self) -> None:
+        """Spriteset used only in building must land in house PNML."""
+        source = "\n".join([
+            _define_house(0, 0),
+            self._spriteset("building_sprites"),
+            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': 123}, "
+            "building={'sprite': building_sprites(0)})",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertIn("house_0.pnml", files)
+        self.assertIn("source name: building_sprites", files["house_0.pnml"])
+        self.assertNotIn("shared_house.pnml", files)
+        self.assertNotIn("shared.pnml", files)
+
+    def test_spriteset_in_buildings_list_goes_to_house_file(self) -> None:
+        """Spriteset used in buildings (ExtendedSpriteLayout) must land in house PNML."""
+        source = "\n".join([
+            _define_house(0, 0),
+            self._spriteset("ext_sprites"),
+            "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': 123}, "
+            "buildings=[{'sprite': ext_sprites(0), 'offset': (0, 0, 0), "
+            "'extent': (1, 1, 1)}])",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertIn("house_0.pnml", files)
+        self.assertIn("source name: ext_sprites", files["house_0.pnml"])
+        self.assertNotIn("shared_house.pnml", files)
+        self.assertNotIn("shared.pnml", files)
+
+    def test_different_spritesets_in_different_elements(self) -> None:
+        """Different spritesets in ground and childsprite both go to house file."""
+        source = "\n".join([
+            _define_house(0, 0),
+            self._spriteset("ground_sprites"),
+            self._spriteset("child_sprites"),
+            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': ground_sprites(0)}, "
+            "childsprite={'sprite': child_sprites(0)})",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertIn("house_0.pnml", files)
+        content = files["house_0.pnml"]
+        self.assertIn("source name: ground_sprites", content)
+        self.assertIn("source name: child_sprites", content)
+
+    def test_same_spriteset_in_multiple_elements_once(self) -> None:
+        """Same spriteset used in ground and childsprite appears once."""
+        source = "\n".join([
+            _define_house(0, 0),
+            self._spriteset("shared_element_sprites"),
+            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+            "ground={'sprite': shared_element_sprites(0)}, "
+            "childsprite={'sprite': shared_element_sprites(1)})",
+            _switch("ref_master", "ref_layout"),
+            _action3([0], "ref_master"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._run(source, tmp)
+        self.assertIn("house_0.pnml", files)
+        content = files["house_0.pnml"]
+        count = content.count("source name: shared_element_sprites")
+        self.assertEqual(count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
