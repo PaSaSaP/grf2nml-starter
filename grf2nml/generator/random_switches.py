@@ -4,6 +4,7 @@ import ast
 import re
 
 from ..parser import Node, get_arguments
+from .node_args import RandomSwitchArgs
 from .callback_results import apply_callback_return_codes
 from .comments import _feature
 from .expressions import _format_switch_expression
@@ -109,7 +110,7 @@ def generate_random_switch(
         size_overrides.variable_index if size_overrides is not None else None
     )
     args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
-    args = get_arguments(node)
+    args: RandomSwitchArgs = get_arguments(node)
 
     feature = _feature(args.get("feature", "UNKNOWN"))
 

@@ -168,3 +168,57 @@ reportAssignmentType: 14 (0) — nowe diagnostyki nie pojawiły się, bo `_switc
 Etap 4 nie zwiększył liczby diagnostyk Pyright, ponieważ `_switch_args` jest konstruowany jako literał `dict` (nie przypisywany z `get_arguments()`), więc nie pojawia się błąd `reportAssignmentType`. Zastosowanie `SwitchArgs` jest czysto dokumentacyjne/typologiczne.
 
 Łącznie po Etapie 4: reportAssignmentType = 14: 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3) + 0 z SwitchArgs (Etap 4).
+
+## Wynik po Etapie 5 (RandomSwitchArgs, IfArgs, IndustryProductionCallbackArgs)
+| Metryka | Wartość | Zmiana vs Etap 4 |
+|---------|---------|------------------|
+| Łączna liczba diagnostyki | 4376 | +2 |
+| błędy | 4375 | +2 |
+| ostrzeżenia | 1 | 0 |
+| Różne reguły | 22 | 0 |
+
+reportAssignmentType: 17 (+3) — nowe diagnostyki z anotacji `args: XArgs = get_arguments(node)`:
+- grf2nml/generator/random_switches.py:113 (RandomSwitchArgs)
+- grf2nml/generator/action79.py:609 (IfArgs)
+- grf2nml/generator/production_callback.py:528 (IndustryProductionCallbackArgs)
+
+reportTypedDictNotRequiredAccess: 3 → 0 — naprawione przez zastąpienie dostępu `[]` na `SwitchArgs` dostępem `.get()` z wartościami domyślnymi w `_build_switch_context`.
+
+## Pliki zmienione w Etapie 5
+1. **`grf2nml/generator/node_args.py`** — dodano trzy `TypedDict`:
+   - `RandomSwitchArgs(BaseArgs, total=False)`: `scope: str`, `triggers: int`, `cmp_all: bool`
+   - `IfArgs(BaseArgs, total=False)`: `variable: int`, `varsize: int`, `condition: int`, `value: int`, `skip: int`, `is_static: bool | None`
+   - `IndustryProductionCallbackArgs(BaseArgs, total=False)`: `version: int`, `inputs: list[object]`, `outputs: list[object]`, `do_again: int`
+   Typy zweryfikowane na podstawie producentów i konsumentów danych w obu funkcjach.
+
+2. **`grf2nml/generator/random_switches.py`** — import `RandomSwitchArgs`, anotacja w `generate_random_switch`:
+   `args: RandomSwitchArgs = get_arguments(node)` (linia 113)
+   Odczytywane pola: `feature` (z BaseArgs), `scope`, `triggers`, `cmp_all`
+
+3. **`grf2nml/generator/action79.py`** — import `IfArgs`, anotacja w `generate_if_action`:
+   `args: IfArgs = get_arguments(node)` (linia 609)
+   Odczytywane pola: `feature` (z BaseArgs), `variable`, `varsize`, `condition`, `value`, `skip`, `is_static`
+
+4. **`grf2nml/generator/production_callback.py`** — import `IndustryProductionCallbackArgs`, anotacja w `generate_industry_production_callback`:
+   `args: IndustryProductionCallbackArgs = get_arguments(node)` (linia 528)
+   Odczytywane pola: `feature` (z BaseArgs), `version`, `inputs`, `outputs`, `do_again`
+
+5. **`grf2nml/generator/switches.py`** — naprawiono `_switch_args` w `_build_switch_context`:
+   - Zmienna `_code_raw` wyodrębniona przed konstrukcją `_switch_args` (uniknięcie błędu typu `dict[str, str | bool | object]`)
+   - Dostęp do pól przez `.get()` z wartościami domyślnymi zamiast `[]` (uniknięcie `reportTypedDictNotRequiredAccess`)
+
+## Weryfikacja Etapu 5
+- `python -m compileall grf2nml/ -q` — OK
+- `git diff --check` — OK
+- `pytest grf2nml/tests/test_random_switches.py` — **część z 165 passed, 15 subtests passed**
+- `pytest grf2nml/tests/test_action79.py` — **część z 165 passed, 15 subtests passed**
+- `pytest grf2nml/tests/test_production_callbacks.py` — **część z 165 passed, 15 subtests passed**
+- `pytest grf2nml/tests/` — **984 passed, 1179 subtests passed**
+- Output NML byte-identical przed/po zmianach — potwierdzone (10 case'ów korpusu, SHA256)
+- Import smoke: `import grf2nml.converter` — OK
+- Nie dodano `type: ignore` ani `cast()`.
+
+## Uwagi
+Nowe diagnostyki `reportAssignmentType` (+3) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją nowych TypedDictów. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
+
+Łącznie po Etapie 5: reportAssignmentType = 17: 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3) + 3 z nowych TypedDictów (Etap 5) + 0 z SwitchArgs (Etap 4).

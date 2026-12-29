@@ -39,3 +39,32 @@ class SwitchArgs(BaseArgs, total=False):
 
     related_scope: bool
     code: str
+
+
+class RandomSwitchArgs(BaseArgs, total=False):
+    """Argumenty węzła `RandomSwitch` odczytywane przez `get_arguments()`."""
+
+    scope: str
+    triggers: int
+    cmp_all: bool
+
+
+class IfArgs(BaseArgs, total=False):
+    """Argumenty węzła `If` / Action 7/9 odczytywane przez `get_arguments()`."""
+
+    variable: int
+    varsize: int
+    condition: int
+    value: int
+    skip: int
+    is_static: bool | None
+
+
+class IndustryProductionCallbackArgs(BaseArgs, total=False):
+    """Argumenty węzła `IndustryProductionCallback` odczytywane przez `get_arguments()`."""
+
+    version: int
+    inputs: list[object]
+    outputs: list[object]
+    do_again: int
+

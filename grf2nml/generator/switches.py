@@ -495,17 +495,14 @@ def _build_switch_context(
         args_node[keyword.arg] = keyword.value
         args[keyword.arg] = _literal(keyword.value) or ast.unparse(keyword.value)
 
+    _code_raw = args.get("code", "")
     _switch_args: SwitchArgs = {
         "feature": _feature(args.get("feature", "UNKNOWN")),
         "related_scope": args.get("related_scope") is True,
-        "code": (
-            args.get("code", "")
-            if isinstance(args.get("code", ""), str)
-            else str(args.get("code", ""))
-        ),
+        "code": _code_raw if isinstance(_code_raw, str) else str(_code_raw),
     }
-    feature = _switch_args["feature"]
-    scope = "PARENT" if _switch_args["related_scope"] else "SELF"
+    feature = _switch_args.get("feature", "UNKNOWN")
+    scope = "PARENT" if _switch_args.get("related_scope", False) else "SELF"
     cargo_extraction_spec = _cargo_id_extraction_for_callbacks(
         callback_names, feature
     )
@@ -523,7 +520,7 @@ def _build_switch_context(
         if object_new_names
         else original_switch_name
     )
-    code = _switch_args["code"]
+    code = _switch_args.get("code", "")
     store_condition = _is_store_condition(code)
 
     return _SwitchContext(

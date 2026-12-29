@@ -35,6 +35,7 @@ from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, get_arguments
+from .node_args import IndustryProductionCallbackArgs
 
 from .defines_compute import (
     _COMPUTE_PARAMETER_OPERATIONS,
@@ -524,7 +525,7 @@ def generate_industry_production_callback(
     industry_id: int | None = None,
     production_callback_diagnostics: Mapping[str, object] | None = None,
 ) -> str:
-    args = get_arguments(node)
+    args: IndustryProductionCallbackArgs = get_arguments(node)
     version = args.get("version")
     callback_name = node.name or f"industry_production_callback_{node.line}"
     inputs = args.get("inputs", [])

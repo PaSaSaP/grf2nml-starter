@@ -22,6 +22,7 @@ Documentation references:
 """
 
 from ..parser import Node, get_arguments, get_positional
+from .node_args import IfArgs
 from .comments import generate_stub
 from .data.global_constants import constant_numbers as _ALL_CONSTANT_NUMBERS
 from .global_variables import resolve_global_var
@@ -605,7 +606,7 @@ def generate_if_action(
     ``consumed_sprites`` and ``consumed_node_indices`` are not modified: no
     other node is consumed or skipped by this If.
     """
-    args = get_arguments(node)
+    args: IfArgs = get_arguments(node)
     variable = args.get("variable", 0)
     varsize = args.get("varsize", 1)
     condition_type = args.get("condition", 0)
