@@ -257,11 +257,10 @@ def decode_grf(data: bytes | bytearray) -> tuple[str, list[str]]:
             i += 1
             continue
 
-        # In Latin-1 (non-UTF-8) mode, bytes that are neither control codes nor
-        # valid UTF-8 lead bytes are Latin-1 text characters (StringCodes).
-        if (not utf8_mode
-                and b not in _LATIN1_CONTROL
-                and (b < 0xC2 or b > 0xF4)):
+        # In Latin-1 (non-UTF-8) mode, all bytes that are not control codes are
+        # Latin-1 text characters (StringCodes). No UTF-8 decoding is attempted
+        # in Latin-1 mode; UTF-8 is only active after the Thorn marker (C3 9E).
+        if not utf8_mode and b not in _LATIN1_CONTROL:
             flush()
             out.append(chr(b))
             i += 1

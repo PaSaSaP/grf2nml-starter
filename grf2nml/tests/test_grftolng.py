@@ -12,8 +12,8 @@ class DecodeGrfLatin1Tests(unittest.TestCase):
 
     def test_latin1_e4_gives_ae(self):
         result, warnings = decode_grf(b"Allm \xe4 n")
-        self.assertEqual(result, "Allm [CTRL:E4] n")
-        self.assertEqual(warnings, ["Unknown control code: 0xE4"])
+        self.assertEqual(result, "Allm \u00e4 n")
+        self.assertEqual(warnings, [])
 
     def test_latin1_f6_gives_ouml(self):
         result, warnings = decode_grf(b"\xf6")
@@ -27,14 +27,14 @@ class DecodeGrfLatin1Tests(unittest.TestCase):
 
     def test_latin1_bytes_80_9f_e4_ff(self):
         result, warnings = decode_grf(bytes([0x80, 0x9F, 0xE4, 0xFF]))
-        self.assertEqual(result, "{STRING}[CTRL:9F][CTRL:E4]\u00ff")
-        self.assertEqual(warnings, ["Unknown control code: 0x9F", "Unknown control code: 0xE4"])
+        self.assertEqual(result, "{STRING}[CTRL:9F]\u00e4\u00ff")
+        self.assertEqual(warnings, ["Unknown control code: 0x9F"])
 
     def test_latin1_utf8_bytes_stay_latin1(self):
         """Valid UTF-8 sequence bytes in Latin-1 mode must not be decoded as UTF-8."""
         result, warnings = decode_grf(b"\xc3\xa4\xc3\xb6\xc3\xbc")
-        self.assertEqual(result, "\u00e4\u00f6\u00fc")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "\u00c3\u00a4\u00c3[CTRL:B6]\u00c3[CTRL:BC]")
+        self.assertEqual(warnings, ["Unknown control code: 0xB6", "Unknown control code: 0xBC"])
 
     def test_latin1_m_f6_kki(self):
         """b'M\\xf6kki' decodes as Latin-1 text 'Mökki', not a control code."""
@@ -198,8 +198,8 @@ class DecodeGrfBoundaryTests(unittest.TestCase):
 
     def test_latin1_0xe4(self):
         result, warnings = decode_grf(b"\xe4")
-        self.assertEqual(result, "[CTRL:E4]")
-        self.assertEqual(warnings, ["Unknown control code: 0xE4"])
+        self.assertEqual(result, "\u00e4")
+        self.assertEqual(warnings, [])
 
     def test_latin1_0xff(self):
         result, warnings = decode_grf(b"\xff")

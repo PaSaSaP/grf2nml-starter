@@ -184,7 +184,7 @@ class TestFullExampleRealOutput:
 
     def test_sv_param1_name(self):
         # \xe4 (latin-1) → ä
-        assert self.by_lang[46]["STR_PARAM_1_NAME"] == "Trotoar-tr[CTRL:E4]d stil"
+        assert self.by_lang[46]["STR_PARAM_1_NAME"] == "Trotoar-träd stil"
 
     def test_sv_param1_pname0(self):
         assert self.by_lang[46]["STR_PARAM_1_PNAME_0"] == "Svenska hus"
@@ -325,7 +325,7 @@ class TestMultipleLanguagesReal:
         assert self.by_lang[0]["STR_PARAM_0_NAME"] == "English"
 
     def test_french_name(self):
-        assert self.by_lang[3]["STR_PARAM_0_NAME"] == "Fran[CTRL:E7]ais"
+        assert self.by_lang[3]["STR_PARAM_0_NAME"] == "Français"
 
     def test_english_pname(self):
         assert self.by_lang[0]["STR_PARAM_0_PNAME_0"] == "Yes"
