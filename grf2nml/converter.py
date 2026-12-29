@@ -367,7 +367,8 @@ def _convert_impl(
             index += 1
             continue
 
-        counts[node.kind] = counts.get(node.kind, 0) + 1
+        if node.kind is not None:
+            counts[node.kind] = counts.get(node.kind, 0) + 1
 
         # Obsługa pary ModifySprites + ExtendedSpriteLayout.
         if (
