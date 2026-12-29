@@ -134,3 +134,37 @@ W split_engine.py zmienna w gałęzi Action3 nazwana `a3_args` (zamiast `args`),
 Nowe diagnostyki `reportAssignmentType` (+4) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją `Action3Args`. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
 
 Łącznie po Etapie 3: reportAssignmentType wzrosło z 3 (baseline) do 14 (+11): 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3).
+
+## Wynik po Etapie 4 (SwitchArgs)
+| Metryka | Wartość | Zmiana vs Etap 3 |
+|---------|---------|------------------|
+| Łączna liczba diagnostyki | 4374 | 0 |
+| błędy | 4373 | 0 |
+| ostrzeżenia | 1 | 0 |
+| Różne reguły | 22 | 0 |
+
+reportAssignmentType: 14 (0) — nowe diagnostyki nie pojawiły się, bo `_switch_args` jest konstruowany jako literał dict (nie przypisywany z `get_arguments()`).
+
+## Pliki zmienione w Etapie 4
+1. **`grf2nml/generator/node_args.py`** — dodano `SwitchArgs(BaseArgs, total=False)` z polami:
+   - `related_scope: bool`
+   - `code: str`
+   (`feature` pochodzi z `BaseArgs`)
+
+2. **`grf2nml/generator/switches.py`** — import `SwitchArgs`, zastosowano w `_build_switch_context`:
+   - `_switch_args: SwitchArgs = { "feature": feature, "related_scope": args.get("related_scope") is True, "code": code if isinstance(code, str) else str(code) }`
+   - `ranges` i `default` nadal pobierane bezpośrednio z `node.call.keywords` (przez `args_node`), nie zmieniono tej ścieżki.
+
+## Weryfikacja Etapu 4
+- `python -m compileall grf2nml/ -q` — OK
+- `git diff --check` — OK
+- `pytest grf2nml/tests/test_switches.py` — **40 passed, 51 subtests passed**
+- `pytest grf2nml/tests/` — **984 passed, 1179 subtests passed**
+- Output NML byte-identical przed/po zmianach — potwierdzone (10 case'ów korpusu, SHA256)
+- Import smoke: `import grf2nml.converter` — OK
+- Nie dodano `type: ignore` ani `cast()`.
+
+## Uwagi
+Etap 4 nie zwiększył liczby diagnostyk Pyright, ponieważ `_switch_args` jest konstruowany jako literał `dict` (nie przypisywany z `get_arguments()`), więc nie pojawia się błąd `reportAssignmentType`. Zastosowanie `SwitchArgs` jest czysto dokumentacyjne/typologiczne.
+
+Łącznie po Etapie 4: reportAssignmentType = 14: 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3) + 0 z SwitchArgs (Etap 4).

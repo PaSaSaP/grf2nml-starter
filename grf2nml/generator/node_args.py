@@ -32,3 +32,10 @@ class Action3Args(BaseArgs, total=False):
     ids: list[object]
     wagon_override: bool
     maps: dict[object, object]
+
+
+class SwitchArgs(BaseArgs, total=False):
+    """Argumenty węzła `Switch` odczytywane przez `get_arguments()`."""
+
+    related_scope: bool
+    code: str

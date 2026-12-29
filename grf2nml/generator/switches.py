@@ -25,6 +25,7 @@ from .variable_sizes import resolve_size_override_set
 from ..cargotable import resolve_cargo_label
 from ..project_logging import get_logger
 from ..parser import Node, _literal
+from .node_args import SwitchArgs
 from .variables import _parse_var_spec
 
 logger = get_logger("switches")
@@ -494,8 +495,17 @@ def _build_switch_context(
         args_node[keyword.arg] = keyword.value
         args[keyword.arg] = _literal(keyword.value) or ast.unparse(keyword.value)
 
-    feature = _feature(args.get("feature", "UNKNOWN"))
-    scope = "PARENT" if args.get("related_scope") is True else "SELF"
+    _switch_args: SwitchArgs = {
+        "feature": _feature(args.get("feature", "UNKNOWN")),
+        "related_scope": args.get("related_scope") is True,
+        "code": (
+            args.get("code", "")
+            if isinstance(args.get("code", ""), str)
+            else str(args.get("code", ""))
+        ),
+    }
+    feature = _switch_args["feature"]
+    scope = "PARENT" if _switch_args["related_scope"] else "SELF"
     cargo_extraction_spec = _cargo_id_extraction_for_callbacks(
         callback_names, feature
     )
@@ -513,7 +523,7 @@ def _build_switch_context(
         if object_new_names
         else original_switch_name
     )
-    code = args.get("code", "")
+    code = _switch_args["code"]
     store_condition = _is_store_condition(code)
 
     return _SwitchContext(
