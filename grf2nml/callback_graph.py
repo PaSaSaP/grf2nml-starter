@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
 from .project_logging import get_logger, Progress, setup_logging
-from .parser import Node, _literal, parse_file, ParseError, get_arguments
+from .parser import Node, _literal, parse_file, ParseError, NodeArguments
 from .generator import (
     _collect_object_callback_names,
     _collect_switch_callback_contexts,
@@ -94,24 +94,18 @@ def _build_callback_graph(
     for name, node in nodes_by_name.items():
         if node.kind not in ("Switch", "RandomSwitch"):
             continue
-        args = get_arguments(node)
+        args = NodeArguments(node).normalized
         is_dispatcher = _is_current_callback_expression(args.get("code"))
         if is_dispatcher:
             dispatchers.add(name)
 
-        ranges_node = next(
-            (kw.value for kw in node.call.keywords if kw.arg == "ranges"),
-            None,
-        )
+        ranges_node = NodeArguments(node).raw.get('ranges')
         ranges: list[tuple[object, object]] = []
         if isinstance(ranges_node, ast.Dict):
             for key_node, value_node in zip(ranges_node.keys, ranges_node.values):
                 if key_node is not None:
                     ranges.append((key_node, value_node))
-        default_node = next(
-            (kw.value for kw in node.call.keywords if kw.arg == "default"),
-            None,
-        )
+        default_node = NodeArguments(node).raw.get('default')
 
         if is_dispatcher:
             range_zero = next(
@@ -453,7 +447,7 @@ def _build_production_callback_links(
     for action3_node in tree_nodes:
         if action3_node.kind != "Action3":
             continue
-        args = get_arguments(action3_node)
+        args = NodeArguments(action3_node).normalized
         if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
             continue
         ids = args.get("ids", [])
@@ -466,14 +460,7 @@ def _build_production_callback_links(
         if dispatcher is not None:
             start_name: str | None = dispatcher[0]
         else:
-            start_node = next(
-                (
-                    keyword.value
-                    for keyword in action3_node.call.keywords
-                    if keyword.arg == "default"
-                ),
-                None,
-            )
+            start_node = NodeArguments(action3_node).raw.get('default')
             start_name = (
                 _resolve_target_name(
                     start_node, nodes_by_name, action2_by_ref_id
@@ -539,7 +526,7 @@ def _build_production_callback_links(
     for node in tree_nodes:
         if node.kind != "IndustryProductionCallback" or node.name is None:
             continue
-        args = get_arguments(node)
+        args = NodeArguments(node).normalized
         ref_id = args.get("ref_id")
         if isinstance(ref_id, int) and not isinstance(ref_id, bool):
             callback_ref_ids[node.name] = ref_id

@@ -1,7 +1,7 @@
 """Compute-parameter (GRM) generation helpers moved out of defines.py."""
 
 from .comments import _mark_generator_comments
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 
 
 _COMPUTE_PARAMETER_OPERATIONS: dict[int, dict[str, object]] = {
@@ -275,7 +275,7 @@ def generate_compute_parameters(node: Node) -> str:
     - source 0xFE with GRM (except feature 0x08 Reserve) → TODO
     - unknown operation codes → TODO
     """
-    args = get_arguments(node)
+    args = NodeArguments(node).normalized
 
     target = args.get("target")
     operation = args.get("operation")

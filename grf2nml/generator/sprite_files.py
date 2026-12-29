@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .comments import _mark_generator_comments
-from ..parser import get_arguments
+from ..parser import NodeArguments
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _signed_byte
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 
@@ -223,10 +223,10 @@ def _generate_old_sprite_set(
 
 
 def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
-    from ..parser import get_arguments
+    from ..parser import NodeArguments
     from .node_args import ReplaceOldSpritesArgs
 
-    args: ReplaceOldSpritesArgs = get_arguments(node)
+    args: ReplaceOldSpritesArgs = NodeArguments(node).normalized
     sets = args.get("sets")
     if not isinstance(sets, (list, tuple)) or not sets:
         return "/// TODO: ReplaceOldSprites has no decodable sprite sets"

@@ -280,3 +280,33 @@ reportTypedDictNotRequiredAccess: 2 → 0 — naprawione przez zastąpienie `arg
 Nowe diagnostyki `reportAssignmentType` (+7) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją nowych TypedDictów. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
 
 Łącznie po Etapie 6: reportAssignmentType = 24: 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3) + 3 z Etapu 5 + 7 z Etapu 6 + 0 z SwitchArgs (Etap 4).
+
+## Wynik po Etapie 7 (NodeArguments)
+
+Etap 7 usunął `get_arguments()` i zastąpił go nową klasą `NodeArguments` w `grf2nml/parser.py`. Każde miejsce, które czytało argumenty, korzysta teraz z `NodeArguments(node).normalized` (wartości zmaterializowane) lub `NodeArguments(node).raw` (surowe `ast.AST`). Klasa jest lazy: `raw` i `normalized` budowane są przy pierwszym dostępie, `normalized` używa `_literal()` z fallbackiem `ast.unparse()` dla nie-literalnych wartości.
+
+### Dostępne API
+- `NodeArguments(node)` — konstruktor, cache'uje `_node`, `_raw`, `_normalized`.
+- `.raw` — `dict[str, ast.AST]` z `node.call.keywords` (pomija `keyword.arg is None`).
+- `.normalized` — `dict[str, Any]` przez `_literal()`; fallback `ast.unparse()` gdy nie-literalne.
+- `get_arguments()` — usunięta bez zastępnika wstecznego.
+
+### Pliki zmienione w Etapie 7
+18 plików: `grf2nml/converter.py`, `callback_graph.py`, `split_engine.py`, `generator/action79.py`, `action3.py`, `action3_analysis.py`, `cargo_define.py`, `error_messages.py`, `define_core.py`, `house_define.py`, `random_switches.py`, `production_callback.py`, `sprite_action1.py`, `industry_define.py`, `sprite_files.py`, `sprite_layout.py`, `defines_compute.py`, `generator/__init__.py`.
+
+Pozostałe `call.keywords`:
+- `parser.py:29,43` — wewnątrz `NodeArguments`, poprawne.
+- `sprite_files.py:30,90,156` i `sprite_layout.py:161` — `_keyword_values(call)` przyjmuje `ast.Call` bezpośrednio (nie `Node`), więc nie może użyć `NodeArguments`.
+- `test_production_callbacks.py:1629` — test, nie kod produkcyjny.
+
+### Weryfikacja Etapu 7
+- `python -m compileall grf2nml/ -q` — OK
+- `git diff --check` — OK
+- `pytest grf2nml/tests/` — **947 passed, 1179 subtests passed** (bez `test_grftolng.py`, który ma 17 pre-existing błędów spowodowanych niezmiennym `scripts/grftolng.py`)
+- Output NML byte-identical przed/po zmianach — potwierdzone (5 case'ów korpusu; te same 5 różnic co baseline, czyli pre-existing)
+- `pyright` — **4379** błędy vs **4399** baseline (-20): `reportUnknownVariableType` -7, `reportUnknownMemberType` -12, `reportUnusedImport` +1
+- Import smoke: `import grf2nml.converter` — OK
+- Nie dodano `type: ignore` ani `cast()`.
+
+## Uwagi
+Etap 7 zredukował liczbę diagnostyk o 20 (4399 → 4379). Redukcja głównie z `reportUnknownVariableType` i `reportUnknownMemberType`, bo `NodeArguments` ma jawnie typowane atrybuty `raw: dict[str, ast.AST]` i `normalized: dict[str, Any]`, a nie `dict[str, Any]` bezpośrednio z `get_arguments()`. `reportUnusedImport` +1 wynika z kolejnego importu `NodeArguments` w miejscu usuniętego `get_arguments`.

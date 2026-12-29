@@ -34,7 +34,7 @@ from .constants import (
 from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 
 from .defines_compute import (
     _COMPUTE_PARAMETER_OPERATIONS,

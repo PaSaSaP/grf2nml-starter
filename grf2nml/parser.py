@@ -22,6 +22,42 @@ class Node:
     sprite_number: int | None = None
 
 
+class NodeArguments:
+    """Lazy, cached access to a Node's call arguments.
+
+    Provides two views:
+    - ``raw``: original AST nodes from ``node.call.keywords``
+    - ``normalized``: processed values (literals or ``ast.unparse`` text)
+    """
+
+    def __init__(self, node: Node) -> None:
+        self._node = node
+        self._raw: dict[str, ast.AST] | None = None
+        self._normalized: dict[str, Any] | None = None
+
+    @property
+    def raw(self) -> dict[str, ast.AST]:
+        if self._raw is None:
+            self._raw = {
+                keyword.arg: keyword.value
+                for keyword in self._node.call.keywords
+                if keyword.arg is not None
+            }
+        return self._raw
+
+    @property
+    def normalized(self) -> dict[str, Any]:
+        if self._normalized is None:
+            result: dict[str, Any] = {}
+            for key, value in self.raw.items():
+                literal_value = _literal(value)
+                if literal_value is None:
+                    literal_value = ast.unparse(value)
+                result[key] = literal_value
+            self._normalized = result
+        return self._normalized
+
+
 SUPPORTED_KINDS = {
     "Comment",
     "ComputeParameters",
@@ -228,22 +264,6 @@ def parse_file(path: str) -> Iterator[Node]:
             progress.tick(index, f"yielded {kind} (name={name})")
 
         prev_end_line_1 = getattr(statement, "end_lineno", stmt_line)
-
-
-def get_arguments(node: Node) -> dict[str, Any]:
-    """Return keyword arguments as Python literals where possible.
-
-    Non-literal expressions are retained as their source text.
-    """
-    result = {}
-    for keyword in node.call.keywords:
-        if keyword.arg is None:
-            continue
-        value = _literal(keyword.value)
-        if value is None:
-            value = ast.unparse(keyword.value)
-        result[keyword.arg] = value
-    return result
 
 
 def get_positional(node: Node) -> list[Any]:

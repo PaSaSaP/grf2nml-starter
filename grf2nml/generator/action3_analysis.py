@@ -10,7 +10,7 @@ from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import _switch_range_bounds
 from ..project_logging import get_logger
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 
 logger = get_logger("action3")
 
@@ -68,34 +68,21 @@ def _action3_dispatcher(
     feature: str,
     nodes_by_name: dict[str, Node],
 ) -> tuple[str, list[tuple[ast.AST, ast.AST]], ast.AST | None] | None:
-    default_node = next(
-        (keyword.value for keyword in action3.call.keywords if keyword.arg == "default"),
-        None,
-    )
+    default_node = NodeArguments(action3).raw.get('default')
     if not isinstance(default_node, ast.Name):
         return None
     dispatcher = nodes_by_name.get(default_node.id)
     if dispatcher is None or dispatcher.kind != "Switch":
         return None
-    dispatcher_args = get_arguments(dispatcher)
+    dispatcher_args = NodeArguments(dispatcher).normalized
     if (
         _feature(dispatcher_args.get("feature", "UNKNOWN")) != feature
         or not _is_current_callback_expression(dispatcher_args.get("code"))
     ):
         return None
 
-    ranges_node = next(
-        (keyword.value for keyword in dispatcher.call.keywords if keyword.arg == "ranges"),
-        None,
-    )
-    dispatcher_default = next(
-        (
-            keyword.value
-            for keyword in dispatcher.call.keywords
-            if keyword.arg == "default"
-        ),
-        None,
-    )
+    ranges_node = NodeArguments(dispatcher).raw.get('ranges')
+    dispatcher_default = NodeArguments(dispatcher).raw.get('default')
     if not isinstance(ranges_node, ast.Dict):
         return default_node.id, [], dispatcher_default
 
@@ -172,7 +159,7 @@ def _iter_reference_edges(
     ``ranges``/``default`` may be either AST nodes (switches) or source text
     (layouts), so both forms are handled.
     """
-    args = get_arguments(node)
+    args = NodeArguments(node).normalized
 
     ranges_node = args.get("ranges")
     if ranges_node is not None:
@@ -236,7 +223,7 @@ def _collect_boundary_info(
     for node in all_nodes:
         if node.kind not in {"Switch", "RandomSwitch"}:
             continue
-        args = get_arguments(node)
+        args = NodeArguments(node).normalized
         if not _is_current_callback_expression(args.get("code")):
             continue
         targets: set[str] = set()
@@ -269,7 +256,7 @@ def _collect_boundary_info(
     for node in all_nodes:
         if node.kind != "Action3":
             continue
-        args = get_arguments(node)
+        args = NodeArguments(node).normalized
         feature = _feature(args.get("feature", "UNKNOWN"))
         dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
         if dispatcher is None:
@@ -403,7 +390,7 @@ def _plan_callback_name_seeds(
     nodes_by_name: dict[str, Node],
     nodes_by_ref_id: dict[int, list[str]],
 ):
-    args = get_arguments(action3)
+    args = NodeArguments(action3).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
     seeds: list[tuple[str, str | None]] = []
@@ -447,10 +434,7 @@ def _plan_callback_name_seeds(
         # („default”) nawet jeśli switch docelowy nie jest dyspozytorem
         # current_callback. Traktuj go na równych zasadach z pozostałymi
         # źródłami kontekstu callbacku.
-        default_node = next(
-            (kw.value for kw in action3.call.keywords if kw.arg == "default"),
-            None,
-        )
+        default_node = NodeArguments(action3).raw.get('default')
         if isinstance(default_node, ast.Name):
             default_target = resolve_reference_name(
                 default_node, nodes_by_name, nodes_by_ref_id
@@ -505,7 +489,7 @@ def _plan_variable_context_seeds(
     nodes_by_name: dict[str, Node],
     nodes_by_ref_id: dict[int, list[str]],
 ):
-    args = get_arguments(action3)
+    args = NodeArguments(action3).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
     if dispatcher is None:
@@ -690,7 +674,7 @@ def _collect_object_callback_names(
         referenced |= _extract_names_from_code(
             _code_from_node(node)
         )
-        args_node = {kw.arg: kw.value for kw in node.call.keywords}
+        args_node = NodeArguments(node).raw
         ranges_node = args_node.get("ranges")
         if isinstance(ranges_node, ast.Dict):
             for value_node in ranges_node.values:
@@ -710,12 +694,9 @@ def _collect_object_callback_names(
 
 def _code_from_node(node: Node) -> str | None:
     """Extract the code string from a Switch or RandomSwitch node."""
-    for keyword in node.call.keywords:
-        if keyword.arg == "code":
-            if isinstance(keyword.value, ast.Constant) and isinstance(
-                keyword.value.value, str
-            ):
-                return keyword.value.value
+    value = NodeArguments(node).raw.get("code")
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return value.value
     return None
 
 
@@ -760,7 +741,7 @@ def _build_object_new_names(
         obj_type = _object_type_for_node(node)
         if obj_type is None:
             continue
-        args = get_arguments(node)
+        args = NodeArguments(node).normalized
         feature = _feature(args.get("feature", "UNKNOWN"))
         abbrev = _feature_abbreviation(feature)
         new_names[name] = f"cb_{callback_name}_{obj_type}_{abbrev}_{name}"

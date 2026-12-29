@@ -21,7 +21,7 @@ Documentation references:
 - external_doc/GRFSpecs/Action10.txt - Action 10: GOTO labels
 """
 
-from ..parser import Node, get_arguments, get_positional
+from ..parser import Node, NodeArguments, get_positional
 from .node_args import IfArgs, LabelArgs
 from .comments import generate_stub
 from .data.global_constants import constant_numbers as _ALL_CONSTANT_NUMBERS
@@ -505,7 +505,7 @@ def _get_label_number(node: Node) -> int | None:
     Real grf-py output uses positional args like ``Label(224, b'')``, while
     tests may use keyword args like ``Label(label=7)``.  Both must work.
     """
-    args: LabelArgs = get_arguments(node)
+    args: LabelArgs = NodeArguments(node).normalized
     label = args.get("label")
     if isinstance(label, int) and not isinstance(label, bool):
         return label
@@ -523,7 +523,7 @@ def _get_label_number(node: Node) -> int | None:
 
 def _get_label_text(node: Node) -> str:
     """Read the Label text from keyword ``comment``/``text`` or second positional arg."""
-    args: LabelArgs = get_arguments(node)
+    args: LabelArgs = NodeArguments(node).normalized
     for key in ("comment", "text", "label_text"):
         value = args.get(key)
         if value is not None:
@@ -606,7 +606,7 @@ def generate_if_action(
     ``consumed_sprites`` and ``consumed_node_indices`` are not modified: no
     other node is consumed or skipped by this If.
     """
-    args: IfArgs = get_arguments(node)
+    args: IfArgs = NodeArguments(node).normalized
     variable = args.get("variable", 0)
     varsize = args.get("varsize", 1)
     condition_type = args.get("condition", 0)

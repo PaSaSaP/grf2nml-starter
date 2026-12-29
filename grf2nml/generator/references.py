@@ -3,7 +3,7 @@
 import ast
 from typing import Mapping
 
-from ..parser import Node
+from ..parser import Node, NodeArguments
 from .ast_helpers import _ast_integer
 
 ACTION2_KINDS = frozenset({"Switch", "RandomSwitch", "GenericSpriteLayout"})
@@ -31,10 +31,10 @@ def is_referenceable_node(node: Node) -> bool:
 
 
 def node_ref_id(node: Node) -> int | None:
-    for keyword in node.call.keywords:
-        if keyword.arg == "ref_id":
-            return _ast_integer(keyword.value)
-    return None
+    value = NodeArguments(node).raw.get("ref_id")
+    if value is None:
+        return None
+    return _ast_integer(value)
 
 
 def is_action2_node(node: Node) -> bool:
@@ -44,10 +44,10 @@ def is_action2_node(node: Node) -> bool:
 def node_action2_ref_id(node: Node) -> int | None:
     if not is_action2_node(node):
         return None
-    for keyword in node.call.keywords:
-        if keyword.arg == "ref_id":
-            return _ast_integer(keyword.value)
-    return None
+    value = NodeArguments(node).raw.get("ref_id")
+    if value is None:
+        return None
+    return _ast_integer(value)
 
 
 def build_action2_maps(

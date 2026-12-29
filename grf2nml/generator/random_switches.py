@@ -3,7 +3,7 @@
 import ast
 import re
 
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 from .node_args import RandomSwitchArgs
 from .callback_results import apply_callback_return_codes
 from .comments import _feature
@@ -109,8 +109,9 @@ def generate_random_switch(
     variable_index = (
         size_overrides.variable_index if size_overrides is not None else None
     )
-    args_node = {keyword.arg: keyword.value for keyword in node.call.keywords}
-    args: RandomSwitchArgs = get_arguments(node)
+    node_arguments = NodeArguments(node)
+    args_node = node_arguments.raw
+    args: RandomSwitchArgs = node_arguments.normalized
 
     feature = _feature(args.get("feature", "UNKNOWN"))
 

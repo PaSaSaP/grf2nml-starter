@@ -23,7 +23,7 @@ from .references import (
     resolve_reference_name,
 )
 from ..project_logging import get_logger, Progress
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 from .node_args import Action3Args
 from .inputs import Action3Inputs
 from .node_context import MutationContext, ResolutionContext
@@ -110,10 +110,7 @@ def _generate_feature_action3(
     if not isinstance(ids, (list, tuple)) or not ids:
         return f"/// TODO: {feature} Action3 has no decodable IDs"
 
-    default_node = next(
-        (keyword.value for keyword in node.call.keywords if keyword.arg == "default"),
-        None,
-    )
+    default_node = NodeArguments(node).raw.get('default')
     default_target = (
         _action3_target(
             default_node,
@@ -222,7 +219,7 @@ def _build_per_id_entries(
     callback_names: dict[int, str | None],
 ) -> list[tuple[str, str]]:
     """Buduje per-ID wpisy graphics (pary callback/target) dla jednego węzła Action3."""
-    args: Action3Args = get_arguments(node)
+    args: Action3Args = NodeArguments(node).normalized
     dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
     per_id: list[tuple[str, str]] = []
     if args.get("wagon_override") is True:
@@ -240,14 +237,7 @@ def _build_per_id_entries(
             )
         )
     if dispatcher is None:
-        default_node = next(
-            (
-                keyword.value
-                for keyword in node.call.keywords
-                if keyword.arg == "default"
-            ),
-            None,
-        )
+        default_node = NodeArguments(node).raw.get('default')
         if default_node is None:
             per_id.append(
                 (
@@ -344,7 +334,7 @@ def _build_house_graphics_data(
     for node in all_nodes:
         if node.kind != "Action3":
             continue
-        args: Action3Args = get_arguments(node)
+        args: Action3Args = NodeArguments(node).normalized
         if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
         ids = args.get("ids", [])
@@ -379,7 +369,7 @@ def _build_house_graphics_data(
     for node in all_nodes:
         if node.kind != "DefineMultiple":
             continue
-        dm_args = get_arguments(node)
+        dm_args = NodeArguments(node).normalized
         if _feature(dm_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
         first_id = dm_args.get("first_id")
@@ -411,7 +401,7 @@ def _build_house_graphics_data(
     for node in all_nodes:
         if node.kind != "Define":
             continue
-        d_args = get_arguments(node)
+        d_args = NodeArguments(node).normalized
         if _feature(d_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
         item_id = d_args.get("id")
@@ -649,14 +639,7 @@ def _generate_cargo_action3(
     if not isinstance(ids, (list, tuple)) or not ids:
         return f"/// TODO: {feature} Action3 has no decodable IDs"
 
-    default_node = next(
-        (
-            keyword.value
-            for keyword in node.call.keywords
-            if keyword.arg == "default"
-        ),
-        None,
-    )
+    default_node = NodeArguments(node).raw.get('default')
     default_target = (
         _action3_target(
             default_node,
@@ -714,14 +697,11 @@ def _generate_action3_impl(inputs) -> str:
         action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
     nodes_by_name = action2_nodes_by_name
 
-    feature_node = next(
-        (keyword.value for keyword in node.call.keywords if keyword.arg == "feature"),
-        None,
-    )
+    feature_node = NodeArguments(node).raw.get('feature')
     if feature_node is None:
         return generate_stub(node)
 
-    args: Action3Args = get_arguments(node)
+    args: Action3Args = NodeArguments(node).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     if feature == "FEAT_HOUSES":
         if house_graphics_data is None:
@@ -798,14 +778,7 @@ def _generate_action3_impl(inputs) -> str:
     if not isinstance(ids, (list, tuple)) or not ids:
         return "/// TODO: Industry Action3 has no decodable IDs"
     lines = []
-    default_node = next(
-        (
-            keyword.value
-            for keyword in node.call.keywords
-            if keyword.arg == "default"
-        ),
-        None,
-    )
+    default_node = NodeArguments(node).raw.get('default')
     if dispatcher is not None:
         dispatcher_name, callback_ranges, dispatcher_default = dispatcher
 

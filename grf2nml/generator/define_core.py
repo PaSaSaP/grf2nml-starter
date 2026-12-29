@@ -34,7 +34,7 @@ from .constants import (
 from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 from .node_args import DefineArgs, DefineMultipleArgs
 
 from .defines_compute import (
@@ -59,10 +59,7 @@ logger = get_logger("defines")
 
 def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
     from .industry_define import _parse_layouts
-    props_node = next(
-        (keyword.value for keyword in node.call.keywords if keyword.arg == "props"),
-        None,
-    )
+    props_node = NodeArguments(node).raw.get('props')
     if isinstance(props_node, ast.Dict):
         properties = []
         for key_node, value_node in zip(props_node.keys, props_node.values):
@@ -134,13 +131,13 @@ def _prior_declared_items(
         if candidate is node:
             break
         if candidate.kind == "Define":
-            args: DefineArgs = get_arguments(candidate)
+            args: DefineArgs = NodeArguments(candidate).normalized
             feature = _feature(args.get("feature", "UNKNOWN"))
             item_id = args.get("id")
             if item_id is not None:
                 declared.add((feature, str(item_id)))
         elif candidate.kind == "Action3":
-            args = get_arguments(candidate)
+            args = NodeArguments(candidate).normalized
             feature = _feature(args.get("feature", "UNKNOWN"))
             ids = args.get("ids", [])
             if isinstance(ids, (list, tuple)):
@@ -155,7 +152,7 @@ def _prepare_define(
     cargo_labels: CargoTable | Mapping[int, str] | None,
 ) -> tuple[str, object, list[tuple[str, object]] | None, CargoTable | None]:
     """Przygotowuje wspólne dane potrzebne do generowania definicji."""
-    args: DefineArgs = get_arguments(node)
+    args: DefineArgs = NodeArguments(node).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     item_id = args.get("id", "UNKNOWN")
     props = _define_properties(node, args.get("props", {}))
@@ -483,7 +480,7 @@ def generate_define_multiple(
     cargotable block; other GLOBAL_VAR combinations fall back to a TODO stub.
     """
     from .house_define import _OLD_HOUSE_ADDITIONAL_TILES
-    args: DefineMultipleArgs = get_arguments(node)
+    args: DefineMultipleArgs = NodeArguments(node).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     raw_feature = args.get("feature", "UNKNOWN")
     first_id = args.get("first_id")
@@ -611,7 +608,7 @@ def generate_set_description(node: Node) -> str:
     Emits grfid, name, desc, version and min_compatible_version.
     Name and description are emitted as direct text literals.
     """
-    args = get_arguments(node)
+    args = NodeArguments(node).normalized
 
     grfid = args.get("grfid")
     name = args.get("name")

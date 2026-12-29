@@ -2,11 +2,11 @@
 #!/usr/bin/env python3
 
 import ast
-import code
 import re
 import sys
 import argparse
 from pathlib import Path
+from collections.abc import Iterator
 
 
 LANGUAGES = {
@@ -106,7 +106,7 @@ TTD_CHARS = {
 }
 
 
-def get_control(code):
+def get_control(code: int):
     if code == 0x0D:
         return "{}"
     if code == 0x0E:
@@ -118,7 +118,7 @@ def get_control(code):
     return None
 
 
-def utf8_length(data, i):
+def utf8_length(data: bytearray, i: int):
     """Return valid UTF-8 sequence length or zero."""
 
     b = data[i]
@@ -154,21 +154,18 @@ def utf8_length(data, i):
 
 
 
-def decode_grf(data):
-    out = []
-    chunk = []
-    warnings = []
+def decode_grf(data: bytearray):
+    out: list[str] = []
+    chunk: list[int] = []
+    warnings: list[str] = []
     utf8_mode = False
 
     def flush():
         if chunk:
-            if utf8_mode:
-                out.append(bytes(chunk).decode("utf-8"))
-            else:
-                out.append(bytes(chunk).decode("latin-1"))
+            out.append(bytes(chunk).decode("utf-8"))
             chunk.clear()
 
-    def append_control(code):
+    def append_control(code: int):
         if code in TTD_CHARS:
             out.append(TTD_CHARS[code])
             return
@@ -181,7 +178,7 @@ def decode_grf(data):
             out.append(f"[CTRL:{code:02X}]")
             warnings.append(f"Unknown control code: 0x{code:02X}")
 
-    def append_extended(ext, i):
+    def append_extended(ext: int, i: int):
         """Decode an extended 9A code. Returns the new input position."""
 
         if ext == 0x14:
@@ -248,108 +245,6 @@ def decode_grf(data):
             i += 1
             continue
 
-        # Bytes 0x80-0xFF
-        if utf8_mode:
-            # UTF-8 mode: try to decode as UTF-8 sequence
-            length = utf8_length(data, i)
-
-            if length:
-                char = data[i:i + length].decode("utf-8")
-                codepoint = ord(char)
-
-                if 0xE000 <= codepoint <= 0xE0FF:
-                    code = codepoint & 0xFF
-
-                    # Extended GRF code marker: U+E09A
-                    if code == 0x9A:
-                        flush()
-
-                        i += length
-
-                        if i < len(data):
-                            ext = data[i]
-                            i += 1
-                            i = append_extended(ext, i)
-                        else:
-                            warnings.append("Missing extended code after 9A")
-                            out.append("[GRF:9A]")
-
-                        continue
-
-                    # Other TTD control codes encoded through the PUA
-                    flush()
-                    append_control(code)
-                else:
-                    chunk.extend(data[i:i + length])
-
-                i += length
-                continue
-
-            # Invalid UTF-8 sequence → control code
-            flush()
-            append_control(b)
-            i += 1
-            continue
-
-        # Latin-1 mode: bytes 0x80-0xFF are Latin-1 characters
-        chunk.append(b)
-        i += 1
-        continue
-
-    flush()
-
-    return "".join(out), warnings
-
-
-def decode_grf_1(data):
-    out = []
-    chunk = []
-    warnings = []
-    utf8_mode = False
-
-    def flush():
-        if chunk:
-            out.append(bytes(chunk).decode("utf-8"))
-            chunk.clear()
-
-    def append_control(code):
-        result = get_control(code)
-
-        if result is not None:
-            out.append(result)
-        else:
-            out.append(f"[CTRL:{code:02X}]")
-            warnings.append(f"Unknown control code: 0x{code:02X}")
-
-    i = 0
-
-    while i < len(data):
-        b = data[i]
-
-        # UTF-8 mode marker: U+00DE (C3 9E)
-        if data[i:i + 2] == b"\xC3\x9E":
-            flush()
-            utf8_mode = True
-            i += 2
-            continue
-
-        # ASCII
-        if b <= 0x7F:
-            if b == 0:
-                break
-
-            if utf8_mode and b < 0x20:
-                flush()
-                append_control(b)
-            elif not utf8_mode and b in (0x0D, 0x0E, 0x0F):
-                flush()
-                append_control(b)
-            else:
-                chunk.append(b)
-
-            i += 1
-            continue
-
         # Valid UTF-8 sequence
         length = utf8_length(data, i)
 
@@ -358,16 +253,34 @@ def decode_grf_1(data):
             codepoint = ord(char)
 
             if utf8_mode and 0xE020 <= codepoint <= 0xE0FF:
-                flush()
                 code = codepoint & 0xFF
 
+                # Extended GRF code marker: U+E09A
+                if code == 0x9A:
+                    flush()
+
+                    i += length
+
+                    if i < len(data):
+                        ext = data[i]
+                        i += 1
+                        i = append_extended(ext, i)
+                    else:
+                        warnings.append("Missing extended code after 9A")
+                        out.append("[GRF:9A]")
+
+                    continue
+
+                # Other TTD control codes encoded through the PUA
+                flush()
                 result = get_control(code)
 
                 if result is not None:
                     out.append(result)
                 else:
-                    # Preserve PUA characters representing TTD glyphs
+                    # Preserve ordinary TTD glyphs
                     out.append(char)
+
             else:
                 chunk.extend(data[i:i + length])
 
@@ -384,27 +297,28 @@ def decode_grf_1(data):
     return "".join(out), warnings
 
 
-def get_value(call, name):
+def get_value(call: ast.Call, name: str):
     for kw in call.keywords:
         if kw.arg == name:
             return kw.value
     raise ValueError(f"Missing argument: {name}")
 
 
-def parse_define_strings(call):
+def parse_define_strings(call: ast.Call): 
     feature_node = get_value(call, "feature")
     lang_node = get_value(call, "lang")
     offset_node = get_value(call, "offset")
     strings_node = get_value(call, "strings")
+    feature: str
 
     if isinstance(feature_node, ast.Name):
         feature = feature_node.id
     else:
         feature = ast.literal_eval(feature_node)
 
-    lang = ast.literal_eval(lang_node)
-    offset = ast.literal_eval(offset_node)
-    strings = ast.literal_eval(strings_node)
+    lang: str = ast.literal_eval(lang_node)
+    offset: str = ast.literal_eval(offset_node)
+    strings: str = ast.literal_eval(strings_node)
 
     if not isinstance(strings, (list, tuple)):
         raise ValueError("strings must be a list or tuple")
@@ -422,23 +336,7 @@ def _le4_to_int(key: bytes) -> int:
     return int.from_bytes(key, "little")
 
 
-def _pick_text(pairs, lang_id: int):
-    """
-    Pick the text for *lang_id* from a list of (lang_id, bytes) pairs.
-
-    Returns the decoded string, or None if *lang_id* is not present.
-    *lang_id* 0x7F is treated as English (0x00) for the same reason
-    as in the existing DefineStrings handling.
-    """
-    normalised = 0x00 if lang_id == 0x7F else lang_id
-    for lid, raw in pairs:
-        if lid == lang_id or (lang_id == 0x00 and lid == 0x7F):
-            decoded, _ = decode_grf(raw)
-            return decoded
-    return None
-
-
-def find_set_properties(source):
+def find_set_properties(source: str):
     """
     Yield every ast.Call node whose function name is ``SetProperties``.
     Mirror of find_define_strings().
@@ -543,7 +441,7 @@ def parse_set_properties(call):
     return results
 
 
-def find_define_strings(source):
+def find_define_strings(source: str) -> Iterator[ast.Call]:
     tree = ast.parse(source)
 
     for node in ast.walk(tree):

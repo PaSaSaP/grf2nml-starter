@@ -34,9 +34,9 @@ class _Action1Entry:
 
 
 def _action1_counts(node):
-    from ..parser import get_arguments
+    from ..parser import NodeArguments
     from .node_args import Action1Args
-    arguments: Action1Args = get_arguments(node)
+    arguments: Action1Args = NodeArguments(node).normalized
     set_count = arguments.get("set_count")
     sprite_count = arguments.get("sprite_count")
     if (
@@ -74,7 +74,7 @@ def _build_action1_index(all_nodes, image_paths):
     """Buduje wstępnie obliczony indeks węzłów Action1.
 
     Unika wielokrotnego skanowania all_nodes, wywoływania _keyword_values
-    i get_arguments dla każdego odwołania do SpriteRef.
+    i NodeArguments dla każdego odwołania do SpriteRef.
     """
     entries = []
     for node in all_nodes:

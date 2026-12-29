@@ -34,7 +34,7 @@ from .constants import (
 from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 
 from .defines_compute import (
     _COMPUTE_PARAMETER_OPERATIONS,
@@ -180,21 +180,14 @@ def _find_cargo_action3(
     for candidate in all_nodes:
         if candidate.kind != "Action3":
             continue
-        args = get_arguments(candidate)
+        args = NodeArguments(candidate).normalized
         feature = _feature(args.get("feature", "UNKNOWN"))
         if feature != "FEAT_CARGOS":
             continue
         ids = args.get("ids", [])
         if not isinstance(ids, (list, tuple)) or cargo_id not in ids:
             continue
-        default_node = next(
-            (
-                keyword.value
-                for keyword in candidate.call.keywords
-                if keyword.arg == "default"
-            ),
-            None,
-        )
+        default_node = NodeArguments(candidate).raw.get("default")
         if default_node is None:
             return None, "// TODO: Cargo Action3 has no default target"
         target = _action3_target(

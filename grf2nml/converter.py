@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
 from .project_logging import get_logger, Progress, setup_logging
-from .parser import Node, _literal, parse_file, ParseError, get_arguments
+from .parser import Node, _literal, parse_file, ParseError, NodeArguments
 from .generator import (
     _collect_object_callback_names,
     _collect_switch_callback_contexts,
@@ -270,20 +270,13 @@ def _convert_impl(
     for node in tree_nodes:
         if node.kind != "Define":
             continue
-        args: DefineArgs = get_arguments(node)
+        args: DefineArgs = NodeArguments(node).normalized
         if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
             continue
         industry_id = args.get("id")
         if not isinstance(industry_id, int) or isinstance(industry_id, bool):
             continue
-        props_node = next(
-            (
-                keyword.value
-                for keyword in node.call.keywords
-                if keyword.arg == "props"
-            ),
-            None,
-        )
+        props_node = NodeArguments(node).raw.get('props')
         production_cargo_ids: list[int] | None = None
         acceptance_cargo_ids: list[int] | None = None
         if isinstance(props_node, ast.Dict):

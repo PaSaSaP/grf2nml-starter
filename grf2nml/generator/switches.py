@@ -24,7 +24,7 @@ from .references import resolve_action2_name
 from .variable_sizes import resolve_size_override_set
 from ..cargotable import resolve_cargo_label
 from ..project_logging import get_logger
-from ..parser import Node, _literal
+from ..parser import Node, NodeArguments, _literal
 from .node_args import SwitchArgs
 from .variables import _parse_var_spec
 
@@ -487,13 +487,9 @@ def _build_switch_context(
         size_overrides.variable_index if size_overrides is not None else None
     )
 
-    args_node: dict[str, ast.AST] = {}
-    args: dict[str, object] = {}
-    for keyword in node.call.keywords:
-        if keyword.arg is None:
-            continue
-        args_node[keyword.arg] = keyword.value
-        args[keyword.arg] = _literal(keyword.value) or ast.unparse(keyword.value)
+    node_arguments = NodeArguments(node)
+    args_node = node_arguments.raw
+    args = node_arguments.normalized
 
     _code_raw = args.get("code", "")
     _switch_args: SwitchArgs = {

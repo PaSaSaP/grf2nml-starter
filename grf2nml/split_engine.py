@@ -28,7 +28,7 @@ from .generator.references import (
     resolve_action2_name,
 )
 from .generator.sprite_action1 import _action1_counts
-from .parser import Node, get_arguments
+from .parser import Node, NodeArguments
 from .project_logging import get_logger
 from .split_context import (
     SplitContext,
@@ -98,7 +98,7 @@ def build_elements(
         kind = node.kind
 
         if kind == "Define":
-            args = get_arguments(node)
+            args = NodeArguments(node).normalized
             feature = _feature(args.get("feature", "UNKNOWN"))
             item_id = args.get("id")
             if isinstance(item_id, int) and not isinstance(item_id, bool):
@@ -113,7 +113,7 @@ def build_elements(
             continue
 
         if kind == "DefineMultiple":
-            dm_args: DefineMultipleArgs = get_arguments(node)
+            dm_args: DefineMultipleArgs = NodeArguments(node).normalized
             feature = _feature(dm_args.get("feature", "UNKNOWN"))
             item_id = dm_args.get("first_id")
             if isinstance(item_id, int) and not isinstance(item_id, bool):
@@ -128,7 +128,7 @@ def build_elements(
             continue
 
         if kind == "Action3":
-            a3_args: Action3Args = get_arguments(node)
+            a3_args: Action3Args = NodeArguments(node).normalized
             feature = _feature(a3_args.get("feature", "UNKNOWN"))
             ids = a3_args.get("ids", [])
             if not isinstance(ids, (list, tuple)):
@@ -233,15 +233,12 @@ def _action3_deps(
 ) -> set[str]:
     """Zwraca nazwy węzłów od których zależy Action3 (cele callbacków)."""
     deps: set[str] = set()
-    args = get_arguments(node)
+    args = NodeArguments(node).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
 
     if dispatcher is None:
-        default_node = next(
-            (kw.value for kw in node.call.keywords if kw.arg == "default"),
-            None,
-        )
+        default_node = NodeArguments(node).raw.get('default')
         if default_node is not None:
             target = _resolve_action2_or_layout_name(
                 default_node, nodes_by_name, action2_by_ref_id
@@ -380,7 +377,7 @@ def _sprite_ref_to_action1_deps(
     """Zależności layoutu: SpriteRef(id=N, is_global=False) → Action1 pokrywający N."""
     deps: set[str] = set()
     node = element.node
-    args = get_arguments(node)
+    args = NodeArguments(node).normalized
     feature = _feature(args.get("feature", "UNKNOWN"))
     feature_str = feature if feature != "UNKNOWN" else None
     for sprite_field in ("ground", "terrain", "building", "buildings", "childsprite"):
@@ -458,13 +455,13 @@ def _sprite_ref_to_action1_deps(
                     if candidate.kind != "Action1":
                         continue
                     try:
-                        c_args = get_arguments(candidate)
+                        c_args = NodeArguments(candidate).normalized
                         c_feature = _feature(c_args.get("feature", "UNKNOWN"))
                     except Exception:
                         continue
                     if candidate.line >= layout_line:
                         continue
-                    c_args = get_arguments(candidate)
+                    c_args = NodeArguments(candidate).normalized
                     c_feature = _feature(c_args.get("feature", "UNKNOWN"))
                     if feature_str is not None and c_feature != feature_str:
                         continue
@@ -571,7 +568,7 @@ def assign_initial_owners(elements: list[SplitElement]) -> None:
     """Nadaje początkowe właścicieli elementom głównym (defines, action3)."""
     for element in elements:
         if element.kind == "define":
-            args = get_arguments(element.node)
+            args = NodeArguments(element.node).normalized
             feature = _feature(args.get("feature", "UNKNOWN"))
             item_id = element.sub_id
             if item_id is None:

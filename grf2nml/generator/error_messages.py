@@ -1,6 +1,6 @@
 """Generowanie instrukcji NML error() dla węzłów ErrorMessage (Action 0B)."""
 
-from ..parser import Node, get_arguments
+from ..parser import Node, NodeArguments
 from .comments import generate_stub, _mark_generator_comments
 from .node_args import ErrorMessageArgs
 
@@ -54,7 +54,7 @@ def build_error_statement(node: Node) -> str:
     Single shared formatter: standalone ``generate_error_message`` and the
     version-check idiom inside ``If`` blocks both produce identical output.
     """
-    args: ErrorMessageArgs = get_arguments(node)
+    args: ErrorMessageArgs = NodeArguments(node).normalized
 
     severity = args.get("severity", 0)
     lang = args.get("lang", 0x7F)
