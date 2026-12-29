@@ -68,3 +68,47 @@ class IndustryProductionCallbackArgs(BaseArgs, total=False):
     outputs: list[object]
     do_again: int
 
+
+class LabelArgs(BaseArgs, total=False):
+    """Argumenty węzła `Label` odczytywane przez `get_arguments()`."""
+
+    label: int
+    comment: str | bytes
+    text: str | bytes
+    label_text: str | bytes
+
+
+class ErrorMessageArgs(BaseArgs, total=False):
+    """Argumenty węzła `ErrorMessage` odczytywane przez `get_arguments()`."""
+
+    severity: int
+    lang: int
+    message: int | bytes
+    text_param: object
+    params: list
+
+
+class Action1Args(BaseArgs, total=False):
+    """Argumenty węzła `Action1` odczytywane przez `get_arguments()`."""
+
+    set_count: int
+    sprite_count: int
+
+
+class ReplaceOldSpritesArgs(BaseArgs, total=False):
+    """Argumenty węzła `ReplaceOldSprites` odczytywane przez `get_arguments()`."""
+
+    sets: list
+
+
+class SpriteSetArgs(BaseArgs, total=False):
+    """Argumenty węzła `SpriteSet` odczytywane przez `get_arguments()`."""
+
+    count: int
+
+
+class SpriteLayoutArgs(BaseArgs, total=False):
+    """Argumenty węzła `BasicSpriteLayout`/`ExtendedSpriteLayout`/`SpriteLayout` odczytywane przez `get_arguments()`."""
+
+    ref_id: int
+

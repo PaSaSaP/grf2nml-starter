@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .comments import _mark_generator_comments, _feature
 from ..parser import Node, get_arguments
+from .node_args import SpriteLayoutArgs, SpriteSetArgs
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _signed_byte
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 from .expressions import _format_contextual_constant
@@ -639,7 +640,7 @@ def _build_spriteset_index(
     for position, node in enumerate(all_nodes[:before_index]):
         if node.kind != "SpriteSet":
             continue
-        args = get_arguments(node)
+        args: SpriteSetArgs = get_arguments(node)
         feature_node = args.get("feature", "UNKNOWN")
         feature = _feature(feature_node) if feature_node is not None else "UNKNOWN"
         count = args.get("count", 0)
@@ -662,7 +663,7 @@ def generate_spriteset_for_layout(
 ):
     """Generuje blok spriteset dla GenericSpriteLayout na podstawie
     poprzedniej definicji SpriteSet dla tego samego feature."""
-    args = get_arguments(node)
+    args: SpriteLayoutArgs = get_arguments(node)
     feature_node = args.get("feature")
     feature = _feature(feature_node) if feature_node is not None else None
     ref_id = args.get("ref_id", 0)

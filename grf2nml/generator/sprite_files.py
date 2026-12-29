@@ -224,8 +224,10 @@ def _generate_old_sprite_set(
 
 def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
     from ..parser import get_arguments
+    from .node_args import ReplaceOldSpritesArgs
 
-    sets = get_arguments(node).get("sets")
+    args: ReplaceOldSpritesArgs = get_arguments(node)
+    sets = args.get("sets")
     if not isinstance(sets, (list, tuple)) or not sets:
         return "/// TODO: ReplaceOldSprites has no decodable sprite sets"
 

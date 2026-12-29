@@ -35,7 +35,8 @@ class _Action1Entry:
 
 def _action1_counts(node):
     from ..parser import get_arguments
-    arguments = get_arguments(node)
+    from .node_args import Action1Args
+    arguments: Action1Args = get_arguments(node)
     set_count = arguments.get("set_count")
     sprite_count = arguments.get("sprite_count")
     if (

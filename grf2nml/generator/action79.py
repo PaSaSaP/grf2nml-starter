@@ -22,7 +22,7 @@ Documentation references:
 """
 
 from ..parser import Node, get_arguments, get_positional
-from .node_args import IfArgs
+from .node_args import IfArgs, LabelArgs
 from .comments import generate_stub
 from .data.global_constants import constant_numbers as _ALL_CONSTANT_NUMBERS
 from .global_variables import resolve_global_var
@@ -505,7 +505,7 @@ def _get_label_number(node: Node) -> int | None:
     Real grf-py output uses positional args like ``Label(224, b'')``, while
     tests may use keyword args like ``Label(label=7)``.  Both must work.
     """
-    args = get_arguments(node)
+    args: LabelArgs = get_arguments(node)
     label = args.get("label")
     if isinstance(label, int) and not isinstance(label, bool):
         return label
@@ -523,10 +523,10 @@ def _get_label_number(node: Node) -> int | None:
 
 def _get_label_text(node: Node) -> str:
     """Read the Label text from keyword ``comment``/``text`` or second positional arg."""
-    args = get_arguments(node)
+    args: LabelArgs = get_arguments(node)
     for key in ("comment", "text", "label_text"):
-        if key in args and args[key] is not None:
-            value = args[key]
+        value = args.get(key)
+        if value is not None:
             if isinstance(value, bytes):
                 return value.decode("latin-1", errors="replace")
             return str(value)

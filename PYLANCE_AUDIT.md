@@ -222,3 +222,61 @@ reportTypedDictNotRequiredAccess: 3 → 0 — naprawione przez zastąpienie dost
 Nowe diagnostyki `reportAssignmentType` (+3) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją nowych TypedDictów. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
 
 Łącznie po Etapie 5: reportAssignmentType = 17: 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3) + 3 z nowych TypedDictów (Etap 5) + 0 z SwitchArgs (Etap 4).
+
+## Wynik po Etapie 6 (LabelArgs, ErrorMessageArgs, Action1Args, ReplaceOldSpritesArgs, SpriteSetArgs, SpriteLayoutArgs)
+| Metryka | Wartość | Zmiana vs Etap 5 |
+|---------|---------|------------------|
+| Łączna liczba diagnostyki | 4400 | +24 |
+| błędy | 4399 | +24 |
+| ostrzeżenia | 1 | 0 |
+| Różne reguły | 22 | 0 |
+
+reportAssignmentType: 24 (+7) — nowe diagnostyki z anotacji `args: XArgs = get_arguments(node)`:
+- grf2nml/generator/action79.py:508 (LabelArgs, `_get_label_number`)
+- grf2nml/generator/action79.py:526 (LabelArgs, `_get_label_text`)
+- grf2nml/generator/error_messages.py:56 (ErrorMessageArgs, `build_error_statement`)
+- grf2nml/generator/sprite_action1.py:38 (Action1Args, `_action1_counts`)
+- grf2nml/generator/sprite_files.py:228 (ReplaceOldSpritesArgs, `generate_replace_old_sprites`)
+- grf2nml/generator/sprite_layout.py:642 (SpriteSetArgs)
+- grf2nml/generator/sprite_layout.py:665 (SpriteLayoutArgs)
+
+reportTypedDictNotRequiredAccess: 2 → 0 — naprawione przez zastąpienie `args[key]` na `args.get(key)` w `_get_label_text` (action79.py:528-529).
+
+## Pliki zmienione w Etapie 6
+1. **`grf2nml/generator/node_args.py`** — dodano sześć `TypedDict`:
+   - `LabelArgs(BaseArgs, total=False)`: `label: int`, `comment: str | bytes`, `text: str | bytes`, `label_text: str | bytes`
+   - `ErrorMessageArgs(BaseArgs, total=False)`: `severity: int`, `lang: int`, `message: int | bytes`, `text_param: object`, `params: list`
+   - `Action1Args(BaseArgs, total=False)`: `set_count: int`, `sprite_count: int` (feature dziedziczone z BaseArgs)
+   - `ReplaceOldSpritesArgs(BaseArgs, total=False)`: `sets: list`
+   - `SpriteSetArgs(BaseArgs, total=False)`: `count: int` (feature dziedziczone z BaseArgs)
+   - `SpriteLayoutArgs(BaseArgs, total=False)`: `ref_id: int` (feature dziedziczone z BaseArgs)
+   Uwaga: `feature` usunięto z `Action1Args`, `SpriteSetArgs`, `SpriteLayoutArgs` (dziedziczone z `BaseArgs` jako `str`), aby uniknąć błędu `reportIncompatibleVariableOverride` (TypedDict fields are invariant).
+
+2. **`grf2nml/generator/action79.py`** — import `LabelArgs`, anotacje w `_get_label_number` i `_get_label_text`:
+   `args: LabelArgs = get_arguments(node)`. Zmieniono `args[key]` na `args.get(key)` w `_get_label_text` (naprawa `reportTypedDictNotRequiredAccess`).
+
+3. **`grf2nml/generator/error_messages.py`** — import `ErrorMessageArgs`, anotacja w `build_error_statement`:
+   `args: ErrorMessageArgs = get_arguments(node)` (linia 56)
+
+4. **`grf2nml/generator/sprite_action1.py`** — import `Action1Args`, anotacja w `_action1_counts`:
+   `arguments: Action1Args = get_arguments(node)` (linia 38). Odczytywane pola: `set_count`, `sprite_count` (feature czytane przez `_keyword_values`, nie `get_arguments`).
+
+5. **`grf2nml/generator/sprite_files.py`** — import `ReplaceOldSpritesArgs`, anotacja w `generate_replace_old_sprites`:
+   `args: ReplaceOldSpritesArgs = get_arguments(node)` (linia 228). Odczytywane pole: `sets`.
+
+6. **`grf2nml/generator/sprite_layout.py`** — import `SpriteSetArgs`, `SpriteLayoutArgs`, anotacje w dwóch funkcjach:
+   - `args: SpriteSetArgs = get_arguments(node)` (linia 642): odczytywane `feature`, `count`
+   - `args: SpriteLayoutArgs = get_arguments(node)` (linia 665): odczytywane `feature`, `ref_id`
+
+## Weryfikacja Etapu 6
+- `python -m compileall grf2nml/ -q` — OK
+- `git diff --check` — OK
+- `pytest grf2nml/tests/` — **984 passed, 1179 subtests passed**
+- Output NML byte-identical przed/po zmianach — potwierdzone (10 case'ów korpusu, SHA256)
+- Import smoke: `import grf2nml.converter` — OK
+- Nie dodano `type: ignore` ani `cast()`.
+
+## Uwagi
+Nowe diagnostyki `reportAssignmentType` (+7) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją nowych TypedDictów. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
+
+Łącznie po Etapie 6: reportAssignmentType = 24: 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3) + 3 z Etapu 5 + 7 z Etapu 6 + 0 z SwitchArgs (Etap 4).
