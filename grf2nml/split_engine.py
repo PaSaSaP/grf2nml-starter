@@ -22,7 +22,7 @@ from .generator.action3 import (
     _reference_targets_in_ast,
 )
 from .generator.inputs import Action3Inputs
-from .generator.node_args import DefineMultipleArgs
+from .generator.node_args import Action3Args, DefineMultipleArgs
 from .generator.node_context import MutationContext, ResolutionContext
 from .generator.references import (
     resolve_action2_name,
@@ -128,9 +128,9 @@ def build_elements(
             continue
 
         if kind == "Action3":
-            args = get_arguments(node)
-            feature = _feature(args.get("feature", "UNKNOWN"))
-            ids = args.get("ids", [])
+            a3_args: Action3Args = get_arguments(node)
+            feature = _feature(a3_args.get("feature", "UNKNOWN"))
+            ids = a3_args.get("ids", [])
             if not isinstance(ids, (list, tuple)):
                 continue
             if feature == "FEAT_HOUSES":

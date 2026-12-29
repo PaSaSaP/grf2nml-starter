@@ -24,6 +24,7 @@ from .references import (
 )
 from ..project_logging import get_logger, Progress
 from ..parser import Node, get_arguments
+from .node_args import Action3Args
 from .inputs import Action3Inputs
 from .node_context import MutationContext, ResolutionContext
 
@@ -90,7 +91,7 @@ def _action3_target(
 
 def _generate_feature_action3(
     node: Node,
-    args: dict[str, object],
+    args: Action3Args,
     feature: str,
     dispatcher: tuple[
         str,
@@ -221,7 +222,7 @@ def _build_per_id_entries(
     callback_names: dict[int, str | None],
 ) -> list[tuple[str, str]]:
     """Buduje per-ID wpisy graphics (pary callback/target) dla jednego węzła Action3."""
-    args = get_arguments(node)
+    args: Action3Args = get_arguments(node)
     dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
     per_id: list[tuple[str, str]] = []
     if args.get("wagon_override") is True:
@@ -343,7 +344,7 @@ def _build_house_graphics_data(
     for node in all_nodes:
         if node.kind != "Action3":
             continue
-        args = get_arguments(node)
+        args: Action3Args = get_arguments(node)
         if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
         ids = args.get("ids", [])
@@ -378,12 +379,12 @@ def _build_house_graphics_data(
     for node in all_nodes:
         if node.kind != "DefineMultiple":
             continue
-        args = get_arguments(node)
-        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+        dm_args = get_arguments(node)
+        if _feature(dm_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
-        first_id = args.get("first_id")
-        count = args.get("count")
-        props = args.get("props", {})
+        first_id = dm_args.get("first_id")
+        count = dm_args.get("count")
+        props = dm_args.get("props", {})
         if not isinstance(first_id, int) or isinstance(first_id, bool):
             continue
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
@@ -410,11 +411,11 @@ def _build_house_graphics_data(
     for node in all_nodes:
         if node.kind != "Define":
             continue
-        args = get_arguments(node)
-        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+        d_args = get_arguments(node)
+        if _feature(d_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
-        item_id = args.get("id")
-        props = args.get("props", {})
+        item_id = d_args.get("id")
+        props = d_args.get("props", {})
         if not isinstance(item_id, int) or isinstance(item_id, bool):
             continue
         if not isinstance(props, dict):
@@ -573,7 +574,7 @@ def _build_house_master_block(
 
 
 def _generate_house_action3(
-    args: dict[str, object],
+    args: Action3Args,
     declared_items: set[tuple[str, str]] | None,
     slave_map: dict[int, tuple[int, str]],
     entries: dict[int, list[tuple[str, str]]],
@@ -622,7 +623,7 @@ def _generate_house_action3(
 
 def _generate_cargo_action3(
     node: Node,
-    args: dict[str, object],
+    args: Action3Args,
     feature: str,
     nodes_by_name: dict[str, Node],
     action2_by_ref_id: dict[int, list[str]],
@@ -720,7 +721,7 @@ def _generate_action3_impl(inputs) -> str:
     if feature_node is None:
         return generate_stub(node)
 
-    args = get_arguments(node)
+    args: Action3Args = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     if feature == "FEAT_HOUSES":
         if house_graphics_data is None:

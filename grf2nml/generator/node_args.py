@@ -24,3 +24,11 @@ class DefineMultipleArgs(BaseArgs, total=False):
     first_id: int
     count: int
     props: dict[str, list[object]]
+
+
+class Action3Args(BaseArgs, total=False):
+    """Argumenty węzła `Action3` odczytywane przez `get_arguments()`."""
+
+    ids: list[object]
+    wagon_override: bool
+    maps: dict[object, object]

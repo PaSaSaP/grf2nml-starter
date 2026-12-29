@@ -81,3 +81,56 @@ reportAssignmentType: 10 (+3) — nowe diagnostyki z anotacji `args: DefineMulti
 Nowe diagnostyki `reportAssignmentType` (+3) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją `DefineMultipleArgs`. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
 
 Łącznie po Etapie 2: reportAssignmentType wzrosło z 3 (baseline) do 10 (+7): 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2).
+
+## Wynik po Etapie 3 (Action3Args)
+| Metryka | Wartość | Zmiana vs Etap 2 |
+|---------|---------|------------------|
+| Łączna liczba diagnostyki | 4374 | -4 |
+| błędy | 4373 | -4 |
+| ostrzeżenia | 1 | 0 |
+| Różne reguły | 22 | 0 |
+
+reportAssignmentType: 14 (+4) — nowe diagnostyki z anotacji `args: Action3Args = get_arguments(node)`:
+- grf2nml/generator/action3.py:225 (_build_per_id_entries)
+- grf2nml/generator/action3.py:347 (_build_house_graphics_data)
+- grf2nml/generator/action3.py:724 (_generate_action3_impl)
+- grf2nml/split_engine.py:131 (Action3 branch)
+
+Zmieniono sygnatury trzech funkcji przyjmujących `args` z `dict[str, object]` na `Action3Args`:
+- `_generate_house_action3` (action3.py:576)
+- `_generate_feature_action3` (action3.py:92)
+- `_generate_cargo_action3` (action3.py:624)
+
+W split_engine.py zmienna w gałęzi Action3 nazwana `a3_args` (zamiast `args`), aby uniknąć fałszywych pozytywów `reportAssignmentType` w gałęzi `Define` tej samej funkcji (linia 101).
+
+## Pliki zmienione w Etapie 3
+1. **`grf2nml/generator/node_args.py`** — dodano `Action3Args(BaseArgs, total=False)` z polami:
+   - `ids: list[object]`
+   - `wagon_override: bool`
+   - `maps: dict[object, object]`
+   Typy zweryfikowane na podstawie konsumentów: `ids` iterowany i elementy sprawdzane jako `int`, `wagon_override` porównywane `is True`, `maps` sprawdzane `not in ({}, None)`.
+
+2. **`grf2nml/generator/action3.py`** — import `Action3Args`, anotacje w:
+   - `_build_per_id_entries` (linia 225)
+   - `_build_house_graphics_data` (linia 347)
+   - `_generate_action3_impl` (linia 724)
+   Zmieniono sygnatury `_generate_house_action3`, `_generate_feature_action3`, `_generate_cargo_action3` z `args: dict[str, object]` na `args: Action3Args`.
+   Zmienne w gałęziach `DefineMultiple` i `Define` w `_build_house_graphics_data` zmienione na `dm_args` / `d_args`, aby uniknąć unifikacji typów w tym samym zakresie funkcji.
+
+3. **`grf2nml/split_engine.py`** — import `Action3Args` (razem z `DefineMultipleArgs`), anotacja w gałęzi `Action3` (linia 131):
+   `a3_args: Action3Args = get_arguments(node)`
+
+## Weryfikacja Etapu 3
+- `python -m compileall grf2nml/ -q` — OK
+- `git diff --check` — OK
+- `pytest grf2nml/tests/test_action3.py` — **112 passed, 12 subtests passed** (razem z test_split.py)
+- `pytest grf2nml/tests/test_split.py` — **112 passed, 12 subtests passed** (razem z test_action3.py)
+- `pytest grf2nml/tests/` — **984 passed, 1179 subtests passed**
+- Output NML byte-identical przed/po zmianach — potwierdzone (10 case'ów korpusu, SHA256)
+- Import smoke: `import grf2nml.converter` — OK
+- Nie dodano `type: ignore` ani `cast()`.
+
+## Uwagi
+Nowe diagnostyki `reportAssignmentType` (+4) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją `Action3Args`. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
+
+Łącznie po Etapie 3: reportAssignmentType wzrosło z 3 (baseline) do 14 (+11): 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2) + 4 z Action3Args (Etap 3).
