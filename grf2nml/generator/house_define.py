@@ -35,6 +35,7 @@ from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, get_arguments
+from .node_args import DefineMultipleArgs
 
 from .defines_compute import (
     _COMPUTE_PARAMETER_OPERATIONS,
@@ -617,7 +618,7 @@ def _build_house_slave_map(
     for node in all_nodes:
         if node.kind != "DefineMultiple":
             continue
-        args = get_arguments(node)
+        args: DefineMultipleArgs = get_arguments(node)
         if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
             continue
         first_id = args.get("first_id")

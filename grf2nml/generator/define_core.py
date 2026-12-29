@@ -35,7 +35,7 @@ from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, get_arguments
-from .node_args import DefineArgs
+from .node_args import DefineArgs, DefineMultipleArgs
 
 from .defines_compute import (
     _COMPUTE_PARAMETER_OPERATIONS,
@@ -483,7 +483,7 @@ def generate_define_multiple(
     cargotable block; other GLOBAL_VAR combinations fall back to a TODO stub.
     """
     from .house_define import _OLD_HOUSE_ADDITIONAL_TILES
-    args = get_arguments(node)
+    args: DefineMultipleArgs = get_arguments(node)
     feature = _feature(args.get("feature", "UNKNOWN"))
     raw_feature = args.get("feature", "UNKNOWN")
     first_id = args.get("first_id")

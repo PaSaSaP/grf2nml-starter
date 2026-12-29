@@ -1,5 +1,5 @@
-PYLANCE AUDIT REPORT — Etap 1: BaseArgs + DefineArgs TypedDict
-==============================================================
+PYLANCE AUDIT REPORT — Etap 1 i Etap 2: TypedDict dla argumentów węzłów
+=========================================================================
 
 ## Konfiguracja
 - Narzędzie: pyright 1.1.414
@@ -32,31 +32,52 @@ reportAssignmentType: 3 (wszystkie w expression_format.py)
 | ostrzeżenia | 1 | 0 |
 | Różne reguły | 22 | 0 |
 
-Top 5 reguł po (niezmienione):
-- reportUnknownVariableType: 978
-- reportUnknownArgumentType: 816
-- reportUnusedImport: 767
-- reportUnknownMemberType: 681
-- reportUnknownParameterType: 365
-
 reportAssignmentType: 7 (+4) — nowe diagnostyki z anotacji `args: DefineArgs = get_arguments(node)`:
 - grf2nml/converter.py:273
 - grf2nml/generator/define_core.py:137
 - grf2nml/generator/define_core.py:143
 - grf2nml/generator/define_core.py:158
 
-## Pliki zmienione w Etapie 1
-1. **Nowy plik**: `grf2nml/generator/node_args.py` — `BaseArgs` (feature: str) i `DefineArgs` (id: object, props: dict[str, object]), oba `total=False`.
-2. `grf2nml/generator/define_core.py` — import `DefineArgs`, anotacje w `_prior_declared_items` (gałąź `Define`) i `_prepare_define`.
-3. `grf2nml/converter.py` — import `DefineArgs`, anotacja w `_convert_impl` (pętla po węzłach `Define`).
+## Wynik po Etapie 2 (DefineMultipleArgs)
+| Metryka | Wartość | Zmiana vs Etap 1 |
+|---------|---------|------------------|
+| Łączna liczba diagnostyki | 4378 | -9 |
+| błędy | 4379 | -9 |
+| ostrzeżenia | 1 | 0 |
+| Różne reguły | 22 | 0 |
 
-## Weryfikacja Etapu 1
+reportAssignmentType: 10 (+3) — nowe diagnostyki z anotacji `args: DefineMultipleArgs = get_arguments(node)`:
+- grf2nml/generator/define_core.py:486 (generate_define_multiple)
+- grf2nml/generator/house_define.py:621 (_build_house_slave_map)
+- grf2nml/split_engine.py:116 (DefineMultiple branch)
+
+## Pliki zmienione w Etapie 2
+1. **`grf2nml/generator/node_args.py`** — dodano `DefineMultipleArgs(BaseArgs, total=False)` z polami:
+   - `first_id: int`
+   - `count: int`
+   - `props: dict[str, list[object]]`
+   Typ `props` używa `list[object]` (zamiast bare `list` z dokumentacji), aby uniknąć diagnostyki `reportMissingTypeArgument` przy włączonym `reportMissingTypeArgument: true`.
+
+2. **`grf2nml/generator/define_core.py`** — import `DefineMultipleArgs`, anotacja w `generate_define_multiple`:
+   `args: DefineMultipleArgs = get_arguments(node)`
+
+3. **`grf2nml/generator/house_define.py`** — import `DefineMultipleArgs`, anotacja w `_build_house_slave_map`:
+   `args: DefineMultipleArgs = get_arguments(node)`
+
+4. **`grf2nml/split_engine.py`** — import `DefineMultipleArgs`, anotacja w gałęzi `DefineMultiple` (linia 116):
+   `dm_args: DefineMultipleArgs = get_arguments(node)` — zmienna nazwana `dm_args` zamiast `args`, aby uniknąć fałszywych pozytywów `reportAssignmentType` w innych gałęziach tej samej funkcji (gdzie `args` nie jest annotowane).
+
+## Weryfikacja Etapu 2
 - `python -m compileall grf2nml/ -q` — OK
 - `git diff --check` — OK
+- `pytest grf2nml/tests/test_define_multiple.py` — **115 passed** (razem z test_split.py)
+- `pytest grf2nml/tests/test_split.py` — **115 passed** (razem z test_define_multiple.py)
 - `pytest grf2nml/tests/` — **984 passed, 1179 subtests passed**
 - Output NML byte-identical przed/po zmianach — potwierdzone (10 case'ów korpusu, SHA256)
 - Import smoke: `import grf2nml.converter` — OK
 - Nie dodano `type: ignore` ani `cast()`.
 
 ## Uwagi
-Nowe diagnostyki `reportAssignmentType` (+4) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją `DefineArgs`. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
+Nowe diagnostyki `reportAssignmentType` (+3) wynikają z przypisania `dict[str, Any]` (zwracanego przez `get_arguments()`) do zmiennych z adnotacją `DefineMultipleArgs`. Są one natychmiastowe przy wprowadzaniu TypedDict przy zachowaniu istniejącej sygnatury `get_arguments()`. Znikną w kolejnych etapach gdy sygnatura `get_arguments()` zostanie zaktualizowana. Nie wymagają `type: ignore` ani `cast()`.
+
+Łącznie po Etapie 2: reportAssignmentType wzrosło z 3 (baseline) do 10 (+7): 4 z DefineArgs (Etap 1) + 3 z DefineMultipleArgs (Etap 2).

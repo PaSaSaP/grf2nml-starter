@@ -16,3 +16,11 @@ class DefineArgs(BaseArgs, total=False):
 
     id: object
     props: dict[str, object]
+
+
+class DefineMultipleArgs(BaseArgs, total=False):
+    """Argumenty węzła `DefineMultiple` odczytywane przez `get_arguments()`."""
+
+    first_id: int
+    count: int
+    props: dict[str, list[object]]

@@ -22,6 +22,7 @@ from .generator.action3 import (
     _reference_targets_in_ast,
 )
 from .generator.inputs import Action3Inputs
+from .generator.node_args import DefineMultipleArgs
 from .generator.node_context import MutationContext, ResolutionContext
 from .generator.references import (
     resolve_action2_name,
@@ -112,9 +113,9 @@ def build_elements(
             continue
 
         if kind == "DefineMultiple":
-            args = get_arguments(node)
-            feature = _feature(args.get("feature", "UNKNOWN"))
-            item_id = args.get("first_id")
+            dm_args: DefineMultipleArgs = get_arguments(node)
+            feature = _feature(dm_args.get("feature", "UNKNOWN"))
+            item_id = dm_args.get("first_id")
             if isinstance(item_id, int) and not isinstance(item_id, bool):
                 add("define", node, sub_id=item_id,
                     category=(
