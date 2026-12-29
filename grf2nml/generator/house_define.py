@@ -672,9 +672,12 @@ def _build_house_slave_map(
                     2: "graphics_west",
                     3: "graphics_south",
                 }.get(substitute - master_substitute)
-            elif size in {"HOUSE_SIZE_1X2", "HOUSE_SIZE_2X1"}:
+            elif size == "HOUSE_SIZE_2X1":
                 if substitute - master_substitute == 1:
-                    slot = "graphics_south"
+                    slot = "graphics_west"
+            elif size == "HOUSE_SIZE_1X2":
+                if substitute - master_substitute == 1:
+                    slot = "graphics_east"
             if slot is not None:
                 slaves[item_id] = (master_id, slot)
     return slaves

@@ -221,7 +221,7 @@ class SplitHouseTests(unittest.TestCase):
             self.assertIn("house_8.pnml", files)
             self.assertNotIn("house_9.pnml", files)
             content = files["house_8.pnml"]
-            self.assertIn("graphics_south: return 20;", content)
+            self.assertIn("graphics_west: return 20;", content)
             self.assertIn("substitute: 74;", content)
 
     def test_slave_no_separate_file(self) -> None:
