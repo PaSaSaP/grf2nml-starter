@@ -455,6 +455,33 @@ def find_set_properties(source):
             yield node
 
 
+def _find_para(props):
+    """
+    Return the b'PARA' dict from a SetProperties props structure.
+
+    grftopy may place PARA either at the top level of props or nested inside
+    another section such as b'INFO'.  Search one level deep so both layouts
+    are handled without over-reaching into the parameter data itself.
+    """
+    if not isinstance(props, dict):
+        return {}
+
+    # Top-level PARA (synthesised / test input)
+    if b"PARA" in props:
+        candidate = props[b"PARA"]
+        if isinstance(candidate, dict):
+            return candidate
+
+    # One level deeper — real grftopy output puts PARA inside b'INFO'
+    for value in props.values():
+        if isinstance(value, dict) and b"PARA" in value:
+            candidate = value[b"PARA"]
+            if isinstance(candidate, dict):
+                return candidate
+
+    return {}
+
+
 def parse_set_properties(call):
     """
     Extract parameter name/value strings from a SetProperties call.
@@ -470,12 +497,9 @@ def parse_set_properties(call):
     if not isinstance(props, dict):
         raise ValueError("SetProperties props must be a dict")
 
-    para = props.get(b"PARA", {})
+    para = _find_para(props)
 
-    if not isinstance(para, dict):
-        raise ValueError("SetProperties props[b'PARA'] must be a dict")
-
-    # Collect {(lang_id, string_id): text} — use a list to preserve order.
+    # Collect (lang_id, string_id, text) triples — list preserves order.
     results = []
 
     # Sort parameter keys by their integer value so output is deterministic.

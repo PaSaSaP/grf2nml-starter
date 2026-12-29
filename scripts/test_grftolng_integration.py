@@ -5,7 +5,7 @@ These tests run the full main() pipeline and verify the actual content of
 the generated .lng files.  They do NOT test helper functions in isolation —
 they test that STR_PARAM_* entries make it into the final output files.
 
-Requires grf-py to be installed.
+Requires grf-py to be installed (tests are skipped otherwise).
 
 Run with:
     python -m pytest scripts/test_grftolng_integration.py -v
@@ -125,8 +125,97 @@ def _full_example_source() -> str:
 
 
 # ===========================================================================
-# Main integration test: full example → .lng files
+# Test against the real small_input.txt fixture
 # ===========================================================================
+
+class TestSmallInputTxt:
+    """
+    Uses the actual small_input.txt from the project root.
+    This is the file that exposed the PARA-inside-INFO nesting bug.
+    """
+
+    SMALL_INPUT = Path(__file__).parent.parent / "small_input.txt"
+
+    def test_file_exists(self):
+        assert self.SMALL_INPUT.exists(), f"small_input.txt not found at {self.SMALL_INPUT}"
+
+    def test_english_lng_has_all_param_entries(self):
+        source = self.SMALL_INPUT.read_text(encoding="utf-8")
+        files = _run_pipeline(source)
+        assert "english" in files, "english.lng was not generated"
+        en = _read_entries(files["english"])
+        assert en.get("STR_PARAM_0_NAME") == "Original TTD Houses"
+        assert en.get("STR_PARAM_1_NAME") == "Roadside trees style"
+        assert en.get("STR_PARAM_1_PNAME_0") == "Swedish houses"
+        assert en.get("STR_PARAM_1_PNAME_1") == "Original TTD"
+        assert en.get("STR_PARAM_2_NAME") == "Flags"
+        assert en.get("STR_PARAM_2_PNAME_0") == "Swedish flags"
+        assert en.get("STR_PARAM_2_PNAME_1") == "No flags"
+
+    def test_swedish_lng_has_all_param_entries(self):
+        source = self.SMALL_INPUT.read_text(encoding="utf-8")
+        files = _run_pipeline(source)
+        assert "swedish" in files, "swedish.lng was not generated"
+        sv = _read_entries(files["swedish"])
+        assert sv.get("STR_PARAM_0_NAME") == "Ursprungliga TTD hus"
+        assert sv.get("STR_PARAM_1_NAME") == "Trotoar-träd stil"
+        assert sv.get("STR_PARAM_1_PNAME_0") == "Svenska hus"
+        assert sv.get("STR_PARAM_1_PNAME_1") == "Original TTD"
+        assert sv.get("STR_PARAM_2_NAME") == "Flaggor"
+        assert sv.get("STR_PARAM_2_PNAME_0") == "Svenska flaggor"
+        assert sv.get("STR_PARAM_2_PNAME_1") == "Inga flaggor"
+
+    def test_exactly_7_entries_each_language(self):
+        source = self.SMALL_INPUT.read_text(encoding="utf-8")
+        files = _run_pipeline(source)
+        en = _read_entries(files["english"])
+        sv = _read_entries(files["swedish"])
+        en_params = {k: v for k, v in en.items() if k.startswith("STR_PARAM_")}
+        sv_params = {k: v for k, v in sv.items() if k.startswith("STR_PARAM_")}
+        assert len(en_params) == 7, f"english: expected 7, got {len(en_params)}: {list(en_params)}"
+        assert len(sv_params) == 7, f"swedish: expected 7, got {len(sv_params)}: {list(sv_params)}"
+
+
+# ===========================================================================
+# Test: PARA nested inside INFO (the layout used by real grftopy output)
+# ===========================================================================
+
+@pytest.mark.skipif(not _HAS_GRF, reason="grf-py not installed")
+class TestParaNestedInsideInfo:
+    """
+    Real grftopy output nests PARA inside b'INFO', not at props top level.
+    _find_para() must handle both layouts.
+    """
+
+    def test_para_inside_info_reaches_lng(self):
+        # Manually construct the nested layout that small_input.txt uses
+        source = (
+            "SetProperties(\n"
+            "    props={   b'INFO': {   b'NPAR': [b'\\x01'],\n"
+            "                           b'PARA': {   b'\\x00\\x00\\x00\\x00': {\n"
+            "                                            b'NAME': [(127, b'My param')]\n"
+            "                                        }}}}\n"
+            ")\n"
+        )
+        files = _run_pipeline(source)
+        assert "english" in files
+        en = _read_entries(files["english"])
+        assert en.get("STR_PARAM_0_NAME") == "My param"
+
+    def test_para_at_top_level_still_works(self):
+        # Synthesised / test input with PARA at top level must still work
+        source = (
+            "SetProperties(\n"
+            "    props={b'PARA': {b'\\x00\\x00\\x00\\x00': {\n"
+            "               b'NAME': [(127, b'Top level param')]}}}\n"
+            ")\n"
+        )
+        files = _run_pipeline(source)
+        assert "english" in files
+        en = _read_entries(files["english"])
+        assert en.get("STR_PARAM_0_NAME") == "Top level param"
+
+
 
 @pytest.mark.skipif(not _HAS_GRF, reason="grf-py not installed")
 class TestSetPropertiesEndToEnd:
