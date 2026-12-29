@@ -12,14 +12,14 @@
       "input": "house_multitile.py",
       "options": {},
       "split_files": null,
-      "standard_sha256": "63b8a9d53ec1e8fbb40fa0c2e7653d55ad80b98c17c827e0c433d46f13c6a922"
+      "standard_sha256": "9b9dcb3dc47c5c2e97a240a483a66354bef3cb146a88f06d3d59dde491e2b0c3"
     },
     "house_simple.py": {
       "description": "",
       "input": "house_simple.py",
       "options": {},
       "split_files": null,
-      "standard_sha256": "7786e56a8a2866e26ddc0ab398af753d4000ec28f42aace5931e69d17e94a337"
+      "standard_sha256": "801df3d1b42b50eaf185b8cc40f27147454e028f1308a7b54dbe5f6afb89077c"
     },
     "industry_tile.py": {
       "description": "",
@@ -47,14 +47,14 @@
       "input": "split_deps.py",
       "options": {},
       "split_files": null,
-      "standard_sha256": "7cdcddd8b20a75b33a7ed04c3da5c414b23ff1146b47e675bf5f04909ed8a991"
+      "standard_sha256": "474dde495ffc74fcbd229a1cd65705e2eb3d1e05938410c6af1a33c9ced1676f"
     },
     "split_multi_owner.py": {
       "description": "",
       "input": "split_multi_owner.py",
       "options": {},
       "split_files": null,
-      "standard_sha256": "22065ac2440798449562a0b28b311ff952f9a7dbddefc3aa51eae0696c6deeaa"
+      "standard_sha256": "92c6725742592d38feec7f54f1e09403cf6b2771b1b7a17e89f630e8eba31305"
     },
     "sprites_layout.py": {
       "description": "",
@@ -68,11 +68,11 @@
       "input": "switch_vars.py",
       "options": {},
       "split_files": null,
-      "standard_sha256": "4ac6ce531566f43bca15bbb536125795d0f5a81e6fb626660197fb7b4c72fbb9"
+      "standard_sha256": "f2bd698a2355ea301efbdf11713bb197a92637c1fcf681562710feeacee6b0ad"
     }
   },
   "commit": "c9edc21b6c15d35f8d4ab817314717a421b40650",
-  "created_utc": "2026-12-28T17:08:38.833360Z",
+  "created_utc": "2026-12-29T18:41:24.574080Z",
   "notes": "Baseline Etapu 0. Konwersja wykonywana przez publiczne API grf2nml.converter.convert(). Każdy case to plik .py w tym katalogu; opcje (np. --split, --cargotable, --size-config) w polu options.",
   "python": "3.14.2"
 }
