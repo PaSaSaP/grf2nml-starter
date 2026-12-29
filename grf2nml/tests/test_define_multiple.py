@@ -137,7 +137,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         self.assertEqual(out.count("item(FEAT_HOUSES"), 2)
         self.assertIn("substitute: 7;", out)
         self.assertIn("substitute: 9;", out)
-        self.assertIn("years_available: [1980, 2175];", out)
+        self.assertIn("years_available: [1980, 0xFFFF];", out)
         self.assertIn(
             "availability_mask: [bitmask(TOWNZONE_INNER_SUBURB), "
             "bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, "
@@ -328,7 +328,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         out = run_convert_house(src)
         self.assertIn("watched_cargo_types: [CARGO_0x03, CARGO_0x05];", out)
 
-    def test_house_max_year_0xff_uses_65535(self):
+    def test_house_max_year_0xff_uses_0xffff(self):
         src = (
             "DefineMultiple(feature=HOUSE, first_id=8, count=1, props={"
             "'substitute': [0], 'flags': [8], 'population': [140], "
@@ -336,7 +336,54 @@ class HouseDefineMultipleTests(unittest.TestCase):
             "'min_year': [1980], 'max_year': [255]})"
         )
         out = run_define_multiple(src)
-        self.assertIn("years_available: [1980, 65535];", out)
+        self.assertIn("years_available: [1980, 0xFFFF];", out)
+
+    def test_convert_house_max_year_0xff_hex_not_decimal(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=1, props={"
+            "'substitute': [0], 'flags': [8], 'population': [140], "
+            "'mail_mult': [22], 'name': [56328], 'min_life': [20], "
+            "'min_year': [1980], 'max_year': [255]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("years_available: [1980, 0xFFFF];", out)
+        self.assertNotIn("years_available: [1980, 65535];", out)
+        self.assertNotIn("years_available: [1980, 2175];", out)
+
+    def test_convert_house_max_year_normal_stays_decimal(self):
+        src = (
+            "DefineMultiple(feature=HOUSE, first_id=8, count=1, props={"
+            "'substitute': [0], 'flags': [8], 'population': [140], "
+            "'mail_mult': [22], 'name': [56328], 'min_life': [20], "
+            "'min_year': [1980], 'max_year': [2000]})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("years_available: [1980, 2000];", out)
+        self.assertNotIn("years_available: [1980, 0xFFFF];", out)
+
+    def test_convert_house_availability_years_0xff0a_forever(self):
+        """availability_years = 0xFF0A: low byte 0x0A -> min 1930, high byte 0xFF
+        (end year above 150) means "forever" -> 0xFFFF, never 2175."""
+        src = (
+            "Define(feature=HOUSE, id=59, props={"
+            "'availability_years': 65290})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("years_available: [1930, 0xFFFF];", out)
+        self.assertNotIn("years_available: [1930, 2175];", out)
+        self.assertNotIn("years_available: [1930, 65535];", out)
+
+    def test_convert_define_house_max_year_0xff_uses_0xffff(self):
+        src = (
+            "Define(feature=HOUSE, id=8, props={"
+            "'substitute': 0, 'flags': 8, 'population': 140, "
+            "'mail_mult': 22, 'name': 56328, 'min_life': 20, "
+            "'min_year': 1980, 'max_year': 255})"
+        )
+        out = run_convert_house(src)
+        self.assertIn("years_available: [1980, 0xFFFF];", out)
+        self.assertNotIn("years_available: [1980, 65535];", out)
+        self.assertNotIn("years_available: [1980, 2175];", out)
 
     def test_single_define_house_supported_properties(self):
         src = (
@@ -352,7 +399,7 @@ class HouseDefineMultipleTests(unittest.TestCase):
         )
         out = run_convert_house(src, cargo_table=CARGO_TABLE)
         self.assertIn("substitute: 7;", out)
-        self.assertIn("years_available: [1980, 2175];", out)
+        self.assertIn("years_available: [1980, 0xFFFF];", out)
         self.assertIn(
             "availability_mask: [bitmask(TOWNZONE_INNER_SUBURB), "
             "bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, "
@@ -434,6 +481,23 @@ class HouseDefineMultipleTests(unittest.TestCase):
         self.assertEqual(
             run_generate_house(multi_src, cargo_table=CARGO_TABLE),
             expected,
+        )
+
+    def test_define_multiple_industry_tile_count1_equals_define(self):
+        """INNE FEATURE: INDUSTRY_TILE obsługiwane przez Define i DefineMultiple
+        przez tę samą ścieżkę generate_define -> ścieżka ogólna.
+        DefineMultiple przyjmuje listy właściwości (po jednej wartości na element)."""
+        multi_src = (
+            "DefineMultiple(feature=INDUSTRY_TILE, first_id=12, count=1, props="
+            "{'substitute_type': [2], 'anim_speed': [3]})"
+        )
+        define_src = (
+            "Define(feature=INDUSTRY_TILE, id=12, props={"
+            "'substitute_type': 2, 'anim_speed': 3})"
+        )
+        self.assertEqual(
+            run_convert_house(multi_src),
+            run_convert_house(define_src),
         )
 
 

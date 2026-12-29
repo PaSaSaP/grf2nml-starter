@@ -270,7 +270,9 @@ def _format_house_years_available(
     default_max = None
     if isinstance(prop_a, int) and not isinstance(prop_a, bool) and 0 <= prop_a <= 0xFFFF:
         default_min = 1920 + (prop_a & 0xFF)
-        default_max = 1920 + ((prop_a >> 8) & 0xFF)
+        high_byte = (prop_a >> 8) & 0xFF
+        # End year above 150 (i.e. byte 0xFF) means "forever" -> 0xFFFF.
+        default_max = 0xFFFF if high_byte == 0xFF else 1920 + high_byte
     elif prop_a is not None:
         return None, f"// TODO: Cannot decode availability_years: {prop_a!r}"
     min_value = (
@@ -287,9 +289,13 @@ def _format_house_years_available(
         return None, "// TODO: Cannot decode availability years"
     if not (0 <= min_value <= 0xFFFF and 0 <= max_value <= 0xFFFF):
         return None, "// TODO: availability years out of range"
-    if max_value == 0xFF:
+    if max_value == 0xFF or max_value == 0xFFFF:
         max_value = 0xFFFF
-    return f"[{min_value}, {max_value}]", None
+        max_value_hex = True
+    else:
+        max_value_hex = False
+    max_text = f"0x{max_value:X}" if max_value_hex else str(max_value)
+    return f"[{min_value}, {max_text}]", None
 
 def _format_house_random_colours(value: object) -> tuple[str | None, str | None]:
     if isinstance(value, int) and not isinstance(value, bool):
