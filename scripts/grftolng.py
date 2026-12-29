@@ -106,6 +106,18 @@ TTD_CHARS = {
 }
 
 
+# Bytes that are control codes in Latin-1 (non-UTF-8) mode per StringCodes:
+# 0x80..0x9D (formatting/colour/extended/reserved) plus the TTD symbols
+# 0x9E, 0x9F, 0xA0, 0xAA, 0xAC, 0xAD, 0xAF, 0xB4..0xB9, 0xBC, 0xBD.
+# Everything else in 0x80..0xFF is a Latin-1 text character.
+_LATIN1_CONTROL = (
+    set(range(0x80, 0x9E))
+    | {0x9E, 0x9F, 0xA0, 0xAA, 0xAC, 0xAD, 0xAF}
+    | set(range(0xB4, 0xBA))
+    | {0xBC, 0xBD}
+)
+
+
 def get_control(code: int) -> str | None:
     if code == 0x0D:
         return "{}"
@@ -242,6 +254,16 @@ def decode_grf(data: bytes | bytearray) -> tuple[str, list[str]]:
             else:
                 chunk.append(b)
 
+            i += 1
+            continue
+
+        # In Latin-1 (non-UTF-8) mode, bytes that are neither control codes nor
+        # valid UTF-8 lead bytes are Latin-1 text characters (StringCodes).
+        if (not utf8_mode
+                and b not in _LATIN1_CONTROL
+                and (b < 0xC2 or b > 0xF4)):
+            flush()
+            out.append(chr(b))
             i += 1
             continue
 

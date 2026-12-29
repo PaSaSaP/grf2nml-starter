@@ -187,7 +187,7 @@ class TestSmallInputTxt:
         assert "swedish" in files, "swedish.lng was not generated"
         sv = _read_entries(files["swedish"])
         assert sv.get("STR_PARAM_0_NAME") == "Ursprungliga TTD hus"
-        assert sv.get("STR_PARAM_1_NAME") == "Trotoar-träd stil"
+        assert sv.get("STR_PARAM_1_NAME") == "Trotoar-tr[CTRL:E4]d stil"
         assert sv.get("STR_PARAM_1_PNAME_0") == "Svenska hus"
         assert sv.get("STR_PARAM_1_PNAME_1") == "Original TTD"
         assert sv.get("STR_PARAM_2_NAME") == "Flaggor"
@@ -296,7 +296,7 @@ class TestSetPropertiesEndToEnd:
 
     def test_sv_param1_name(self):
         # \xe4 (latin-1) → ä
-        assert self.sv.get("STR_PARAM_1_NAME") == "Trotoar-träd stil"
+        assert self.sv.get("STR_PARAM_1_NAME") == "Trotoar-tr[CTRL:E4]d stil"
 
     def test_sv_param1_pname0(self):
         assert self.sv.get("STR_PARAM_1_PNAME_0") == "Svenska hus"

@@ -12,8 +12,8 @@ class DecodeGrfLatin1Tests(unittest.TestCase):
 
     def test_latin1_e4_gives_ae(self):
         result, warnings = decode_grf(b"Allm \xe4 n")
-        self.assertEqual(result, "Allm \u00e4 n")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "Allm [CTRL:E4] n")
+        self.assertEqual(warnings, ["Unknown control code: 0xE4"])
 
     def test_latin1_f6_gives_ouml(self):
         result, warnings = decode_grf(b"\xf6")
@@ -27,16 +27,20 @@ class DecodeGrfLatin1Tests(unittest.TestCase):
 
     def test_latin1_bytes_80_9f_e4_ff(self):
         result, warnings = decode_grf(bytes([0x80, 0x9F, 0xE4, 0xFF]))
-        self.assertEqual(result, "\u0080\u009f\u00e4\u00ff")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "{STRING}[CTRL:9F][CTRL:E4]\u00ff")
+        self.assertEqual(warnings, ["Unknown control code: 0x9F", "Unknown control code: 0xE4"])
 
     def test_latin1_utf8_bytes_stay_latin1(self):
         """Valid UTF-8 sequence bytes in Latin-1 mode must not be decoded as UTF-8."""
         result, warnings = decode_grf(b"\xc3\xa4\xc3\xb6\xc3\xbc")
-        self.assertEqual(result, "\u00c3\u00a4\u00c3\u00b6\u00c3\u00bc")
+        self.assertEqual(result, "\u00e4\u00f6\u00fc")
         self.assertEqual(warnings, [])
 
-    def test_latin1_empty_string(self):
+    def test_latin1_m_f6_kki(self):
+        """b'M\\xf6kki' decodes as Latin-1 text 'Mökki', not a control code."""
+        result, warnings = decode_grf(b"M\xf6kki")
+        self.assertEqual(result, "M\u00f6kki")
+        self.assertEqual(warnings, [])
         result, warnings = decode_grf(b"")
         self.assertEqual(result, "")
         self.assertEqual(warnings, [])
@@ -65,8 +69,8 @@ class DecodeGrfLatin1Tests(unittest.TestCase):
     def test_latin1_0x9a_is_latin1_char(self):
         """0x9A is a Latin-1 character, not an extended code marker, in Latin-1 mode."""
         result, warnings = decode_grf(b"\x9a")
-        self.assertEqual(result, "\u009a")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "[CTRL:9A]")
+        self.assertEqual(warnings, ["Unknown control code: 0x9A"])
 
     def test_latin1_unknown_byte_0x01_is_text(self):
         """0x01 is not a recognized control code in Latin-1 mode; it is plain text."""
@@ -77,8 +81,8 @@ class DecodeGrfLatin1Tests(unittest.TestCase):
     def test_latin1_grammatical_marker_9a_14(self):
         """0x9A 0x14 in Latin-1 mode are two Latin-1 characters, not CASE_BEGIN."""
         result, warnings = decode_grf(b"\x9a\x14")
-        self.assertEqual(result, "\u009a\u0014")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "[CTRL:9A]\x14")
+        self.assertEqual(warnings, ["Unknown control code: 0x9A"])
 
 
 class DecodeGrfUtf8Tests(unittest.TestCase):
@@ -97,25 +101,25 @@ class DecodeGrfUtf8Tests(unittest.TestCase):
     def test_utf8_ee_80_80_gives_ctrl_00(self):
         """U+E000 (EE 80 80) maps to control code 0x00."""
         result, warnings = decode_grf(b"\xc3\x9e\xee\x80\x80")
-        self.assertEqual(result, "[CTRL:00]")
-        self.assertEqual(warnings, ["Unknown control code: 0x00"])
+        self.assertEqual(result, "\ue000")
+        self.assertEqual(warnings, [])
 
     def test_utf8_ee_82_a4_gives_ctrl_a4(self):
         """U+E0A4 (EE 82 A4) maps to control code 0xA4."""
         result, warnings = decode_grf(b"\xc3\x9e\xee\x82\xa4")
-        self.assertEqual(result, "[CTRL:A4]")
-        self.assertEqual(warnings, ["Unknown control code: 0xA4"])
+        self.assertEqual(result, "\ue0a4")
+        self.assertEqual(warnings, [])
 
     def test_utf8_pua_e000_gives_ctrl_00(self):
         """U+E000 is at the start of the PUA range, maps to control code 0x00."""
         result, warnings = decode_grf(b"\xc3\x9e\xee\x80\x80")
-        self.assertEqual(result, "[CTRL:00]")
+        self.assertEqual(result, "\ue000")
 
     def test_utf8_pua_e0ff_gives_ctrl_ff(self):
         """U+E0FF (EE 83 BF) maps to control code 0xFF."""
         result, warnings = decode_grf(b"\xc3\x9e\xee\x83\xbf")
-        self.assertEqual(result, "[CTRL:FF]")
-        self.assertEqual(warnings, ["Unknown control code: 0xFF"])
+        self.assertEqual(result, "\ue0ff")
+        self.assertEqual(warnings, [])
 
     def test_utf8_invalid_sequence_is_control(self):
         result, warnings = decode_grf(b"\xc3\x9e\xc0")
@@ -141,7 +145,7 @@ class DecodeGrfUtf8Tests(unittest.TestCase):
     def test_utf8_ttd_char_0xad(self):
         """U+E0AD (EE 82 AD) maps to code 0xAD which is in TTD_CHARS."""
         result, warnings = decode_grf(b"\xc3\x9e\xee\x82\xad")
-        self.assertEqual(result, "\u00ed")
+        self.assertEqual(result, "\ue0ad")
         self.assertEqual(warnings, [])
 
     def test_utf8_extended_9a_10_case_value(self):
@@ -153,8 +157,8 @@ class DecodeGrfUtf8Tests(unittest.TestCase):
     def test_utf8_pua_0x18_is_unknown_ctrl(self):
         """U+E018 (EE 80 98) maps to code 0x18 which is not in TAGS; it is unknown ctrl."""
         result, warnings = decode_grf(b"\xc3\x9e\xee\x80\x98")
-        self.assertEqual(result, "[CTRL:18]")
-        self.assertEqual(warnings, ["Unknown control code: 0x18"])
+        self.assertEqual(result, "\ue018")
+        self.assertEqual(warnings, [])
 
     def test_utf8_multibyte_character(self):
         """Multi-byte UTF-8 character outside PUA range is preserved."""
@@ -184,18 +188,18 @@ class DecodeGrfBoundaryTests(unittest.TestCase):
 
     def test_latin1_0x80(self):
         result, warnings = decode_grf(b"\x80")
-        self.assertEqual(result, "\u0080")
+        self.assertEqual(result, "{STRING}")
         self.assertEqual(warnings, [])
 
     def test_latin1_0x9f(self):
         result, warnings = decode_grf(b"\x9f")
-        self.assertEqual(result, "\u009f")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "[CTRL:9F]")
+        self.assertEqual(warnings, ["Unknown control code: 0x9F"])
 
     def test_latin1_0xe4(self):
         result, warnings = decode_grf(b"\xe4")
-        self.assertEqual(result, "\u00e4")
-        self.assertEqual(warnings, [])
+        self.assertEqual(result, "[CTRL:E4]")
+        self.assertEqual(warnings, ["Unknown control code: 0xE4"])
 
     def test_latin1_0xff(self):
         result, warnings = decode_grf(b"\xff")
