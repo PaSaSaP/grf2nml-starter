@@ -45,7 +45,7 @@ try:
         "removal_cost_multiplier": PropertySpec(
           "removal_cost_mult", "removal_cost_multiplier", "direct", DirectConfig()
         ),
-        "direct": PropertySpec("override", "override", "direct", DirectConfig()),
+        "override": PropertySpec("override", "override", "direct", DirectConfig()),
         "refresh_multiplier": PropertySpec("refresh_multiplier", "refresh_multiplier", "direct", DirectConfig()),
         "animation_speed": PropertySpec("animation_speed", "animation_speed", "direct", DirectConfig()),
         "building_class": PropertySpec("building_class", "building_class", "direct", DirectConfig()),

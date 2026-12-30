@@ -704,5 +704,45 @@ class HouseBuildingFlagsAndProbabilityTests(unittest.TestCase):
     self.assertNotIn("building_flags:", out)
 
 
+class HouseOverridePropertyTests(unittest.TestCase):
+  """Regression: 'override' is a standard HOUSE property, not a metadata key.
+
+  The refactor introduced the registry entry under the key 'direct' instead
+  of 'override', causing KeyError during conversion.  These tests assert the
+  standard direct emission (int passthrough) via the public convert() path.
+  """
+
+  def _convert(self, override_value: int) -> str:
+    src = f"Define(feature=HOUSE, id=8, props={{'substitute': 0, 'flags': 0, 'override': {override_value}}})"
+    return run_convert_house(src)
+
+  def test_override_emitted_as_property(self):
+    out = self._convert(0)
+    self.assertIn("override: 0;", out)
+    self.assertNotIn("direct:", out)
+    self.assertNotIn("Unknown property", out)
+
+  def test_override_nonzero(self):
+    # direct handler emits the integer value (0x1234 == 4660) as decimal.
+    out = self._convert(0x1234)
+    self.assertIn("override: 4660;", out)
+
+  def test_override_does_not_raise(self):
+    # A regression guard: the old code raised KeyError('Unknown property: override')
+    out = self._convert(7)
+    self.assertIn("override: 7;", out)
+
+  def test_override_define_multiple(self):
+    src = (
+      "DefineMultiple(feature=HOUSE, first_id=8, count=2, props={"
+      "'substitute': [0, 0], 'flags': [0, 0], 'override': [0, 1]})"
+    )
+    out = run_convert_house(src)
+    self.assertIn("override: 0;", out)
+    self.assertIn("override: 1;", out)
+    self.assertNotIn("Unknown property", out)
+    self.assertEqual(out.count("override:"), 2)
+
+
 if __name__ == "__main__":
   unittest.main()
