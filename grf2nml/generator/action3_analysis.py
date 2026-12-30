@@ -6,7 +6,7 @@ import re
 from .ast_helpers import _ast_integer
 from .comments import _feature
 from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
-from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
+from .loader import ACTION3_CALLBACK_NAMES
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import _switch_range_bounds
 from ..project_logging import get_logger
@@ -343,8 +343,14 @@ def _collect_contexts_by_node(
 
 
 def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
-  if feature == "FEAT_INDUSTRIES":
-    return INDUSTRY_CALLBACK_NAMES.get(callback_id)
+  """Nazwa NML callbacka dla pary (feature, callback_id).
+
+  Przestrzeń nazw callbacków jest izolowana per feature: ten sam identyfikator
+  w różnych feature to dwa różne callbacki i nie powoduje ze sobą konfliktu
+  (każdy feature ma własną tabelę). W obrębie jednego feature wiele różnych
+  nazw dla tego samego ID to konflikt — zwracamy None (ambiguitet), zamiast
+  dowolnie wybierać jedną nazwę.
+  """
   return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
 
 

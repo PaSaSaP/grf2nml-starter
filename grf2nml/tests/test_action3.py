@@ -453,6 +453,65 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertNotIn("item(FEAT_INDUSTRIES, industry_29, 29) {", ind_a3_out)
 
 
+class CallbackFeatureScopingTests(unittest.TestCase):
+  """Rozwiązywanie nazw callbacków jest izolowane per feature (feature, callback_id)."""
+
+  def _dispatcher_and_action3(self, feature: str, callback_id: int):
+    dispatcher = make_node(
+      f"ref_240_1 = Switch(feature={feature}, ref_id=240, "
+      "related_scope=False, code='current_callback', "
+      f"ranges={{{callback_id}: CB(1)}}, default=CB(0))",
+      1,
+    )
+    action3 = make_node(
+      f"Action3(feature={feature}, wagon_override=False, ids=[1], maps={{}}, default=ref_240_1)",
+      2,
+    )
+    return dispatcher, action3
+
+  def test_same_callback_id_in_different_features_resolves_independently(self) -> None:
+    # Ten sam ID callbacku (0x15) w różnych feature ma różne nazwy NML i
+    # nie może powodować ze sobą konfliktu.
+    for feature, callback_id, expected_name in (
+      ("TRAIN", 0x15, "cargo_capacity"),
+      ("AIRCRAFT", 0x15, "passenger_capacity"),
+    ):
+      with self.subTest(feature=feature, callback_id=callback_id):
+        dispatcher, action3 = self._dispatcher_and_action3(feature, callback_id)
+        output = generate_node(action3, [dispatcher, action3])
+        self.assertIn(f"{expected_name}: return 1;", output)
+        self.assertNotIn("No unique NML callback name", output)
+
+  def test_train_callback_resolves(self) -> None:
+    dispatcher, action3 = self._dispatcher_and_action3("TRAIN", 0x01)
+    output = generate_node(action3, [dispatcher, action3])
+    self.assertIn("random_trigger: return 1;", output)
+    self.assertNotIn("No unique NML callback name", output)
+
+  def test_house_callback_resolves(self) -> None:
+    dispatcher, action3 = self._dispatcher_and_action3("HOUSE", 0x17)
+    output = generate_node(action3, [dispatcher, action3])
+    self.assertIn("construction_check: return 1;", output)
+    self.assertNotIn("No unique NML callback name", output)
+
+  def test_within_feature_conflict_is_reported(self) -> None:
+    # W obrębie FEAT_TRAINS ID 0x36 ma wiele różnych nazw (length, speed,
+    # weight, ...) — to rzeczywisty konflikt, zgłaszany zamiast dowolnego
+    # wyboru nazwy.
+    dispatcher, action3 = self._dispatcher_and_action3("TRAIN", 0x36)
+    output = generate_node(action3, [dispatcher, action3])
+    self.assertIn(
+      "// TODO: No unique NML callback name for FEAT_TRAINS callback ID 0x36",
+      output,
+    )
+
+  def test_existing_industry_mapping_kept_without_regression(self) -> None:
+    dispatcher, action3 = self._dispatcher_and_action3("INDUSTRY", 0x28)
+    output = generate_node(action3, [dispatcher, action3])
+    self.assertIn("location_check: return 1;", output)
+    self.assertNotIn("No unique NML callback name", output)
+
+
 class DirectReturnValueConversionTests(unittest.TestCase):
   """Bezpośrednie return <liczba> w Action3 są konwertowane na nazwane stałe."""
 

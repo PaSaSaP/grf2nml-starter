@@ -977,3 +977,35 @@ class GrfParameterMaskFormattingTests(unittest.TestCase):
       _grf_parameter_read(0x7C, 0, 0x0000FF0F),
       "(getbits(param[0x7C], 0, 16) & 0xFF0F)",
     )
+
+
+class VaVarFeatureScopingTests(unittest.TestCase):
+  """Identyfikatory VaVar są rozpoznawane w kontekście feature, nie globalnie."""
+
+  def _switch_var(self, feature: str, expression: str) -> str:
+    node = make_node(
+      f"Switch(feature={feature}, ref_id=16, related_scope=False, code='{expression}', ranges={{}}, default=CB(0))"
+    )
+    return generate_switch(node)
+
+  def test_same_var_id_resolves_differently_per_feature(self) -> None:
+    # To samo ID zmiennej (0x40) w różnych feature ma inne nazwy NML i nie
+    # może powodować ze sobą konfliktu.
+    train_output = self._switch_var("TRAIN", "var(0x40)")
+    house_output = self._switch_var("HOUSE", "var(0x40)")
+    industry_output = self._switch_var("INDUSTRY", "var(0x40)")
+
+    self.assertIn("switch(FEAT_TRAINS, SELF,", train_output)
+    self.assertIn("position_in_consist", train_output)
+    self.assertIn("switch(FEAT_HOUSES, SELF,", house_output)
+    self.assertIn("construction_state", house_output)
+    # INDUSTRY używa 0x40 jako waiting_cargo_1, ale bez nazwanego skrócenia
+    # (pozostaje surowe var z komentarzem) — isolation per feature.
+    self.assertIn("switch(FEAT_INDUSTRIES, SELF,", industry_output)
+    self.assertIn("waiting_cargo_1", industry_output)
+
+  def test_var_resolution_does_not_leak_between_features(self) -> None:
+    train_output = self._switch_var("TRAIN", "var(0x40)")
+    house_output = self._switch_var("HOUSE", "var(0x40)")
+    self.assertNotIn("construction_state", train_output)
+    self.assertNotIn("position_in_consist", house_output)

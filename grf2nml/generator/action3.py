@@ -14,7 +14,7 @@ from .house_define import (
   DEFAULT_HOUSE_SIZES,
   _OLD_HOUSE_ADDITIONAL_TILES,
 )
-from .loader import ACTION3_CALLBACK_NAMES, INDUSTRY_CALLBACK_NAMES
+from .loader import ACTION3_CALLBACK_NAMES
 from .references import (
   build_action2_maps,
   build_reference_maps,
@@ -771,7 +771,7 @@ def _generate_action3_impl(inputs) -> str:
         if callback_id is None:
           lines.append(f"        // TODO: Unsupported callback range {ast.unparse(key_node)}")
           continue
-        callback_name = INDUSTRY_CALLBACK_NAMES.get(callback_id)
+        callback_name = _callback_name_for_feature(feature, callback_id)
         if callback_name is None:
           lines.append(f"        // TODO: No unique NML callback name for industry callback ID 0x{callback_id:X}")
           continue
