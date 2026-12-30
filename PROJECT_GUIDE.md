@@ -351,6 +351,61 @@ The names below refer to the `external_doc/` sources; the runtime copies are ven
 | Sprites/layouts (`sprites.py`) | `Action1.txt`, `Action2__Sprite Layout.txt`, `ActionA.txt`, `NML_Spriteset.txt`, `NML_Spritelayout.txt` |
 | Switches (`switches.py`) | `Action2.txt`, `NML_Switch.txt` |
 
+### 5.4 ModifySprites
+
+`ModifySprites` applies parameter-based replacements to fields in the **immediately following sprite/action data**. It must be associated with the next relevant node in the input sequence, not treated as an independent definition.
+
+Each entry specifies:
+- `num`: parameter index, used directly as `param[num]`.
+- `size`: number of bytes occupied by the field being replaced.
+- `offset`: byte offset of that field within the following sprite/action data.
+
+The offsets refer to the serialized layout of the following node. The generator must preserve that layout when `ModifySprites` is present. In particular, do not optimize away redundant `Switch` or `RandomSwitch` branches, because doing so changes field offsets and breaks the replacements.
+
+**Examples**
+
+1. Replacing a field in a following `Switch`:
+
+```python
+ModifySprites([
+    {'num': 10, 'size': 2, 'offset': 11},
+    {'num': 11, 'size': 2, 'offset': 21},
+    {'num': 12, 'size': 2, 'offset': 31},
+])
+
+Switch(
+    feature=TRAIN,
+    ref_id=255,
+    related_scope=False,
+    code='cargo_type_in_veh',
+    ranges={
+        2: CB(0),
+        7: CB(0),
+    },
+    default=CB(0),
+)
+```
+
+The entries replace the result fields of the first range, second range, and default, respectively:
+
+- Offset `11` → `param[0x0A]`
+- Offset `21` → `param[0x0B]`
+- Offset `31` → `param[0x0C]`
+
+2. Replacing fields in a following `ReplaceOldSprites`:
+
+```python
+ModifySprites([
+    {'num': 10, 'size': 2, 'offset': 3},
+])
+
+ReplaceOldSprites(sets=[(0, 1)])
+```
+
+The replacement is represented using `param[0x0A]` in the generated NML `replace` definition.
+
+**Important:** `ModifySprites` is positional. Preserve the original node order, field order, and serialized layout. Do not remove or reorder fields or branches that are targeted by its offsets.
+
 ---
 
 ## 6. Testy
