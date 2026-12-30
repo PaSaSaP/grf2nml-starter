@@ -88,11 +88,11 @@ class ComputeParametersTests(unittest.TestCase):
   """Obsługa ComputeParameters (Action 0D) generuje poprawny kod NML."""
 
   def test_example_assignment_from_value(self) -> None:
-    """target=17, operation=0, source1=255(value), source2=0, value=0 → param[0x11] = 0;"""
+    """target=17, operation=0, source1=255(value), source2=0, value=0 → param[0x11] = 0x00000000;"""
     output = convert_source(
       "ComputeParameters(target=17, operation=0, if_undefined=False, source1=255, source2=0, value=0)"
     )
-    self.assertIn("param[0x11] = 0;", output)
+    self.assertIn("param[0x11] = 0x00000000;", output)
 
   def test_assignment_from_parameter(self) -> None:
     """operation=0, source1=10 → param[0x05] = param[0x0A];"""
@@ -134,21 +134,55 @@ class ComputeParametersTests(unittest.TestCase):
     self.assertIn("if_conditional=True", output)
 
   def test_source1_ff_uses_value_int(self) -> None:
-    """source1=255 z value=42 → używa wartości 42."""
+    """source1=255 z value=42 → używa wartości 42 (HEX)."""
     output = convert_source("ComputeParameters(target=5, operation=0, source1=255, source2=0, value=42)")
-    self.assertIn("param[0x05] = 42;", output)
+    self.assertIn("param[0x05] = 0x0000002A;", output)
 
   def test_source1_ff_uses_value_bytes(self) -> None:
-    """source1=255 z value=b'\\x00\\x00\\x00\\x01' → LE uint32 = 16777216."""
+    """source1=255 z value=b'\\x00\\x00\\x00\\x01' → LE uint32 = 16777216 (HEX)."""
     output = convert_source(
       "ComputeParameters(target=5, operation=0, source1=255, source2=0, value=b'\\x00\\x00\\x00\\x01')"
     )
-    self.assertIn("param[0x05] = 16777216;", output)
+    self.assertIn("param[0x05] = 0x01000000;", output)
+
+  def test_numeric_constant_assignment_hex(self) -> None:
+    """Numeric constants are written in HEX instead of decimal."""
+    output = convert_source("ComputeParameters(target=5, operation=0, source1=255, source2=0, value=1279869266)")
+    self.assertIn("param[0x05] = 0x4C494152;", output)
+
+  def test_numeric_constant_assignment_ascii_comment(self) -> None:
+    """A printable 32-bit constant gets a little-endian ASCII comment."""
+    output = convert_source("ComputeParameters(target=126, operation=0, source1=255, source2=0, value=1279869266)")
+    self.assertIn('param[0x7E] = 0x4C494152; /// "RAIL"', output)
+
+  def test_numeric_constant_assignment_non_ascii_has_no_comment(self) -> None:
+    """A 32-bit value with a non-printable byte is HEX without a comment."""
+    output = convert_source("ComputeParameters(target=5, operation=0, source1=255, source2=0, value=0x00414243)")
+    self.assertIn("param[0x05] = 0x00414243;", output)
+    self.assertNotIn("; ///", output)
+
+  def test_numeric_constant_hex_little_endian_order(self) -> None:
+    """Bytes are read little-endian: 0x44434241 is 'ABCD', not 'DCBA'."""
+    output = convert_source("ComputeParameters(target=5, operation=0, source1=255, source2=0, value=0x44434241)")
+    self.assertIn('param[0x05] = 0x44434241; /// "ABCD"', output)
+
+  def test_numeric_constant_bytes_little_endian_comment(self) -> None:
+    """A 4-byte ASCII value keeps byte order and gets the comment."""
+    output = convert_source(
+      "ComputeParameters(target=126, operation=0, source1=255, source2=0, value=b'RAIL')"
+    )
+    self.assertIn('param[0x7E] = 0x4C494152; /// "RAIL"', output)
+
+  def test_numeric_constant_operand_hex(self) -> None:
+    """A value-derived constant in a compound expression is HEX too."""
+    output = convert_source("ComputeParameters(target=5, operation=1, source1=3, source2=255, value=1279869266)")
+    self.assertIn("param[0x05] = param[0x03] + 0x4C494152;", output)
+    self.assertNotIn("; ///", output)
 
   def test_source2_ff_uses_value(self) -> None:
-    """source2=255 z value=10 → dodaje 10."""
+    """source2=255 z value=10 → dodaje 10 (HEX)."""
     output = convert_source("ComputeParameters(target=5, operation=1, source1=3, source2=255, value=10)")
-    self.assertIn("param[0x05] = param[0x03] + 10;", output)
+    self.assertIn("param[0x05] = param[0x03] + 0x0000000A;", output)
 
   def test_source2_fe_special_access_generates_todo(self) -> None:
     """source2=254 (specjalny dostęp) z danymi patch variable → TODO."""

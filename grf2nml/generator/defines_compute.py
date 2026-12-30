@@ -78,25 +78,61 @@ _PATCH_VAR_NML: dict[int, str] = {
 }
 
 
-def _format_cp_value_int(value) -> str | None:
-  """Format the 'value' data field as an NML integer literal.
+def _cp_value_as_int(value) -> int | None:
+  """Interpret a ComputeParameters data field as an integer.
 
-  Returns None if the value cannot be interpreted as an integer.
+  Bytes are read little-endian and strings are parsed with base 0.  Returns
+  None when the value cannot be interpreted as an integer.
   """
   if value is None:
     return None
   if isinstance(value, bool):
-    return str(int(value))
+    return int(value)
   if isinstance(value, int):
-    return str(value)
+    return value
   if isinstance(value, bytes):
-    return str(int.from_bytes(value, "little"))
+    return int.from_bytes(value, "little")
   if isinstance(value, str):
     try:
-      return str(int(value, 0))
+      return int(value, 0)
     except ValueError:
       return None
   return None
+
+
+def _format_cp_value_int(value) -> str | None:
+  """Format the 'value' data field as a decimal NML integer literal.
+
+  Retained for existing importers; new ComputeParameters output uses HEX via
+  :func:`_format_cp_constant`.
+  """
+  int_value = _cp_value_as_int(value)
+  return None if int_value is None else str(int_value)
+
+
+def _format_cp_constant(value) -> tuple[str, str | None] | None:
+  """Format a 32-bit ComputeParameters constant as a HEX literal.
+
+  Returns the hex literal and an optional trailing NML comment with the
+  printable ASCII representation of its four little-endian bytes.  Values
+  outside the unsigned 32-bit range keep the decimal representation without
+  a comment.
+  """
+  int_value = _cp_value_as_int(value)
+  if int_value is None:
+    return None
+  if not 0 <= int_value <= 0xFFFFFFFF:
+    return str(int_value), None
+  data = int_value.to_bytes(4, "little")
+  literal = f"0x{int_value:08X}"
+  if all(0x20 <= byte <= 0x7E for byte in data):
+    return literal, f'/// "{data.decode("ascii")}"'
+  return literal, None
+
+
+def _is_cp_value_source(source) -> bool:
+  """Returns True when source is the 0xFF 'use the value field' marker."""
+  return isinstance(source, int) and not isinstance(source, bool) and source == 0xFF
 
 
 def _format_cp_source_nml(source, value) -> str | None:
@@ -118,10 +154,12 @@ def _format_cp_source_nml(source, value) -> str | None:
   if 0 <= src <= 0xFD:
     return f"param[0x{src:02X}]"
   if src == 0xFF:
-    int_value = _format_cp_value_int(value)
-    if int_value is None:
+    constant = _format_cp_constant(value)
+    if constant is None:
       return None
-    return int_value
+    # The ASCII comment is added by the assignment line builder; expression
+    # operands only carry the HEX literal.
+    return constant[0]
   # 0xFE = special variable access; handled separately.
   return None
 
@@ -351,18 +389,32 @@ def generate_compute_parameters(node: Node) -> str:
 
   target_str = f"param[0x{target_int:02X}]"
 
-  src1_expr = _format_cp_source_nml(source1, value)
-  if src1_expr is None:
-    return _mark_generator_comments(
-      f"// TODO: ComputeParameters (line {node.line}) — "
-      f"source1 not representable in NML: {source1}\n"
-      f"// {target_str} = <{source1}>;\n"
-      f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-    )
+  if _is_cp_value_source(source1):
+    constant = _format_cp_constant(value)
+    if constant is None:
+      return _mark_generator_comments(
+        f"// TODO: ComputeParameters (line {node.line}) — "
+        f"source1 not representable in NML: {source1}\n"
+        f"// {target_str} = <{source1}>;\n"
+        f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+      )
+    src1_expr, src1_comment = constant
+  else:
+    src1_expr = _format_cp_source_nml(source1, value)
+    if src1_expr is None:
+      return _mark_generator_comments(
+        f"// TODO: ComputeParameters (line {node.line}) — "
+        f"source1 not representable in NML: {source1}\n"
+        f"// {target_str} = <{source1}>;\n"
+        f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+      )
+    src1_comment = None
 
-  # Assignment (0x00) uses only source1.
+  # Assignment (0x00) uses only source1; a printable 32-bit constant gets a
+  # trailing ASCII comment.
   if op_code == 0x00:
-    return f"{target_str} = {src1_expr};\n"
+    comment_suffix = f" {src1_comment}" if src1_comment else ""
+    return f"{target_str} = {src1_expr};{comment_suffix}\n"
 
   # All other operations require source2.
   src2_expr = _format_cp_source_nml(source2, value)

@@ -8,3 +8,6 @@ quote-style = "double"
 indent-style = "space"
 line-ending = "lf"
 skip-magic-trailing-comma = false
+
+[tool.ruff.lint]
+ignore = ["I001"]
