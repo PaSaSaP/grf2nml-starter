@@ -38,7 +38,7 @@ def _integer_expression(node: ast.AST) -> int | None:
     operand = _integer_expression(node.operand)
     if operand is not None:
       return operand if isinstance(node.op, ast.UAdd) else -operand
-  if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitOr, ast.BitAnd, ast.BitXor)):
+  if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitOr, ast.BitAnd, ast.BitXor, ast.LShift, ast.RShift)):
     left = _integer_expression(node.left)
     right = _integer_expression(node.right)
     if left is not None and right is not None:
@@ -46,7 +46,16 @@ def _integer_expression(node: ast.AST) -> int | None:
         return left | right
       if isinstance(node.op, ast.BitAnd):
         return left & right
-      return left ^ right
+      if isinstance(node.op, ast.BitXor):
+        return left ^ right
+      if isinstance(node.op, ast.LShift):
+        if right < 0 or right > 63:
+          return None
+        return left << right
+      if isinstance(node.op, ast.RShift):
+        if right < 0 or right > 63:
+          return None
+        return left >> right
   return None
 
 

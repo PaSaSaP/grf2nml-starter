@@ -108,6 +108,8 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_logging.py` | Logging setup |
 | `test_object_naming.py` | Callback-qualified object renaming |
 | `test_production_callbacks.py` | IndustryProductionCallback (versions 0/1/2) |
+| `test_modify_sprites_railtype.py` | `GLOBAL_VAR.railtype_table` and `ModifySprites` four-byte entry handling |
+| `test_railtype_define.py` | `FEAT_RAILTYPES` Define properties, lists, flags, dates, and `DefineMultiple` |
 | `test_random_switches.py` | RandomSwitch generation |
 | `test_size_overrides.py` | Variable size override config |
 | `test_sprites.py` | Action1 spritesets, sprite layouts, ReplaceOldSprites |
@@ -213,7 +215,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 
 | GRF/NFO construct | Generator module | NML construct | Status / notes |
 |-------------------|------------------|---------------|----------------|
-| Action0 Define (feature, id, props) | `generator/defines.py` `generate_define()` | `item(FEAT_*, name, id) { property { … } }` | Implemented for industry/industry-tile/generic. Cargo-specific props handled via `CARGO_ACCEPTANCE_PROPERTIES`. |
+| Action0 Define (feature, id, props) | `generator/defines.py` `generate_define()` | `item(FEAT_*, name, id) { property { … } }` | Implemented for industry/industry-tile/generic/train/house/railtype. Cargo-specific props handled via `CARGO_ACCEPTANCE_PROPERTIES`; rail types use `railtype_define.py` + `railtype_properties/`. |
 | Action0 industry production_cargo / acceptance_cargo | `defines.py` `_industry_cargo_types()` | `cargo_types: [ produce_cargo(CARGO_0xXX, rate), accept_cargo(CARGO_0xXX, …) ]` | Implemented (numeric IDs; cargotable can replace). |
 | Action0 industry special_flags / cb_flags / extra_cb_flags | `defines.py` `_format_bitmask()` | `spec_flags: bitmask(...)`, comment lines | Implemented with named flags + TODO for unmapped bits. |
 | Action0 industry life_type (production_flags) | `defines.py` | `life_type: IND_LIFE_TYPE_*` | Implemented for 0/1/2/4. |
@@ -227,7 +229,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | Action1 (set_count, sprite_count, first_set, FileSprite helpers) | `generator/sprite_action1.py` `generate_action1()` | `spriteset(name, default_file) { [x,y,w,h,xofs,yofs,flags,file,mask] }` | Implemented for 8bpp ZOOM_NORMAL only; others -> TODO. |
 | SpriteRef (id, is_global, pal, use_recolour, always_transparent, no_transparent) | `generator/sprite_layout.py` `_sprite_ref_output()` | sprite name or `GROUNDSPRITE_*` + `recolour_mode`/`palette`/`always_draw` | Implemented; non-global refs resolved to preceding Action1 spriteset. |
 | Basic/Extended SpriteLayout (ground, building/buildings) | `generator/sprite_layout.py` `generate_sprite_layout()` | `spritelayout name { ground {…} building {…} }` | Implemented; offset/extent only for building; pixel_offset only for childsprite. |
-| ReplaceOldSprites / ModifySprites (offset==3) | `sprites.py` `generate_replace_old_sprites()` + `converter._modify_sprites_replace_pair()` | `replace name(first_sprite, file) { … }` / `alternative_sprites(name, zoom, depth, file) { … }` | Implemented for normal 8bpp base sets; alternative zoom/depth groups attached. A following `PaletteRemap` emits a `recolour_sprite` in the named replace block (palette-only or with base FileSprites); sprite ID 0 is valid; ModifySprites offset==3 uses `param[0x{num:02X}]` directly (no -1). |
+| ReplaceOldSprites / ModifySprites (offset==3) | `sprites.py` `generate_replace_old_sprites()` + `converter._modify_sprites_replace_pair()` | `replace name(first_sprite, file) { … }` / `alternative_sprites(name, zoom, depth, file) { … }` | Implemented for normal 8bpp base sets; alternative zoom/depth groups attached. A following `PaletteRemap` emits a `recolour_sprite` in the named replace block (palette-only or with base FileSprites, plain `PaletteRemap` included); sprite ID 0 is valid; ModifySprites offset==3 uses `param[0x{num:02X}]` directly (no -1). |
 | Action2 Switch (feature, scope, code, ranges, default) | `generator/switches.py` `generate_switch()` | `switch(FEAT_*, SCOPE, name, expr) { key: return; … }` | Implemented; comparison-switch optimization; var->64 industry rewrite; pct scaling. |
 | Action2 Ref(target) | `references.py` `resolve_action2_name()` | switch/random_switch name | Resolved by name or unique ref_id; ambiguous refs -> TODO. |
 | RandomSwitch | `generator/random_switches.py` | `random_switch(FEAT_*, SCOPE, name[, bitmask(TRIGGER_*, 0xXX)]) { 1: return; }` | Implemented (groups only, prob "1"). |
@@ -243,7 +245,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 ### 3.2 Name / ID mapping mechanisms
 
 - **Feature names**: `FEATURE_NAMES` (`generator/constants.py:8`) maps source feature strings (`TRAIN`, `INDUSTRY`, `CARGO`, …) to `FEAT_*` NML identifiers. `ACTION3_FEATURE_NAMES` maps numeric Action3 feature IDs to `FEAT_*`.
-- **Item naming**: generic `Define` -> `item_{id}`; industry tiles -> `industry_tile_{id}`; industries -> `industry_{id}`.
+- **Item naming**: generic `Define` -> `item_{id}`; industry tiles -> `industry_tile_{id}`; industries -> `industry_{id}`; railtypes -> `railtype_{id}`.
 - **Switch naming**: `switch_{feature.lower()}_{line}` unless renamed by `_build_object_new_names()` (callback-qualified `cb_{cb}_{type}_{abbrev}_{name}`).
 - **SpriteSet naming**: derived from FileSprite filename stem (`{stem}_sprites`).
 - **SpriteLayout naming**: node name or `sprite_layout_{ref_id|line}`.
@@ -374,10 +376,10 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 955 tests, 1179 subtests pass (as of this writing; includes `test_split.py`).
+- 1059 tests, 1197 subtests pass (as of this writing; includes `test_split.py`).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
-- Coverage is strongest for: defines (industry/industry-tile), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
-- Weak or absent coverage for: Action3 cargo-specific paths, most Action0 feature defines, end-to-end NML compilation, round-trip fidelity.
+- Coverage is strongest for: defines (industry/industry-tile/train/house/railtype), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
+- Weak or absent coverage for: Action3 cargo-specific paths, some Action0 feature defines, end-to-end NML compilation, round-trip fidelity.
 - Do not claim an area is "well covered" without checking its test file.
 
 ### 6.4 Test-writing rules

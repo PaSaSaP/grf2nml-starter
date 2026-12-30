@@ -79,7 +79,7 @@ def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
         if isinstance(value_node, ast.Attribute) and value_node.attr in GLOBAL_CONSTANT_NUMBERS:
           value = GLOBAL_CONSTANT_NUMBERS[value_node.attr]
         else:
-          value = _integer_expression(value_node) if key in BITMASK_PROPERTIES else None
+          value = _integer_expression(value_node) if key in BITMASK_PROPERTIES or key == "railtype_flags" else None
           if value is None:
             if key == "layouts":
               layouts = _parse_layouts(value_node)
@@ -180,6 +180,7 @@ def _dispatch_define_feature(
   from .house_define import _generate_house_define
   from .industry_define import _generate_industry_define
   from .define_features.train_define import _generate_train_define
+  from .define_features.railtype_define import _generate_railtype_define
 
   if feature == "FEAT_INDUSTRIES":
     return _generate_industry_define(item_id, props, declared_items, table)
@@ -187,6 +188,8 @@ def _dispatch_define_feature(
     return _generate_house_define(item_id, props, declared_items, table)
   if feature == "FEAT_TRAINS":
     return _generate_train_define(item_id, props, declared_items, table)
+  if feature == "FEAT_RAILTYPES":
+    return _generate_railtype_define(item_id, props, declared_items, table)
   if feature == "FEAT_CARGOS":
     return _generate_cargo_define(item_id, props, declared_items, table, all_nodes)
 
