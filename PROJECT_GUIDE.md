@@ -415,10 +415,11 @@ CLI flags: `input` (positional), `-o/--output` (default `output.nml`), `--cargot
 python -m pytest grf2nml/tests/ -q          # tests
 python -m compileall grf2nml                # syntax compile
 git diff --check                            # whitespace / no tabs
+ruff format
 # verify LF: no CRLF in tracked text files
 ```
 
-No lint/typecheck tooling is configured in the repo (`.gitignore` only ignores `__pycache__`).
+- **Formatting:** After making Python code changes, run `ruff format` on all modified Python files. Ruff must be configured to use LF line endings (`line-ending = "lf"` in `[tool.ruff.format]` in `pyproject.toml`). Do not manually normalize line endings when Ruff can handle it.
 
 ---
 
