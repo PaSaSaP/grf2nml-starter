@@ -36,6 +36,7 @@ from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import DefineArgs, DefineMultipleArgs
+from .basecost import format_basecost_block
 
 from .defines_compute import (
   _COMPUTE_PARAMETER_OPERATIONS,
@@ -163,6 +164,28 @@ def _prepare_define(
   return feature, item_id, props, table
 
 
+def _single_basecost_entry(item_id: object, props: list[tuple[str, object]]) -> tuple[int, int] | None:
+  """Zwraca (indeks, wartość) dla pojedynczego GLOBAL_VAR z `basecost`, jeśli poprawne."""
+  if not isinstance(item_id, int) or isinstance(item_id, bool):
+    return None
+  value: object = None
+  found = False
+  for name, candidate in props:
+    if name == "basecost":
+      value = candidate
+      found = True
+      break
+  if not found:
+    return None
+  if isinstance(value, (list, tuple)):
+    if len(value) != 1:
+      return None
+    value = value[0]
+  if not isinstance(value, int) or isinstance(value, bool):
+    return None
+  return (item_id, value)
+
+
 def _dispatch_define_feature(
   feature: str,
   item_id: object,
@@ -190,6 +213,11 @@ def _dispatch_define_feature(
   if feature == "FEAT_CARGOS":
     return _generate_cargo_define(item_id, props, declared_items, table, all_nodes)
   if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+    if any(name == "basecost" for name, _ in props):
+      entry = _single_basecost_entry(item_id, props)
+      if entry is not None:
+        return format_basecost_block([entry])
+      return f"// TODO: GLOBAL_VAR basecost (id={item_id}) has unsupported value or index"
     return f"// TODO: GLOBAL_VAR definition (id={item_id}) is not supported"
   return None
 
@@ -471,6 +499,47 @@ def generate_define_multiple(
          f"// {node.source.replace(chr(10), chr(10) + '// ')}"
        )
 
+  # GLOBAL_VAR with basecost: emit a single shared block for all entries.
+  if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+    basecost_elts: list[_ast.expr] | None = None
+    for key_node, value_node in zip(props_node.keys, props_node.values):
+      if key_node is None:
+        continue
+      try:
+        key = _ast.literal_eval(key_node)
+      except (ValueError, TypeError):
+        key = _ast.unparse(key_node)
+      if key == "basecost":
+        basecost_elts = value_node.elts
+        break
+    if basecost_elts is not None:
+      if not (isinstance(first_id, int) and not isinstance(first_id, bool)):
+        return _mark_generator_comments(
+          f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid first_id"
+        )
+      if not (isinstance(count, int) and not isinstance(count, bool)) or count <= 0:
+        return _mark_generator_comments(
+          f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid count"
+        )
+      if len(basecost_elts) != count:
+        return _mark_generator_comments(
+          f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid length"
+        )
+      entries: list[tuple[int, int]] = []
+      for index, elt in enumerate(basecost_elts):
+        try:
+          value = _ast.literal_eval(elt)
+        except (ValueError, TypeError):
+          return _mark_generator_comments(
+            f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has unsupported value at index {index}"
+          )
+        if not isinstance(value, int) or isinstance(value, bool):
+          return _mark_generator_comments(
+            f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has unsupported value at index {index}"
+          )
+        entries.append((first_id + index, value))
+      return format_basecost_block(entries)
+
   outputs = []
   for index in range(count):
      item_id = first_id + index
@@ -513,50 +582,6 @@ def generate_define_multiple(
      synthetic = Node("Define", None, call, node.line, source)
      outputs.append(generate_define(synthetic, declared_items, cargo_labels, all_nodes))
   return "\n".join(outputs)
-
-  props = _define_properties(node, args.get("props", {}))
-
-  if props is None:
-    return _mark_generator_comments(
-      f"// TODO: Cannot parse DefineMultiple properties (line {node.line})\n"
-      f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-    )
-
-  # Look for cargo_table property.
-  cargo_table_entries = None
-  for key, value in props:
-    if key == "cargo_table":
-      cargo_table_entries = value
-      break
-
-  if cargo_table_entries is None:
-    return _mark_generator_comments(
-      f"// TODO: DefineMultiple GLOBAL_VAR without cargo_table "
-      f"(line {node.line})\n"
-      f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-    )
-
-  if not isinstance(cargo_table_entries, list):
-    return _mark_generator_comments(
-      f"// TODO: DefineMultiple cargo_table is not a list "
-      f"(line {node.line})\n"
-      f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-    )
-
-  lines = ["cargotable {"]
-  for entry in cargo_table_entries:
-    if isinstance(entry, bytes):
-      text = entry.decode("latin-1")
-    elif isinstance(entry, str):
-      text = entry
-    else:
-      text = str(entry)
-    lines.append(f'    "{text}",')
-  # Remove the trailing comma from the last entry.
-  if lines[-1].endswith(","):
-    lines[-1] = lines[-1][:-1]
-  lines.append("}")
-  return "\n".join(lines) + "\n"
 
 
 def _format_nml_text(text: str | bytes) -> str:

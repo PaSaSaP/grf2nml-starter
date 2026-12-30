@@ -451,3 +451,46 @@ class ClimatePropertiesTests(unittest.TestCase):
       "DefineMultiple(feature=TRAIN, first_id=0, count=116, props={'climates_available': [0, 0]})"
     )
     self.assertIn("TODO: DefineMultiple property 'climates_available' has invalid length", output)
+
+
+class GlobalVarBasecostTests(unittest.TestCase):
+  """Regresyjne testy emisji basecost z GLOBAL_VAR (Define i DefineMultiple)."""
+
+  def test_define_single_basecost(self) -> None:
+    output = convert_source("Define(feature=GLOBAL_VAR, id=8, props={'basecost': 3})")
+    self.assertIn("basecost {\n    PR_BUILD_TUNNEL: 3;\n}", output)
+
+  def test_define_single_basecost_list_form(self) -> None:
+    output = convert_source("Define(feature=GLOBAL_VAR, id=15, props={'basecost': [0]})")
+    self.assertIn("basecost {\n    PR_BUILD_VEHICLE_TRAIN: 0;\n}", output)
+
+  def test_define_multiple_basecost_single_shared_block(self) -> None:
+    output = convert_source("DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=2, props={'basecost': [1, 2]})")
+    self.assertIn("basecost {\n    PR_STATION_VALUE: 1;\n    PR_BUILD_RAIL: 2;\n}", output)
+    self.assertEqual(output.count("basecost {"), 1)
+
+  def test_define_multiple_user_example(self) -> None:
+    output = convert_source(
+      "DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost': [0, 0]})"
+    )
+    self.assertIn("basecost {\n    PR_BUILD_VEHICLE_TRAIN: 0;\n    PR_BUILD_VEHICLE_WAGON: 0;\n}", output)
+    self.assertEqual(output.count("basecost {"), 1)
+
+  def test_define_multiple_unknown_index_has_todo(self) -> None:
+    output = convert_source("DefineMultiple(feature=GLOBAL_VAR, first_id=200, count=1, props={'basecost': [1]})")
+    self.assertIn("// TODO: basecost has no supported entries (index 200/value 1)", output)
+    self.assertNotIn("PR_", output)
+
+  def test_define_multiple_unsupported_value_has_todo(self) -> None:
+    output = convert_source("DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=1, props={'basecost': ['x']})")
+    self.assertIn("unsupported value at index 0", output)
+
+  def test_define_multiple_mixed_valid_and_unknown_index(self) -> None:
+    output = convert_source("DefineMultiple(feature=GLOBAL_VAR, first_id=70, count=2, props={'basecost': [70, 71]})")
+    self.assertIn("PR_MAINTENANCE_AIRPORT: 70;", output)
+    self.assertIn("// TODO: Unsupported basecost index 71 or value 71", output)
+    self.assertEqual(output.count("basecost {"), 1)
+
+  def test_global_var_without_basecost_still_todo(self) -> None:
+    output = convert_source("Define(feature=GLOBAL_VAR, id=1, props={'name': 'x'})")
+    self.assertIn("TODO: GLOBAL_VAR definition (id=1) is not supported", output)
