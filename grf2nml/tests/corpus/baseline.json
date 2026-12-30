@@ -33,7 +33,7 @@
       "input": "production_callback.py",
       "options": {},
       "split_files": null,
-      "standard_sha256": "d112eb67e030d42f0d1e5125000d642a2b8a71e66b6dbf0cadc5ebb4da1c84a7"
+      "standard_sha256": "268f8a6ebf8848bfa8a678eb74bfd8010ec8941b4c4a2ae0019c44910961aae3"
     },
     "size_config_overlay.py": {
       "description": "",
@@ -72,7 +72,7 @@
     }
   },
   "commit": "c9edc21b6c15d35f8d4ab817314717a421b40650",
-  "created_utc": "2026-12-29T18:41:24.574080Z",
+  "created_utc": "2026-12-30T12:38:45.336002Z",
   "notes": "Baseline Etapu 0. Konwersja wykonywana przez publiczne API grf2nml.converter.convert(). Każdy case to plik .py w tym katalogu; opcje (np. --split, --cargotable, --size-config) w polu options.",
   "python": "3.14.2"
 }
