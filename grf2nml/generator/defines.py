@@ -2,17 +2,30 @@
 
 from .define_core import (
   _define_properties,
-  _format_text_id_placeholder,
-  _format_factor_256,
   _format_item_header,
   _prior_declared_items,
   _prepare_define,
   _dispatch_define_feature,
   generate_define,
   generate_define_multiple,
-  _format_nml_text,
-  generate_set_description,
 )
+
+from .define_utils import (
+  _format_text_id_placeholder,
+  _format_factor_256,
+  _format_nml_text,
+)
+
+from .global_var import (
+  _build_cargotable_block,
+  _single_basecost_entry,
+  generate_global_var,
+  generate_global_var_cargo_table,
+  generate_global_var_basecost_single,
+  generate_global_var_basecost_multiple,
+)
+
+from .set_description import generate_set_description
 
 from .house_define import (
   _build_house_slave_map,

@@ -11,7 +11,7 @@ from ...property_specs import (
 
 
 def _format_house_text_id(value: object) -> str | None:
-  from ...define_core import _format_text_id_placeholder
+  from ...define_utils import _format_text_id_placeholder
 
   return _format_text_id_placeholder("HOUSE", value)
 

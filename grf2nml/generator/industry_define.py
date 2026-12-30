@@ -123,7 +123,7 @@ def _decode_industry_cargos(value: object, byte_count: int, cargo_count: int) ->
 
 
 def _format_industry_text_id(value: object) -> str | None:
-  from .define_core import _format_text_id_placeholder
+  from .define_utils import _format_text_id_placeholder
 
   if not isinstance(value, int) or isinstance(value, bool):
     return None
@@ -224,7 +224,7 @@ def _industry_cargo_types(
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> tuple[list[str], str | None]:
   from .cargo_define import _format_cargo_id
-  from .define_core import _format_factor_256
+  from .define_utils import _format_factor_256
 
   table = _coerce_cargo_table(cargo_labels)
   missing: list[int] = []
