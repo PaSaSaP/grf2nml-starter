@@ -2,12 +2,16 @@
 
 The two action types use different serialized field layouts:
 
-- Switch: result fields at 11, 21, 31, ...; the default is the final field.
-- RandomSwitch: group fields at 7, 9, 11, 13, ...; there is no default.
+- Switch: code at 6, result fields at 11, 21, 31, ...; the default is the
+  final field.
+- RandomSwitch: group fields at 7, 9, 11, 13, ...; there is no default and
+  no code field.
 
 Every entry is validated against the actual layout before it is applied.
 ``size=2`` replaces a field with ``param[num]``; ``size=0x82`` (130) means
-size 2 with the add flag set and produces ``original + param[num]``.  Invalid
+size 2 with the add flag set and produces ``original + param[num]``.  A
+Switch code entry at offset 6 accepts sizes 1-4 (or the add-flag variants)
+and extracts ``param[num]`` or ``getbits(param[num], 0, width)``.  Invalid
 entries emit a TODO and do not shift the mapping of other entries.
 """
 
@@ -24,6 +28,8 @@ SWITCH_RESULT_FIRST_OFFSET = 11
 SWITCH_RESULT_STRIDE = 10
 RANDOM_SWITCH_RESULT_FIRST_OFFSET = 7
 RANDOM_SWITCH_RESULT_STRIDE = 2
+SWITCH_CODE_OFFSET = 6
+CODE_BASE_SIZES = (1, 2, 3, 4)
 ADD_FLAG = 0x80
 SUPPORTED_BASE_SIZE = 2
 
@@ -66,6 +72,91 @@ def _size_parts(modification: ModifySpritesEntry) -> tuple[int, bool] | None:
   return base_size, add
 
 
+def _code_size_parts(modification: ModifySpritesEntry) -> tuple[int, bool] | None:
+  size = modification.get("size")
+  if not _is_int(size) or not 0 <= size <= 0xFF:
+    return None
+  base_size = size & 0x7F
+  add = bool(size & ADD_FLAG)
+  if base_size not in CODE_BASE_SIZES:
+    return None
+  return base_size, add
+
+
+def _code_field_expression(modification: ModifySpritesEntry) -> str | None:
+  num = modification.get("num")
+  parts = _code_size_parts(modification)
+  if not _is_int(num) or parts is None:
+    return None
+  base_size, _ = parts
+  param = f"param[0x{num:02X}]"
+  if base_size == 4:
+    return param
+  return f"getbits({param}, 0, {base_size * 8})"
+
+
+def _code_modification_problem(modification: ModifySpritesEntry) -> str | None:
+  num = modification.get("num")
+  size = modification.get("size")
+  offset = modification.get("offset")
+  problems: list[str] = []
+  if not _is_int(num):
+    problems.append("invalid num")
+  if _code_size_parts(modification) is None:
+    problems.append(f"size must be 1-4 or 0x81-0x84 (got {size!r})")
+  if not _is_int(offset) or offset != SWITCH_CODE_OFFSET:
+    problems.append(f"offset {offset!r} does not match a Switch code field")
+  if not problems:
+    return None
+  return "; ".join(problems)
+
+
+def _apply_code_modification(
+  code: str,
+  modification: ModifySpritesEntry,
+  *,
+  previous_was_replacement: bool,
+) -> tuple[str | None, str | None]:
+  problem = _code_modification_problem(modification)
+  if problem is not None:
+    return None, problem
+  expression = _code_field_expression(modification)
+  if expression is None:
+    return None, "invalid code modification"
+  _, add = _code_size_parts(modification)
+  if add and not previous_was_replacement and not _is_addable_code_expression(code):
+    return None, "cannot add parameter to non-numeric Switch code"
+  if add:
+    return f"{code} + {expression}", None
+  return expression, None
+
+
+def apply_code_modifications(
+  code: str,
+  modifications: list[ModifySpritesEntry] | None,
+) -> tuple[str, list[str]]:
+  """Apply Switch offset-6 code modifications before result-field processing."""
+  current = code
+  notes: list[str] = []
+  previous_was_replacement = False
+  for modification in modifications or []:
+    if modification.get("offset") != SWITCH_CODE_OFFSET:
+      continue
+    replacement, problem = _apply_code_modification(
+      current,
+      modification,
+      previous_was_replacement=previous_was_replacement,
+    )
+    if problem is not None:
+      notes.append(
+        f"// TODO: ModifySprites entry not applied for Switch code: {problem}. Valid code offset: {SWITCH_CODE_OFFSET}."
+      )
+      continue
+    current = replacement
+    previous_was_replacement = True
+  return current, notes
+
+
 def _param_ref(modification: ModifySpritesEntry) -> str | None:
   num = modification.get("num")
   if not _is_int(num) or _size_parts(modification) is None:
@@ -96,6 +187,14 @@ def _is_numeric_expression(expression: str) -> bool:
   except SyntaxError:
     return False
   return _is_numeric_node(parsed)
+
+
+def _is_addable_code_expression(expression: str) -> bool:
+  try:
+    parsed = ast.parse(expression, mode="eval").body
+  except SyntaxError:
+    return False
+  return not (isinstance(parsed, ast.Constant) and isinstance(parsed.value, str))
 
 
 def _apply_to_value(value: str, modification: ModifySpritesEntry) -> str:
@@ -176,6 +275,23 @@ def apply_switch_modifications(
   return _apply_modifications(
     entries,
     modifications,
+    layout=SWITCH_LAYOUT,
+    default_value=default_value,
+  )
+
+
+def apply_switch_result_modifications(
+  entries: list[RangeEntry],
+  modifications: list[ModifySpritesEntry] | None,
+  default_value: str | None,
+) -> tuple[list[RangeEntry], str | None, list[str]]:
+  """Apply Switch result offsets, excluding the offset-6 code field."""
+  result_modifications = [
+    modification for modification in modifications or [] if modification.get("offset") != SWITCH_CODE_OFFSET
+  ]
+  return _apply_modifications(
+    entries,
+    result_modifications,
     layout=SWITCH_LAYOUT,
     default_value=default_value,
   )

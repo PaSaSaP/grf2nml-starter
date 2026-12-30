@@ -18,7 +18,11 @@ from .expressions import (
   _split_expression_arguments,
   _split_switch_statements,
 )
-from .switch_modify_sprites import apply_switch_modifications
+from .switch_modify_sprites import (
+  SWITCH_CODE_OFFSET,
+  apply_code_modifications,
+  apply_switch_result_modifications,
+)
 from .callback_results import apply_callback_return_codes
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
@@ -766,6 +770,15 @@ def _generate_switch_impl(inputs) -> str:
     production_cargo_ids,
   )
 
+  code_notes: list[str] = []
+  if modify_sprites:
+    code_modifications = [
+      modification for modification in modify_sprites if modification.get("offset") == SWITCH_CODE_OFFSET
+    ]
+    if code_modifications:
+      ctx.code, code_notes = apply_code_modifications(ctx.code, code_modifications)
+      ctx.store_condition = _is_store_condition(ctx.code)
+
   # Etap 1: przetwarzanie zakresów (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)
 
@@ -826,7 +839,7 @@ def _generate_switch_impl(inputs) -> str:
   # ModifySprites: preserve every branch and apply entries by their real offsets.
   if modify_sprites:
     default_override = _compute_default_return_value(ctx, ctx.default_node, None, None)
-    range_entries, default_override, todo_notes = apply_switch_modifications(
+    range_entries, default_override, result_notes = apply_switch_result_modifications(
       range_entries,
       modify_sprites,
       default_override,
@@ -839,7 +852,7 @@ def _generate_switch_impl(inputs) -> str:
       None,
       None,
       ctx.default_node,
-      switch_notes + todo_notes,
+      switch_notes + code_notes + result_notes,
       default_override=default_override,
     )
 

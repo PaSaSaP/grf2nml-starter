@@ -40,6 +40,10 @@ def _switch_one_range_body() -> str:
 )"""
 
 
+def _switch_one_range_body_with_code(code: str) -> str:
+  return _switch_one_range_body().replace('code="1"', f"code={code!r}")
+
+
 def _switch_two_ranges_default_body() -> str:
   return """Switch(
     feature=TRAIN,
@@ -212,6 +216,85 @@ ref_255_1 = Switch(
     self.assertIn("1: param[0x7D];", output)
     self.assertIn("param[0x7C];", output)
     self.assertNotIn("ModifySprites entry not applied", output)
+
+  def test_switch_offset_6_replaces_code(self) -> None:
+    cases = {
+      1: "getbits(param[0x7F], 0, 8)",
+      2: "getbits(param[0x7F], 0, 16)",
+      3: "getbits(param[0x7F], 0, 24)",
+      4: "param[0x7F]",
+    }
+    for size, expected_code in cases.items():
+      with self.subTest(size=size):
+        source = _modify_sprites([{"num": 127, "size": size, "offset": 6}])
+        output = _convert(source + "\n\n" + _switch_one_range_body_with_code("1"))
+        signature = next(line for line in output.splitlines() if line.startswith("switch("))
+        self.assertIn(expected_code, signature)
+        self.assertNotRegex(signature, r", 1\) \{")
+        self.assertNotIn("ModifySprites entry not applied", output)
+
+  def test_switch_offset_6_add_flag(self) -> None:
+    cases = {
+      0x81: "1 + getbits(param[0x7F], 0, 8)",
+      0x82: "1 + getbits(param[0x7F], 0, 16)",
+      0x83: "1 + getbits(param[0x7F], 0, 24)",
+      0x84: "1 + param[0x7F]",
+    }
+    for size, expected_code in cases.items():
+      with self.subTest(size=size):
+        source = _modify_sprites([{"num": 127, "size": size, "offset": 6}])
+        output = _convert(source + "\n\n" + _switch_one_range_body_with_code("1"))
+        signature = next(line for line in output.splitlines() if line.startswith("switch("))
+        self.assertIn(expected_code, signature)
+        self.assertNotIn("ModifySprites entry not applied", output)
+
+  def test_switch_offset_6_replaces_non_numeric_code(self) -> None:
+    source = _modify_sprites([{"num": 127, "size": 4, "offset": 6}])
+    output = _convert(source + "\n\n" + _switch_one_range_body_with_code("cmpu(a, b)"))
+    signature = next(line for line in output.splitlines() if line.startswith("switch("))
+    self.assertIn("param[0x7F]", signature)
+    self.assertNotIn("cmpu", signature)
+    self.assertNotIn("ModifySprites entry not applied", output)
+
+  def test_switch_offset_6_mixed_with_result_modifications(self) -> None:
+    source = _modify_sprites(
+      [
+        {"num": 128, "size": 4, "offset": 6},
+        {"num": 127, "size": 2, "offset": 11},
+        {"num": 126, "size": 2, "offset": 21},
+        {"num": 125, "size": 2, "offset": 31},
+      ]
+    )
+    output = _convert(source + "\n\n" + _switch_two_ranges_default_body())
+    self.assertIn("param[0x80]", output)
+    self.assertIn("1: param[0x7F];", output)
+    self.assertIn("2: param[0x7E];", output)
+    self.assertIn("param[0x7D];", output)
+    self.assertNotIn("ModifySprites entry not applied", output)
+
+  def test_switch_invalid_code_size_does_not_block_result_modification(self) -> None:
+    source = _modify_sprites(
+      [
+        {"num": 127, "size": 0, "offset": 6},
+        {"num": 126, "size": 2, "offset": 11},
+      ]
+    )
+    output = _convert(source + "\n\n" + _switch_one_range_body())
+    signature = next(line for line in output.splitlines() if line.startswith("switch("))
+    self.assertNotIn("param[", signature)
+    self.assertIn("1 .. 0: param[0x7E];", output)
+    self.assertIn("Switch code", output)
+    self.assertIn("got 0", output)
+
+  def test_switch_offset_6_invalid_size_with_add_flag(self) -> None:
+    for size in (0, 5, 0x80, 0x85):
+      with self.subTest(size=size):
+        source = _modify_sprites([{"num": 127, "size": size, "offset": 6}])
+        output = _convert(source + "\n\n" + _switch_one_range_body())
+        signature = next(line for line in output.splitlines() if line.startswith("switch("))
+        self.assertNotIn("param[", signature)
+        self.assertIn("Switch code", output)
+        self.assertIn(f"got {size}", output)
 
   def test_random_switch_exact_example(self) -> None:
     source = (
