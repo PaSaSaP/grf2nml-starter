@@ -416,7 +416,7 @@ class ClimatePropertiesTests(unittest.TestCase):
 
   def test_train_climates_available_no_climate(self) -> None:
     output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0})")
-    self.assertIn("climates_available: 0x0;", output)
+    self.assertIn("climates_available: NO_CLIMATE;", output)
 
   def test_train_climates_available_all(self) -> None:
     output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0x0F})")
