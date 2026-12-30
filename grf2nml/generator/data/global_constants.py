@@ -17,12 +17,12 @@ from nml import expression, generic, nmlop
 
 
 def constant_number(name, info, pos):
-    if isinstance(info, str):
-        generic.print_warning(
-            generic.Warning.DEPRECATION, "'{}' is deprecated, consider using '{}' instead".format(name, info), pos
-        )
-        info = constant_numbers[info]
-    return expression.ConstantNumeric(info, pos)
+  if isinstance(info, str):
+    generic.print_warning(
+      generic.Warning.DEPRECATION, "'{}' is deprecated, consider using '{}' instead".format(name, info), pos
+    )
+    info = constant_numbers[info]
+  return expression.ConstantNumeric(info, pos)
 
 
 # fmt: off
@@ -1223,31 +1223,31 @@ constant_numbers = {
 
 
 def signextend(param, info):
-    # r = (x ^ m) - m; with m being (1 << (num_bits -1))
-    m = expression.ConstantNumeric(1 << (info["size"] * 8 - 1))
-    return nmlop.SUB(nmlop.XOR(param, m), m)
+  # r = (x ^ m) - m; with m being (1 << (num_bits -1))
+  m = expression.ConstantNumeric(1 << (info["size"] * 8 - 1))
+  return nmlop.SUB(nmlop.XOR(param, m), m)
 
 
 def global_param_write(info, expr, pos):
-    if not ("writable" in info and info["writable"]):
-        raise generic.ScriptError("Target parameter is not writable.", pos)
-    return expression.Parameter(expression.ConstantNumeric(info["num"]), pos), expr
+  if not ("writable" in info and info["writable"]):
+    raise generic.ScriptError("Target parameter is not writable.", pos)
+  return expression.Parameter(expression.ConstantNumeric(info["num"]), pos), expr
 
 
 def global_param_read(info, pos):
-    param = expression.Parameter(expression.ConstantNumeric(info["num"]), pos)
-    if info["size"] == 1:
-        mask = expression.ConstantNumeric(0xFF)
-        param = nmlop.AND(param, mask)
-    else:
-        assert info["size"] == 4
-    if "function" in info:
-        return info["function"](param, info)
-    return param
+  param = expression.Parameter(expression.ConstantNumeric(info["num"]), pos)
+  if info["size"] == 1:
+    mask = expression.ConstantNumeric(0xFF)
+    param = nmlop.AND(param, mask)
+  else:
+    assert info["size"] == 4
+  if "function" in info:
+    return info["function"](param, info)
+  return param
 
 
 def param_from_info(name, info, pos):
-    return expression.SpecialParameter(name, info, global_param_write, global_param_read, False, pos)
+  return expression.SpecialParameter(name, info, global_param_write, global_param_read, False, pos)
 
 
 # fmt: off
@@ -1268,91 +1268,91 @@ global_parameters = {
 
 
 def misc_bit_write(info, expr, pos):
-    param = expression.Parameter(expression.ConstantNumeric(info["param"], pos), pos)
+  param = expression.Parameter(expression.ConstantNumeric(info["param"], pos), pos)
 
-    # param = (expr != 0) ? param | (1 << bit) : param & ~(1 << bit)
-    expr = nmlop.CMP_NEQ(expr, 0, pos)
-    or_expr = nmlop.OR(param, 1 << info["bit"], pos)
-    and_expr = nmlop.AND(param, ~(1 << info["bit"]), pos)
-    expr = expression.TernaryOp(expr, or_expr, and_expr, pos)
-    return (param, expr)
+  # param = (expr != 0) ? param | (1 << bit) : param & ~(1 << bit)
+  expr = nmlop.CMP_NEQ(expr, 0, pos)
+  or_expr = nmlop.OR(param, 1 << info["bit"], pos)
+  and_expr = nmlop.AND(param, ~(1 << info["bit"]), pos)
+  expr = expression.TernaryOp(expr, or_expr, and_expr, pos)
+  return (param, expr)
 
 
 def misc_bit_read(info, pos):
-    return nmlop.HASBIT(expression.Parameter(expression.ConstantNumeric(info["param"], pos), pos), info["bit"])
+  return nmlop.HASBIT(expression.Parameter(expression.ConstantNumeric(info["param"], pos), pos), info["bit"])
 
 
 def misc_grf_bit(name, info, pos):
-    return expression.SpecialParameter(name, info, misc_bit_write, misc_bit_read, True, pos)
+  return expression.SpecialParameter(name, info, misc_bit_write, misc_bit_read, True, pos)
 
 
 misc_grf_bits = {
-    "traffic_side": {"param": 0x86, "bit": 4},
-    "desert_paved_roads": {"param": 0x9E, "bit": 1},
-    "train_width_32_px": {"param": 0x9E, "bit": 3},
-    "second_rocky_tileset": {"param": 0x9E, "bit": 6},
+  "traffic_side": {"param": 0x86, "bit": 4},
+  "desert_paved_roads": {"param": 0x9E, "bit": 1},
+  "train_width_32_px": {"param": 0x9E, "bit": 3},
+  "second_rocky_tileset": {"param": 0x9E, "bit": 6},
 }
 
 
 def add_1920(expr, info):
-    """
-    Create a new expression that adds 1920 to a given expression.
+  """
+  Create a new expression that adds 1920 to a given expression.
 
-    @param expr: The expression to add 1920 to.
-    @type expr: L{Expression}
+  @param expr: The expression to add 1920 to.
+  @type expr: L{Expression}
 
-    @param info: Ignored.
+  @param info: Ignored.
 
-    @return: A new expression that adds 1920 to the given expression.
-    @rtype: L{Expression}
-    """
-    return nmlop.ADD(expr, 1920)
+  @return: A new expression that adds 1920 to the given expression.
+  @rtype: L{Expression}
+  """
+  return nmlop.ADD(expr, 1920)
 
 
 def map_exponentiate(expr, info):
-    """
-    Given an exponent, add an offset to it and compute the exponentiation with base 2.
+  """
+  Given an exponent, add an offset to it and compute the exponentiation with base 2.
 
-    @param expr: The exponent.
-    @type expr: L{Expression}
+  @param expr: The exponent.
+  @type expr: L{Expression}
 
-    @param info: Table with extra information, most notable 'log_offset', the value we need to
-                 add to the given expression before computing the exponentiation.
-    @type info: C{dict}
+  @param info: Table with extra information, most notable 'log_offset', the value we need to
+               add to the given expression before computing the exponentiation.
+  @type info: C{dict}
 
-    @return: An expression computing 2**(expr + info['log_offset']).
-    @rtype: L{Expression}
-    """
-    # map (log2(x) - a) to x, i.e. do 1 << (x + a)
-    expr = nmlop.ADD(expr, info["log_offset"])
-    return nmlop.SHIFT_LEFT(1, expr)
+  @return: An expression computing 2**(expr + info['log_offset']).
+  @rtype: L{Expression}
+  """
+  # map (log2(x) - a) to x, i.e. do 1 << (x + a)
+  expr = nmlop.ADD(expr, info["log_offset"])
+  return nmlop.SHIFT_LEFT(1, expr)
 
 
 def patch_variable_read(info, pos):
-    """
-    Helper function to read special patch variables.
+  """
+  Helper function to read special patch variables.
 
-    @param info: Generic information about the parameter to read, like parameter number and size.
-    @type info: C{dict}
+  @param info: Generic information about the parameter to read, like parameter number and size.
+  @type info: C{dict}
 
-    @param pos: Position information in the source file.
-    @type pos: L{Position} or C{None}
+  @param pos: Position information in the source file.
+  @type pos: L{Position} or C{None}
 
-    @return: An expression that reads the special variables.
-    @rtype: L{Expression}
-    """
-    expr = expression.PatchVariable(info["num"], pos)
-    if info["start"] != 0:
-        expr = nmlop.SHIFT_RIGHT(expr, info["start"], pos)
-    if info["size"] != 32:
-        expr = nmlop.AND(expr, (1 << info["size"]) - 1, pos)
-    if "function" in info:
-        expr = info["function"](expr, info)
-    return expr
+  @return: An expression that reads the special variables.
+  @rtype: L{Expression}
+  """
+  expr = expression.PatchVariable(info["num"], pos)
+  if info["start"] != 0:
+    expr = nmlop.SHIFT_RIGHT(expr, info["start"], pos)
+  if info["size"] != 32:
+    expr = nmlop.AND(expr, (1 << info["size"]) - 1, pos)
+  if "function" in info:
+    expr = info["function"](expr, info)
+  return expr
 
 
 def patch_variable(name, info, pos):
-    return expression.SpecialParameter(name, info, None, patch_variable_read, False, pos)
+  return expression.SpecialParameter(name, info, None, patch_variable_read, False, pos)
 
 
 # fmt: off
@@ -1376,11 +1376,11 @@ patch_variables = {
 
 
 def config_flag_read(bit, pos):
-    return expression.SpecialCheck((0x01, r"\70"), 0x85, (0, 1), bit, "PatchFlag({})".format(bit), varsize=1, pos=pos)
+  return expression.SpecialCheck((0x01, r"\70"), 0x85, (0, 1), bit, "PatchFlag({})".format(bit), varsize=1, pos=pos)
 
 
 def config_flag(name, info, pos):
-    return expression.SpecialParameter(name, info, None, config_flag_read, True, pos)
+  return expression.SpecialParameter(name, info, None, config_flag_read, True, pos)
 
 
 # fmt: off
@@ -1408,39 +1408,39 @@ config_flags = {
 
 
 def unified_maglev_read(info, pos):
-    bit0 = nmlop.HASBIT(expression.Parameter(expression.ConstantNumeric(0x85), pos), 0x32)
-    bit1 = nmlop.HASBIT(expression.Parameter(expression.ConstantNumeric(0x85), pos), 0x33)
-    shifted_bit1 = nmlop.SHIFT_LEFT(bit1, 1)
-    return nmlop.OR(shifted_bit1, bit0)
+  bit0 = nmlop.HASBIT(expression.Parameter(expression.ConstantNumeric(0x85), pos), 0x32)
+  bit1 = nmlop.HASBIT(expression.Parameter(expression.ConstantNumeric(0x85), pos), 0x33)
+  shifted_bit1 = nmlop.SHIFT_LEFT(bit1, 1)
+  return nmlop.OR(shifted_bit1, bit0)
 
 
 def unified_maglev(name, info, pos):
-    return expression.SpecialParameter(name, info, None, unified_maglev_read, False, pos)
+  return expression.SpecialParameter(name, info, None, unified_maglev_read, False, pos)
 
 
 unified_maglev_var = {
-    "unified_maglev": 0,
+  "unified_maglev": 0,
 }
 
 
 def setting_from_info(name, info, pos):
-    return expression.SpecialParameter(name, info, global_param_write, global_param_read, False, pos)
+  return expression.SpecialParameter(name, info, global_param_write, global_param_read, False, pos)
 
 
 def item_to_id(name, item, pos):
-    if not isinstance(item.id, expression.ConstantNumeric):
-        raise generic.ScriptError("Referencing item '{}' with a non-constant id is not possible.".format(name), pos)
-    return expression.ConstantNumeric(item.id.value, pos)
+  if not isinstance(item.id, expression.ConstantNumeric):
+    raise generic.ScriptError("Referencing item '{}' with a non-constant id is not possible.".format(name), pos)
+  return expression.ConstantNumeric(item.id.value, pos)
 
 
 def param_from_name(name, info, pos):
-    del name  # unused; to match other id_list callbacks
-    return expression.Parameter(expression.ConstantNumeric(info), pos)
+  del name  # unused; to match other id_list callbacks
+  return expression.Parameter(expression.ConstantNumeric(info), pos)
 
 
 def create_spritegroup_ref(name, info, pos):
-    del name  # unused; to match other id_list callbacks
-    return expression.SpriteGroupRef(expression.Identifier(info), [], pos)
+  del name  # unused; to match other id_list callbacks
+  return expression.SpriteGroupRef(expression.Identifier(info), [], pos)
 
 
 cargo_numbers = {}
@@ -1465,12 +1465,12 @@ named_parameters = {}
 spritegroups = {"CB_FAILED": "CB_FAILED"}
 
 zoom_levels = {
-    "ZOOM_LEVEL_NORMAL": 0,
-    "ZOOM_LEVEL_IN_4X": 1,
-    "ZOOM_LEVEL_IN_2X": 2,
-    "ZOOM_LEVEL_OUT_2X": 3,
-    "ZOOM_LEVEL_OUT_4X": 4,
-    "ZOOM_LEVEL_OUT_8X": 5,
+  "ZOOM_LEVEL_NORMAL": 0,
+  "ZOOM_LEVEL_IN_4X": 1,
+  "ZOOM_LEVEL_IN_2X": 2,
+  "ZOOM_LEVEL_OUT_2X": 3,
+  "ZOOM_LEVEL_OUT_4X": 4,
+  "ZOOM_LEVEL_OUT_8X": 5,
 }
 
 bit_depths = {"BIT_DEPTH_8BPP": 8, "BIT_DEPTH_32BPP": 32.0}
@@ -1486,38 +1486,38 @@ allow_extra_zoom = True
 allow_32bpp = True
 
 const_list = [
-    (constant_numbers, constant_number),
-    (global_parameters, param_from_info),
-    (misc_grf_bits, misc_grf_bit),
-    (patch_variables, patch_variable),
-    (named_parameters, param_from_name),
-    cargo_numbers,
-    badge_numbers,
-    railtype_table,
-    roadtype_table,
-    tramtype_table,
-    (item_names, item_to_id),
-    (settings, setting_from_info),
-    (config_flags, config_flag),
-    (unified_maglev_var, unified_maglev),
-    (spritegroups, create_spritegroup_ref),
-    zoom_levels,
-    bit_depths,
+  (constant_numbers, constant_number),
+  (global_parameters, param_from_info),
+  (misc_grf_bits, misc_grf_bit),
+  (patch_variables, patch_variable),
+  (named_parameters, param_from_name),
+  cargo_numbers,
+  badge_numbers,
+  railtype_table,
+  roadtype_table,
+  tramtype_table,
+  (item_names, item_to_id),
+  (settings, setting_from_info),
+  (config_flags, config_flag),
+  (unified_maglev_var, unified_maglev),
+  (spritegroups, create_spritegroup_ref),
+  zoom_levels,
+  bit_depths,
 ]
 
 
 def print_stats():
-    """
-    Print statistics about used ids.
-    """
-    if len(cargo_numbers) > 0:
-        # Ids FE and FF have special meanings in Action3, so we do not consider them valid ids.
-        generic.print_info("Cargo translation table: {}/{}".format(len(cargo_numbers), 0xFE))
-    if len(badge_numbers) > 0:
-        generic.print_info("Badge translation table: {}/{}".format(len(badge_numbers), 0xFFFF))
-    if not is_default_railtype_table:
-        generic.print_info("Railtype translation table: {}/{}".format(len(railtype_table), 0x100))
-    if not is_default_roadtype_table:
-        generic.print_info("Roadtype translation table: {}/{}".format(len(roadtype_table), 0x100))
-    if not is_default_tramtype_table:
-        generic.print_info("Tramtype translation table: {}/{}".format(len(tramtype_table), 0x100))
+  """
+  Print statistics about used ids.
+  """
+  if len(cargo_numbers) > 0:
+    # Ids FE and FF have special meanings in Action3, so we do not consider them valid ids.
+    generic.print_info("Cargo translation table: {}/{}".format(len(cargo_numbers), 0xFE))
+  if len(badge_numbers) > 0:
+    generic.print_info("Badge translation table: {}/{}".format(len(badge_numbers), 0xFFFF))
+  if not is_default_railtype_table:
+    generic.print_info("Railtype translation table: {}/{}".format(len(railtype_table), 0x100))
+  if not is_default_roadtype_table:
+    generic.print_info("Roadtype translation table: {}/{}".format(len(roadtype_table), 0x100))
+  if not is_default_tramtype_table:
+    generic.print_info("Tramtype translation table: {}/{}".format(len(tramtype_table), 0x100))

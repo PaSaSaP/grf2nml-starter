@@ -11,22 +11,22 @@ from .cargotable import CargoTable, load_cargotable
 from .project_logging import get_logger, Progress, setup_logging
 from .parser import Node, _literal, parse_file, ParseError, NodeArguments
 from .generator import (
-    _collect_object_callback_names,
-    _collect_switch_callback_contexts,
-    _collect_switch_callback_names,
-    _collect_switch_naming_diagnostics,
-    _build_object_new_names,
-    build_label_sprite_map,
-    build_sprite_index,
-    generate_node,
-    generate_stub,
-    sorted_sprite_numbers,
+  _collect_object_callback_names,
+  _collect_switch_callback_contexts,
+  _collect_switch_callback_names,
+  _collect_switch_naming_diagnostics,
+  _build_object_new_names,
+  build_label_sprite_map,
+  build_sprite_index,
+  generate_node,
+  generate_stub,
+  sorted_sprite_numbers,
 )
 from .generator.action3 import (
-    _action3_dispatcher,
-    _build_house_graphics_data,
-    _feature,
-    _is_current_callback_expression,
+  _action3_dispatcher,
+  _build_house_graphics_data,
+  _feature,
+  _is_current_callback_expression,
 )
 from .generator.node_args import DefineArgs
 from .generator.ast_helpers import _ast_integer
@@ -39,565 +39,549 @@ from . import split as split_module
 logger = get_logger("converter")
 
 
-def _modify_sprites_replace_pair(
-    modify_node, replace_node, all_nodes: list
-) -> str:
-    """Obsługa pary ModifySprites + ReplaceOldSprites.
+def _modify_sprites_replace_pair(modify_node, replace_node, all_nodes: list) -> str:
+  """Obsługa pary ModifySprites + ReplaceOldSprites.
 
-    Tylko przypadek offset == 3 jest obsługiwany: modyfikuje pierwszy
-    parametr pierwszego zestawu ReplaceOldSprites na param[0x{num-1:X}].
-    """
+  Tylko przypadek offset == 3 jest obsługiwany: modyfikuje pierwszy
+  parametr pierwszego zestawu ReplaceOldSprites na param[0x{num-1:X}].
+  """
 
-    # ModifySprites ma argument pozycyjny (listę słowników), nie keyword
-    modify_args = []
-    for arg in modify_node.call.args:
-        value = _literal(arg)
-        if value is None:
-            value = ast.unparse(arg)
-        modify_args.append(value)
+  # ModifySprites ma argument pozycyjny (listę słowników), nie keyword
+  modify_args = []
+  for arg in modify_node.call.args:
+    value = _literal(arg)
+    if value is None:
+      value = ast.unparse(arg)
+    modify_args.append(value)
 
-    if not modify_args or not isinstance(modify_args[0], list):
-        return generate_stub(
-            modify_node,
-            reason="ModifySprites has no decodable sprite modifications",
-        )
-
-    modifications = modify_args[0]
-    offset3_entry = None
-    for mod in modifications:
-        if (
-            isinstance(mod, dict)
-            and mod.get("offset") == 3
-            and isinstance(mod.get("num"), int)
-            and not isinstance(mod.get("num"), bool)
-        ):
-            offset3_entry = mod
-            break
-
-    if offset3_entry is None:
-        return generate_stub(
-            modify_node,
-            reason="ModifySprites has no offset==3 entry",
-        )
-
-    num = offset3_entry["num"]
-    param_ref = f"param[0x{num - 1:X}]"
-
-    return generate_replace_old_sprites(
-        replace_node,
-        all_nodes,
-        first_sprite_override=param_ref,
+  if not modify_args or not isinstance(modify_args[0], list):
+    return generate_stub(
+      modify_node,
+      reason="ModifySprites has no decodable sprite modifications",
     )
 
-    return generate_replace_old_sprites(modified_replace_node, all_nodes)
+  modifications = modify_args[0]
+  offset3_entry = None
+  for mod in modifications:
+    if (
+      isinstance(mod, dict)
+      and mod.get("offset") == 3
+      and isinstance(mod.get("num"), int)
+      and not isinstance(mod.get("num"), bool)
+    ):
+      offset3_entry = mod
+      break
+
+  if offset3_entry is None:
+    return generate_stub(
+      modify_node,
+      reason="ModifySprites has no offset==3 entry",
+    )
+
+  num = offset3_entry["num"]
+  param_ref = f"param[0x{num - 1:X}]"
+
+  return generate_replace_old_sprites(
+    replace_node,
+    all_nodes,
+    first_sprite_override=param_ref,
+  )
+
+  return generate_replace_old_sprites(modified_replace_node, all_nodes)
 
 
 def _resolve_cargo_table(
-    cargotable: str | Path | CargoTable | Mapping[int, str] | None,
-    cargo_labels: CargoTable | Mapping[int, str] | None,
+  cargotable: str | Path | CargoTable | Mapping[int, str] | None,
+  cargo_labels: CargoTable | Mapping[int, str] | None,
 ) -> CargoTable | None:
-    if cargo_labels is not None:
-        if isinstance(cargo_labels, CargoTable):
-            return cargo_labels
-        if isinstance(cargo_labels, Mapping):
-            return CargoTable(cargo_labels)
-        raise TypeError(
-            "cargo_labels must be a CargoTable, a mapping of cargo indices "
-            "to labels, or None"
-        )
-    if cargotable is None:
-        return None
-    if isinstance(cargotable, CargoTable):
-        return cargotable
-    if isinstance(cargotable, Mapping):
-        return CargoTable(cargotable)
-    if isinstance(cargotable, (str, Path)):
-        return load_cargotable(cargotable)
-    raise TypeError(
-        "cargotable must be a path, a CargoTable, a mapping of cargo indices "
-        "to labels, or None"
-    )
+  if cargo_labels is not None:
+    if isinstance(cargo_labels, CargoTable):
+      return cargo_labels
+    if isinstance(cargo_labels, Mapping):
+      return CargoTable(cargo_labels)
+    raise TypeError("cargo_labels must be a CargoTable, a mapping of cargo indices to labels, or None")
+  if cargotable is None:
+    return None
+  if isinstance(cargotable, CargoTable):
+    return cargotable
+  if isinstance(cargotable, Mapping):
+    return CargoTable(cargotable)
+  if isinstance(cargotable, (str, Path)):
+    return load_cargotable(cargotable)
+  raise TypeError("cargotable must be a path, a CargoTable, a mapping of cargo indices to labels, or None")
 
 
-from .callback_graph import (_NodeAnalysis, _CallbackGraphStats, _build_callback_graph, _combine_callback_analysis, _find_cycle_in_scc, _detect_cycle_problems, _analyze_callback_graph, _build_production_callback_links, _explore_produce_256_ticks, _follow_produce_256_ticks_path)
+from .callback_graph import (
+  _NodeAnalysis,
+  _CallbackGraphStats,
+  _build_callback_graph,
+  _combine_callback_analysis,
+  _find_cycle_in_scc,
+  _detect_cycle_problems,
+  _analyze_callback_graph,
+  _build_production_callback_links,
+  _explore_produce_256_ticks,
+  _follow_produce_256_ticks_path,
+)
+
 
 def _merge_object_properties(
-    existing: dict[str, object] | None,
-    new: dict[str, object],
+  existing: dict[str, object] | None,
+  new: dict[str, object],
 ) -> dict[str, object]:
-    """Merge two property dicts for the same (feature, id) object.
+  """Merge two property dicts for the same (feature, id) object.
 
-    Earlier definitions take precedence: a later Define may only fill in
-    properties that the earlier ones did not specify. This matches the
-    decompiled-GRF pattern where several Define blocks describe different
-    properties of the same object. ``None`` values are treated as "not
-    specified" and are filled by the other side. The merge is shallow and
-    keyed by property name; it is the single shared aggregation point used
-    for every feature that needs complete object data.
-    """
-    if existing is None:
-        return dict(new)
-    merged = dict(existing)
-    for key, value in new.items():
-        if merged.get(key) is None and value is not None:
-            merged[key] = value
-    return merged
+  Earlier definitions take precedence: a later Define may only fill in
+  properties that the earlier ones did not specify. This matches the
+  decompiled-GRF pattern where several Define blocks describe different
+  properties of the same object. ``None`` values are treated as "not
+  specified" and are filled by the other side. The merge is shallow and
+  keyed by property name; it is the single shared aggregation point used
+  for every feature that needs complete object data.
+  """
+  if existing is None:
+    return dict(new)
+  merged = dict(existing)
+  for key, value in new.items():
+    if merged.get(key) is None and value is not None:
+      merged[key] = value
+  return merged
 
 
 @dataclass
 class _ConversionResult:
-    """Wynik właściwej konwersji (etap 2).
+  """Wynik właściwej konwersji (etap 2).
 
-    Przechowuje wszystkie dane potrzebne do finalizacji i zapisu wyników,
-    w tym konteksty wymagane przez --split.
-    """
-    chunks: list[str]
-    counts: dict[str, int]
-    sprite_ok: int
-    sprite_fail: int
-    tree_nodes: list[Node]
-    declared_items: set[tuple[str, str]]
-    node_chunks: dict[int, str]
-    action2_nodes_by_name: dict[str, Node]
-    action2_by_ref_id: dict[int, list[str]]
-    switch_callback_names: dict[str, frozenset] | None
-    object_new_names: dict[str, str] | None
-    switch_naming_diagnostics: dict[str, str] | None
-    house_graphics_data: tuple[
-        dict[int, tuple[int, str]],
-        dict[int, list[tuple[str, str]]],
-        dict[int, str],
-    ] | None
-    sprite_index: dict[int, int]
-    sorted_sprites: list[int]
-    label_sprite_map: dict[int, int]
-    industry_cargos: dict[int, dict[str, list[int] | None]]
-    name_to_industry: dict[str, int]
-    production_callback_diagnostics: dict
+  Przechowuje wszystkie dane potrzebne do finalizacji i zapisu wyników,
+  w tym konteksty wymagane przez --split.
+  """
+
+  chunks: list[str]
+  counts: dict[str, int]
+  sprite_ok: int
+  sprite_fail: int
+  tree_nodes: list[Node]
+  declared_items: set[tuple[str, str]]
+  node_chunks: dict[int, str]
+  action2_nodes_by_name: dict[str, Node]
+  action2_by_ref_id: dict[int, list[str]]
+  switch_callback_names: dict[str, frozenset] | None
+  object_new_names: dict[str, str] | None
+  switch_naming_diagnostics: dict[str, str] | None
+  house_graphics_data: (
+    tuple[
+      dict[int, tuple[int, str]],
+      dict[int, list[tuple[str, str]]],
+      dict[int, str],
+    ]
+    | None
+  )
+  sprite_index: dict[int, int]
+  sorted_sprites: list[int]
+  label_sprite_map: dict[int, int]
+  industry_cargos: dict[int, dict[str, list[int] | None]]
+  name_to_industry: dict[str, int]
+  production_callback_diagnostics: dict
 
 
 def _prepare_conversion_inputs(
-    log_file: str | None,
-    log_level: str,
-    cargotable: str | Path | CargoTable | Mapping[int, str] | None,
-    cargo_table: str | Path | CargoTable | Mapping[int, str] | None,
-    cargo_labels: CargoTable | Mapping[int, str] | None,
-    size_config,
+  log_file: str | None,
+  log_level: str,
+  cargotable: str | Path | CargoTable | Mapping[int, str] | None,
+  cargo_table: str | Path | CargoTable | Mapping[int, str] | None,
+  cargo_labels: CargoTable | Mapping[int, str] | None,
+  size_config,
 ) -> tuple[object, CargoTable | None]:
-    """Etap 1: przygotowanie i walidacja danych wejściowych.
+  """Etap 1: przygotowanie i walidacja danych wejściowych.
 
-    Konfiguruje logowanie, rozpoznaje cargotable i przygotowuje nadpisania
-    rozmiarów zmiennych. Kolejność side-effectów jest zachowana:
-    logowanie, potem cargotable, potem size_config.
-    """
-    setup_logging(log_file=log_file, log_level=log_level)
+  Konfiguruje logowanie, rozpoznaje cargotable i przygotowuje nadpisania
+  rozmiarów zmiennych. Kolejność side-effectów jest zachowana:
+  logowanie, potem cargotable, potem size_config.
+  """
+  setup_logging(log_file=log_file, log_level=log_level)
 
-    size_overrides = resolve_size_override_set(size_config)
+  size_overrides = resolve_size_override_set(size_config)
 
-    if cargotable is None:
-        cargotable = cargo_table
-    cargo_table_obj = _resolve_cargo_table(cargotable, cargo_labels)
-    if cargo_table_obj is not None:
-        logger.debug(
-            "Używam cargotable: %d pozycji z %s",
-            len(cargo_table_obj),
-            cargo_table_obj.source or "<memory>",
-        )
+  if cargotable is None:
+    cargotable = cargo_table
+  cargo_table_obj = _resolve_cargo_table(cargotable, cargo_labels)
+  if cargo_table_obj is not None:
+    logger.debug(
+      "Używam cargotable: %d pozycji z %s",
+      len(cargo_table_obj),
+      cargo_table_obj.source or "<memory>",
+    )
 
-    return size_overrides, cargo_table_obj
+  return size_overrides, cargo_table_obj
 
 
 def _convert_impl(
-    input_path: str,
-    size_overrides,
-    cargo_table_obj: CargoTable | None,
+  input_path: str,
+  size_overrides,
+  cargo_table_obj: CargoTable | None,
 ) -> _ConversionResult:
-    """Etap 2: właściwa konwersja.
+  """Etap 2: właściwa konwersja.
 
-    Parsuje wejście, buduje konteksty callbacków i generuje NML dla każdego
-    węzła. Kolejność operacji jest zachowana zgodnie z oryginalną
-    implementacją convert().
-    """
-    chunks: list[str] = []
-    counts: dict[str, int] = {}
+  Parsuje wejście, buduje konteksty callbacków i generuje NML dla każdego
+  węzła. Kolejność operacji jest zachowana zgodnie z oryginalną
+  implementacją convert().
+  """
+  chunks: list[str] = []
+  counts: dict[str, int] = {}
 
-    # Etap 1: parsowanie na węzły AST (postęp raportowany w parser.py)
-    logger.info("Rozpoczynam parsowanie pliku: %s", input_path)
-    try:
-        tree_nodes = list(parse_file(input_path))
-    except ParseError:
-        logger.exception("Błąd podczas parsowania pliku %s", input_path)
-        raise
-    total = len(tree_nodes)
-    logger.info("Znalezione %d węzłów AST", total)
+  # Etap 1: parsowanie na węzły AST (postęp raportowany w parser.py)
+  logger.info("Rozpoczynam parsowanie pliku: %s", input_path)
+  try:
+    tree_nodes = list(parse_file(input_path))
+  except ParseError:
+    logger.exception("Błąd podczas parsowania pliku %s", input_path)
+    raise
+  total = len(tree_nodes)
+  logger.info("Znalezione %d węzłów AST", total)
 
-    # Etap 2: zbieranie kontekstów callbacków Action3 (postęp w action3.py)
-    logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
-    switch_callback_contexts = _collect_switch_callback_contexts(tree_nodes)
-    switch_callback_names = _collect_switch_callback_names(tree_nodes)
-    object_callback_names = _collect_object_callback_names(tree_nodes)
-    object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
-    switch_naming_diagnostics = _collect_switch_naming_diagnostics(
-        tree_nodes, switch_callback_names, object_new_names
-    )
-    logger.debug(
-        "Rozwiązano %d kontekstów switch dla callbacków",
-        len(switch_callback_contexts),
-    )
-    logger.debug(
-        "Rozwiązano %d switchi z kontekstami callbacków",
-        len(switch_callback_names),
-    )
-    logger.debug(
-        "Przygotowano %d nowych nazw obiektów z kontekstem callbacku",
-        len(object_new_names),
-    )
-    action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
-    house_graphics_data = _build_house_graphics_data(
+  # Etap 2: zbieranie kontekstów callbacków Action3 (postęp w action3.py)
+  logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
+  switch_callback_contexts = _collect_switch_callback_contexts(tree_nodes)
+  switch_callback_names = _collect_switch_callback_names(tree_nodes)
+  object_callback_names = _collect_object_callback_names(tree_nodes)
+  object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
+  switch_naming_diagnostics = _collect_switch_naming_diagnostics(tree_nodes, switch_callback_names, object_new_names)
+  logger.debug(
+    "Rozwiązano %d kontekstów switch dla callbacków",
+    len(switch_callback_contexts),
+  )
+  logger.debug(
+    "Rozwiązano %d switchi z kontekstami callbacków",
+    len(switch_callback_names),
+  )
+  logger.debug(
+    "Przygotowano %d nowych nazw obiektów z kontekstem callbacku",
+    len(object_new_names),
+  )
+  action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
+  house_graphics_data = _build_house_graphics_data(
+    tree_nodes,
+    action2_nodes_by_name,
+    action2_by_ref_id,
+    object_new_names,
+  )
+  house_graphics_emitted: set[int] = set()
+
+  # Etap 3.25: powiązanie callbacków produkcji z definicjami branży.
+  # Buduj mapę industry_id -> {production_cargo_ids, acceptance_cargo_ids}
+  # oraz mapę nazwa callbacku produkcji -> industry_id, korzystając z
+  # Action3 dyspozytora (zakres 0x00 = produce_256_ticks lub default).
+  industry_cargos: dict[int, dict[str, list[int] | None]] = {}
+  name_to_industry: dict[str, int] = {}
+  for node in tree_nodes:
+    if node.kind != "Define":
+      continue
+    args: DefineArgs = NodeArguments(node).normalized
+    if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
+      continue
+    industry_id = args.get("id")
+    if not isinstance(industry_id, int) or isinstance(industry_id, bool):
+      continue
+    props_node = NodeArguments(node).raw.get("props")
+    production_cargo_ids: list[int] | None = None
+    acceptance_cargo_ids: list[int] | None = None
+    if isinstance(props_node, ast.Dict):
+      prop_values = {}
+      for key_node, value_node in zip(props_node.keys, props_node.values):
+        if key_node is None:
+          continue
+        try:
+          key = ast.literal_eval(key_node)
+        except (ValueError, TypeError):
+          continue
+        try:
+          value = ast.literal_eval(value_node)
+        except (ValueError, TypeError):
+          continue
+        prop_values[str(key)] = value
+    else:
+      prop_values = {}
+    production_value = prop_values.get("production_cargo")
+    acceptance_value = prop_values.get("acceptance_cargo")
+    if production_value is not None:
+      decoded = _decode_industry_cargos(production_value, 2, 2)
+      if decoded is not None:
+        production_cargo_ids = decoded
+    if acceptance_value is not None:
+      decoded = _decode_industry_cargos(acceptance_value, 4, 3)
+      if decoded is not None:
+        acceptance_cargo_ids = decoded
+    new_props = {
+      "production_cargo_ids": production_cargo_ids,
+      "acceptance_cargo_ids": acceptance_cargo_ids,
+    }
+    industry_cargos[industry_id] = _merge_object_properties(industry_cargos.get(industry_id), new_props)
+
+  # Callback-to-industry linkage: build the graph once and memoize one
+  # analysis per node instead of per-Action3 exploration.
+  (
+    callback_diagnostics,
+    industry_to_callback_paths,
+    callback_to_industry_paths,
+    industry_unresolved,
+    name_to_industry,
+    callback_ref_ids,
+  ) = _build_production_callback_links(tree_nodes, action2_nodes_by_name, action2_by_ref_id)
+
+  production_callback_diagnostics = {
+    "callbacks": callback_diagnostics,
+    "industry_to_callback_paths": industry_to_callback_paths,
+    "industry_unresolved": industry_unresolved,
+    "callback_ref_ids": callback_ref_ids,
+  }
+
+  # Etap 3.5: budowa indeksów numerów sprite'ów dla Action 7/9/10.
+  sprite_index = build_sprite_index(tree_nodes)
+  sorted_sprites = sorted_sprite_numbers(tree_nodes)
+  label_sprite_map = build_label_sprite_map(tree_nodes)
+
+  # Etap 3: generowanie NML dla każdego węzła
+  sprite_kinds = {
+    "Action1",
+    "BasicSpriteLayout",
+    "ExtendedSpriteLayout",
+    "SpriteLayout",
+    "ReplaceOldSprites",
+    "FileSprite",
+    "ImageFile",
+  }
+  sprite_ok = 0
+  sprite_fail = 0
+  declared_items: set[tuple[str, str]] = set()
+  node_chunks: dict[int, str] = {}
+
+  logger.info("Rozpoczynam generowanie NML dla %d węzłów", total)
+  progress = Progress(logger, "generating", total=total)
+  consumed_node_indices: set[int] = set()
+  consumed_sprites: set[int] = set()
+
+  index = 1
+  while index <= total:
+    node = tree_nodes[index - 1]
+    node_index = index - 1
+
+    if node_index in consumed_node_indices:
+      index += 1
+      continue
+
+    if node.kind is not None:
+      counts[node.kind] = counts.get(node.kind, 0) + 1
+
+    # Obsługa pary ModifySprites + ExtendedSpriteLayout.
+    if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout":
+      modify_args = []
+      for arg in node.call.args:
+        value = _literal(arg)
+        if value is None:
+          value = ast.unparse(arg)
+        modify_args.append(value)
+
+      modify_sprites: list[dict] | None = None
+      if modify_args and isinstance(modify_args[0], list):
+        modify_sprites = [m for m in modify_args[0] if isinstance(m, dict)]
+
+      chunk = generate_node(
+        tree_nodes[index],
         tree_nodes,
-        action2_nodes_by_name,
-        action2_by_ref_id,
-        object_new_names,
-    )
-    house_graphics_emitted: set[int] = set()
-
-    # Etap 3.25: powiązanie callbacków produkcji z definicjami branży.
-    # Buduj mapę industry_id -> {production_cargo_ids, acceptance_cargo_ids}
-    # oraz mapę nazwa callbacku produkcji -> industry_id, korzystając z
-    # Action3 dyspozytora (zakres 0x00 = produce_256_ticks lub default).
-    industry_cargos: dict[int, dict[str, list[int] | None]] = {}
-    name_to_industry: dict[str, int] = {}
-    for node in tree_nodes:
-        if node.kind != "Define":
-            continue
-        args: DefineArgs = NodeArguments(node).normalized
-        if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
-            continue
-        industry_id = args.get("id")
-        if not isinstance(industry_id, int) or isinstance(industry_id, bool):
-            continue
-        props_node = NodeArguments(node).raw.get('props')
-        production_cargo_ids: list[int] | None = None
-        acceptance_cargo_ids: list[int] | None = None
-        if isinstance(props_node, ast.Dict):
-            prop_values = {}
-            for key_node, value_node in zip(props_node.keys, props_node.values):
-                if key_node is None:
-                    continue
-                try:
-                    key = ast.literal_eval(key_node)
-                except (ValueError, TypeError):
-                    continue
-                try:
-                    value = ast.literal_eval(value_node)
-                except (ValueError, TypeError):
-                    continue
-                prop_values[str(key)] = value
-        else:
-            prop_values = {}
-        production_value = prop_values.get("production_cargo")
-        acceptance_value = prop_values.get("acceptance_cargo")
-        if production_value is not None:
-            decoded = _decode_industry_cargos(production_value, 2, 2)
-            if decoded is not None:
-                production_cargo_ids = decoded
-        if acceptance_value is not None:
-            decoded = _decode_industry_cargos(acceptance_value, 4, 3)
-            if decoded is not None:
-                acceptance_cargo_ids = decoded
-        new_props = {
-            "production_cargo_ids": production_cargo_ids,
-            "acceptance_cargo_ids": acceptance_cargo_ids,
-        }
-        industry_cargos[industry_id] = _merge_object_properties(
-            industry_cargos.get(industry_id), new_props
-        )
-
-    # Callback-to-industry linkage: build the graph once and memoize one
-    # analysis per node instead of per-Action3 exploration.
-    (
-        callback_diagnostics,
-        industry_to_callback_paths,
-        callback_to_industry_paths,
-        industry_unresolved,
-        name_to_industry,
-        callback_ref_ids,
-    ) = _build_production_callback_links(
-        tree_nodes, action2_nodes_by_name, action2_by_ref_id
-    )
-
-    production_callback_diagnostics = {
-        "callbacks": callback_diagnostics,
-        "industry_to_callback_paths": industry_to_callback_paths,
-        "industry_unresolved": industry_unresolved,
-        "callback_ref_ids": callback_ref_ids,
-    }
-
-    # Etap 3.5: budowa indeksów numerów sprite'ów dla Action 7/9/10.
-    sprite_index = build_sprite_index(tree_nodes)
-    sorted_sprites = sorted_sprite_numbers(tree_nodes)
-    label_sprite_map = build_label_sprite_map(tree_nodes)
-
-    # Etap 3: generowanie NML dla każdego węzła
-    sprite_kinds = {
-        "Action1",
-        "BasicSpriteLayout",
-        "ExtendedSpriteLayout",
-        "SpriteLayout",
-        "ReplaceOldSprites",
-        "FileSprite",
-        "ImageFile",
-    }
-    sprite_ok = 0
-    sprite_fail = 0
-    declared_items: set[tuple[str, str]] = set()
-    node_chunks: dict[int, str] = {}
-
-    logger.info("Rozpoczynam generowanie NML dla %d węzłów", total)
-    progress = Progress(logger, "generating", total=total)
-    consumed_node_indices: set[int] = set()
-    consumed_sprites: set[int] = set()
-
-    index = 1
-    while index <= total:
-        node = tree_nodes[index - 1]
-        node_index = index - 1
-
-        if node_index in consumed_node_indices:
-            index += 1
-            continue
-
-        if node.kind is not None:
-            counts[node.kind] = counts.get(node.kind, 0) + 1
-
-        # Obsługa pary ModifySprites + ExtendedSpriteLayout.
-        if (
-            node.kind == "ModifySprites"
-            and index < total
-            and tree_nodes[index].kind == "ExtendedSpriteLayout"
-        ):
-            modify_args = []
-            for arg in node.call.args:
-                value = _literal(arg)
-                if value is None:
-                    value = ast.unparse(arg)
-                modify_args.append(value)
-
-            modify_sprites: list[dict] | None = None
-            if modify_args and isinstance(modify_args[0], list):
-                modify_sprites = [
-                    m for m in modify_args[0] if isinstance(m, dict)
-                ]
-
-            chunk = generate_node(
-                tree_nodes[index],
-                tree_nodes,
-                switch_callback_contexts,
-                declared_items,
-                cargo_labels=cargo_table_obj,
-                action2_nodes_by_name=action2_nodes_by_name,
-                action2_by_ref_id=action2_by_ref_id,
-                size_config=size_overrides,
-                switch_callback_names=switch_callback_names,
-                object_new_names=object_new_names,
-                switch_naming_diagnostics=switch_naming_diagnostics,
-                sprite_index=sprite_index,
-                sorted_sprites=sorted_sprites,
-                label_sprite_map=label_sprite_map,
-                consumed_sprites=consumed_sprites,
-                node_index=index,
-                consumed_node_indices=consumed_node_indices,
-                industry_cargos=industry_cargos,
-                name_to_industry=name_to_industry,
-                production_callback_diagnostics=production_callback_diagnostics,
-                modify_sprites=modify_sprites,
-                house_graphics_data=house_graphics_data,
-                house_graphics_emitted=house_graphics_emitted,
-            )
-            consumed_node_indices.add(index)
-        # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
-        elif (
-            node.kind == "ModifySprites"
-            and index < total
-            and tree_nodes[index].kind == "ReplaceOldSprites"
-        ):
-            consumed_node_indices.add(index)  # 0-based: skip the paired node
-            chunk = _modify_sprites_replace_pair(
-                node, tree_nodes[index], tree_nodes
-            )
-        else:
-            chunk = generate_node(
-                node,
-                tree_nodes,
-                switch_callback_contexts,
-                declared_items,
-                cargo_labels=cargo_table_obj,
-                action2_nodes_by_name=action2_nodes_by_name,
-                action2_by_ref_id=action2_by_ref_id,
-                size_config=size_overrides,
-                switch_callback_names=switch_callback_names,
-                object_new_names=object_new_names,
-                switch_naming_diagnostics=switch_naming_diagnostics,
-                sprite_index=sprite_index,
-                sorted_sprites=sorted_sprites,
-                label_sprite_map=label_sprite_map,
-                consumed_sprites=consumed_sprites,
-                node_index=node_index,
-                consumed_node_indices=consumed_node_indices,
-                industry_cargos=industry_cargos,
-                name_to_industry=name_to_industry,
-                production_callback_diagnostics=production_callback_diagnostics,
-                house_graphics_data=house_graphics_data,
-                house_graphics_emitted=house_graphics_emitted,
-            )
-            node_chunks[id(node)] = chunk
-        if chunk:
-            chunks.append(chunk)
-
-        if node.kind in sprite_kinds:
-            if chunk and "TODO" not in chunk:
-                sprite_ok += 1
-            else:
-                sprite_fail += 1
-
-        if index % 50 == 0 or index == total:
-            progress.tick(
-                index,
-                f"{node.kind} (name={node.name}) "
-                f"sprites: ok={sprite_ok} failed={sprite_fail}",
-            )
-
-        index += 1
-
-    logger.info("Wygenerowano %d fragmentów NML", len(chunks))
-
-    return _ConversionResult(
-        chunks=chunks,
-        counts=counts,
-        sprite_ok=sprite_ok,
-        sprite_fail=sprite_fail,
-        tree_nodes=tree_nodes,
-        declared_items=declared_items,
-        node_chunks=node_chunks,
+        switch_callback_contexts,
+        declared_items,
+        cargo_labels=cargo_table_obj,
         action2_nodes_by_name=action2_nodes_by_name,
         action2_by_ref_id=action2_by_ref_id,
+        size_config=size_overrides,
         switch_callback_names=switch_callback_names,
         object_new_names=object_new_names,
         switch_naming_diagnostics=switch_naming_diagnostics,
-        house_graphics_data=house_graphics_data,
         sprite_index=sprite_index,
         sorted_sprites=sorted_sprites,
         label_sprite_map=label_sprite_map,
+        consumed_sprites=consumed_sprites,
+        node_index=index,
+        consumed_node_indices=consumed_node_indices,
         industry_cargos=industry_cargos,
         name_to_industry=name_to_industry,
         production_callback_diagnostics=production_callback_diagnostics,
-    )
+        modify_sprites=modify_sprites,
+        house_graphics_data=house_graphics_data,
+        house_graphics_emitted=house_graphics_emitted,
+      )
+      consumed_node_indices.add(index)
+    # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
+    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":
+      consumed_node_indices.add(index)  # 0-based: skip the paired node
+      chunk = _modify_sprites_replace_pair(node, tree_nodes[index], tree_nodes)
+    else:
+      chunk = generate_node(
+        node,
+        tree_nodes,
+        switch_callback_contexts,
+        declared_items,
+        cargo_labels=cargo_table_obj,
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        size_config=size_overrides,
+        switch_callback_names=switch_callback_names,
+        object_new_names=object_new_names,
+        switch_naming_diagnostics=switch_naming_diagnostics,
+        sprite_index=sprite_index,
+        sorted_sprites=sorted_sprites,
+        label_sprite_map=label_sprite_map,
+        consumed_sprites=consumed_sprites,
+        node_index=node_index,
+        consumed_node_indices=consumed_node_indices,
+        industry_cargos=industry_cargos,
+        name_to_industry=name_to_industry,
+        production_callback_diagnostics=production_callback_diagnostics,
+        house_graphics_data=house_graphics_data,
+        house_graphics_emitted=house_graphics_emitted,
+      )
+      node_chunks[id(node)] = chunk
+    if chunk:
+      chunks.append(chunk)
+
+    if node.kind in sprite_kinds:
+      if chunk and "TODO" not in chunk:
+        sprite_ok += 1
+      else:
+        sprite_fail += 1
+
+    if index % 50 == 0 or index == total:
+      progress.tick(
+        index,
+        f"{node.kind} (name={node.name}) sprites: ok={sprite_ok} failed={sprite_fail}",
+      )
+
+    index += 1
+
+  logger.info("Wygenerowano %d fragmentów NML", len(chunks))
+
+  return _ConversionResult(
+    chunks=chunks,
+    counts=counts,
+    sprite_ok=sprite_ok,
+    sprite_fail=sprite_fail,
+    tree_nodes=tree_nodes,
+    declared_items=declared_items,
+    node_chunks=node_chunks,
+    action2_nodes_by_name=action2_nodes_by_name,
+    action2_by_ref_id=action2_by_ref_id,
+    switch_callback_names=switch_callback_names,
+    object_new_names=object_new_names,
+    switch_naming_diagnostics=switch_naming_diagnostics,
+    house_graphics_data=house_graphics_data,
+    sprite_index=sprite_index,
+    sorted_sprites=sorted_sprites,
+    label_sprite_map=label_sprite_map,
+    industry_cargos=industry_cargos,
+    name_to_industry=name_to_industry,
+    production_callback_diagnostics=production_callback_diagnostics,
+  )
 
 
 def _finalize_outputs(
-    output_path: str,
-    result: _ConversionResult,
-    split_dir: str | Path | None,
-    cargo_table_obj: CargoTable | None,
-    size_overrides,
+  output_path: str,
+  result: _ConversionResult,
+  split_dir: str | Path | None,
+  cargo_table_obj: CargoTable | None,
+  size_overrides,
 ) -> None:
-    """Etap 3: finalizacja i zapis wyników.
+  """Etap 3: finalizacja i zapis wyników.
 
-    Zapisuje wygenerowane NML, wypisuje statystyki i wykonuje opcjonalny
-    podział na pliki per-obiekt (--split). Kolejność side-effectów jest
-    zachowana: zapis wyjścia, potem statystyki, potem split.
-    """
-    # Zapisz wyjście
-    header = [
-        "/// Generated by grf2nml-starter",
-        "/// This is a partial conversion. Review every TODO before compiling.",
-        "",
-    ]
-    output = "\n".join(header + result.chunks) + "\n"
-    Path(output_path).write_bytes(output.encode("utf-8"))
+  Zapisuje wygenerowane NML, wypisuje statystyki i wykonuje opcjonalny
+  podział na pliki per-obiekt (--split). Kolejność side-effectów jest
+  zachowana: zapis wyjścia, potem statystyki, potem split.
+  """
+  # Zapisz wyjście
+  header = [
+    "/// Generated by grf2nml-starter",
+    "/// This is a partial conversion. Review every TODO before compiling.",
+    "",
+  ]
+  output = "\n".join(header + result.chunks) + "\n"
+  Path(output_path).write_bytes(output.encode("utf-8"))
 
-    logger.info("Zapisano wynik do: %s", output_path)
-    print(f"Saved: {output_path}")
-    print("Recognized constructs:")
-    for kind, count in sorted(result.counts.items()):
-        print(f"  {kind}: {count}")
-    print(f"Sprites: ok={result.sprite_ok} failed={result.sprite_fail}")
+  logger.info("Zapisano wynik do: %s", output_path)
+  print(f"Saved: {output_path}")
+  print("Recognized constructs:")
+  for kind, count in sorted(result.counts.items()):
+    print(f"  {kind}: {count}")
+  print(f"Sprites: ok={result.sprite_ok} failed={result.sprite_fail}")
 
-    # Opcjonalny podział wygenerowanego PNML na pliki per-obiekt (--split).
-    if split_dir is not None:
-        logger.info("Rozpoczynam podział PNML do katalogu: %s", split_dir)
-        split_ctx = split_module.build_split_context(
-            tree_nodes=result.tree_nodes,
-            action2_nodes_by_name=result.action2_nodes_by_name,
-            action2_by_ref_id=result.action2_by_ref_id,
-            switch_callback_names=result.switch_callback_names,
-            object_new_names=result.object_new_names,
-            switch_naming_diagnostics=result.switch_naming_diagnostics,
-            house_graphics_data=result.house_graphics_data,
-            cargo_labels=cargo_table_obj,
-            size_config=size_overrides,
-            sprite_index=result.sprite_index,
-            sorted_sprites=result.sorted_sprites,
-            label_sprite_map=result.label_sprite_map,
-            industry_cargos=result.industry_cargos,
-            name_to_industry=result.name_to_industry,
-            production_callback_diagnostics=result.production_callback_diagnostics,
-            node_chunks=result.node_chunks,
-        )
-        file_contents = split_module.generate_split_files(result.tree_nodes, split_ctx)
-        all_pnml = split_module.generate_all_pnml(file_contents)
-        if all_pnml:
-            file_contents["all.pnml"] = all_pnml
-        manifest_path = Path(split_dir) / ".grf2nml_split_manifest"
-        previous_manifest: set[str] | None = None
-        if manifest_path.exists():
-            try:
-                previous_manifest = set(
-                    manifest_path.read_text(encoding="utf-8").splitlines()
-                )
-            except OSError:
-                previous_manifest = None
-        generated = split_module.write_split_output(
-            split_dir, file_contents, previous_manifest=previous_manifest
-        )
-        try:
-            manifest_path.write_text(
-                "\n".join(sorted(generated)) + "\n", encoding="utf-8"
-            )
-        except OSError:
-            pass
-        logger.info(
-            "Zapisano %d plików podziału w katalogu: %s",
-            len(file_contents), split_dir,
-        )
+  # Opcjonalny podział wygenerowanego PNML na pliki per-obiekt (--split).
+  if split_dir is not None:
+    logger.info("Rozpoczynam podział PNML do katalogu: %s", split_dir)
+    split_ctx = split_module.build_split_context(
+      tree_nodes=result.tree_nodes,
+      action2_nodes_by_name=result.action2_nodes_by_name,
+      action2_by_ref_id=result.action2_by_ref_id,
+      switch_callback_names=result.switch_callback_names,
+      object_new_names=result.object_new_names,
+      switch_naming_diagnostics=result.switch_naming_diagnostics,
+      house_graphics_data=result.house_graphics_data,
+      cargo_labels=cargo_table_obj,
+      size_config=size_overrides,
+      sprite_index=result.sprite_index,
+      sorted_sprites=result.sorted_sprites,
+      label_sprite_map=result.label_sprite_map,
+      industry_cargos=result.industry_cargos,
+      name_to_industry=result.name_to_industry,
+      production_callback_diagnostics=result.production_callback_diagnostics,
+      node_chunks=result.node_chunks,
+    )
+    file_contents = split_module.generate_split_files(result.tree_nodes, split_ctx)
+    all_pnml = split_module.generate_all_pnml(file_contents)
+    if all_pnml:
+      file_contents["all.pnml"] = all_pnml
+    manifest_path = Path(split_dir) / ".grf2nml_split_manifest"
+    previous_manifest: set[str] | None = None
+    if manifest_path.exists():
+      try:
+        previous_manifest = set(manifest_path.read_text(encoding="utf-8").splitlines())
+      except OSError:
+        previous_manifest = None
+    generated = split_module.write_split_output(split_dir, file_contents, previous_manifest=previous_manifest)
+    try:
+      manifest_path.write_text("\n".join(sorted(generated)) + "\n", encoding="utf-8")
+    except OSError:
+      pass
+    logger.info(
+      "Zapisano %d plików podziału w katalogu: %s",
+      len(file_contents),
+      split_dir,
+    )
 
 
 def convert(
-    input_path: str,
-    output_path: str,
-    log_file: str | None = None,
-    log_level: str = "INFO",
-    cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
-    cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
-    cargo_labels: CargoTable | Mapping[int, str] | None = None,
-    size_config=None,
-    split_dir: str | Path | None = None,
+  input_path: str,
+  output_path: str,
+  log_file: str | None = None,
+  log_level: str = "INFO",
+  cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
+  cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
+  cargo_labels: CargoTable | Mapping[int, str] | None = None,
+  size_config=None,
+  split_dir: str | Path | None = None,
 ) -> None:
-    """Konwertuj plik źródłowy na NML.
+  """Konwertuj plik źródłowy na NML.
 
-    Args:
-        input_path: Ścieżka do pliku wejściowego (wyjście dekompresora GRF).
-        output_path: Ścieżka do pliku wyjściowego NML.
-        log_file: Opcjonalna ścieżka do pliku logu diagnostycznego.
-        log_level: Poziom szczegółowości dla pliku logu (DEBUG, INFO, WARNING).
-        cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
-        cargo_table: Alias dla ``cargotable``.
-        cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
-        size_config: Opcjonalna ścieżka do pliku lub mapa {nazwa: rozmiar},
-            nadpisująca tylko pole ``size`` zmiennych NML.
-    """
-    size_overrides, cargo_table_obj = _prepare_conversion_inputs(
-        log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
-    )
-    result = _convert_impl(input_path, size_overrides, cargo_table_obj)
-    _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)
+  Args:
+      input_path: Ścieżka do pliku wejściowego (wyjście dekompresora GRF).
+      output_path: Ścieżka do pliku wyjściowego NML.
+      log_file: Opcjonalna ścieżka do pliku logu diagnostycznego.
+      log_level: Poziom szczegółowości dla pliku logu (DEBUG, INFO, WARNING).
+      cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
+      cargo_table: Alias dla ``cargotable``.
+      cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
+      size_config: Opcjonalna ścieżka do pliku lub mapa {nazwa: rozmiar},
+          nadpisująca tylko pole ``size`` zmiennych NML.
+  """
+  size_overrides, cargo_table_obj = _prepare_conversion_inputs(
+    log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
+  )
+  result = _convert_impl(input_path, size_overrides, cargo_table_obj)
+  _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)

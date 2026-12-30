@@ -9,4 +9,4 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from grf2nml.main import main
 
 if __name__ == "__main__":
-    main()
+  main()

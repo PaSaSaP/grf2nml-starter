@@ -11,1087 +11,1152 @@ from grf2nml.converter import convert
 
 
 def _run_convert_with_split(source: str, split_dir: str | None = None) -> str:
-    """Run convert on source and return standard output text.
+  """Run convert on source and return standard output text.
 
-    If split_dir is given, also generates split files in that directory.
-    """
-    with tempfile.TemporaryDirectory() as tmp:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        input_path.write_text(source, encoding="utf-8")
-        split_path = Path(tmp) / split_dir if split_dir else None
-        convert(str(input_path), str(output_path), split_dir=str(split_path) if split_path else None)
-        return output_path.read_text(encoding="utf-8")
+  If split_dir is given, also generates split files in that directory.
+  """
+  with tempfile.TemporaryDirectory() as tmp:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    input_path.write_text(source, encoding="utf-8")
+    split_path = Path(tmp) / split_dir if split_dir else None
+    convert(str(input_path), str(output_path), split_dir=str(split_path) if split_path else None)
+    return output_path.read_text(encoding="utf-8")
 
 
 def _read_split_file(split_dir: str, fname: str, tmp_base: str) -> str:
-    path = Path(tmp_base) / split_dir / fname
-    return path.read_text(encoding="utf-8")
+  path = Path(tmp_base) / split_dir / fname
+  return path.read_text(encoding="utf-8")
 
 
 def _switch(
-    name: str,
-    default: str | None,
-    ranges: dict[int, str] | None = None,
-    feature: str = "HOUSE",
+  name: str,
+  default: str | None,
+  ranges: dict[int, str] | None = None,
+  feature: str = "HOUSE",
 ) -> str:
-    range_text = "" if ranges is None else f", ranges={ranges}"
-    default_text = "" if default is None else f", default={default}"
-    return (
-        f"{name} = Switch(feature={feature}, ref_id=240, related_scope=False, "
-        f"code='current_callback'{range_text}{default_text})"
-    )
+  range_text = "" if ranges is None else f", ranges={ranges}"
+  default_text = "" if default is None else f", default={default}"
+  return (
+    f"{name} = Switch(feature={feature}, ref_id=240, related_scope=False, "
+    f"code='current_callback'{range_text}{default_text})"
+  )
 
 
 def _define_multiple(first_id: int, substitutes: list[int]) -> str:
-    count = len(substitutes)
-    props = {
-        "substitute": substitutes,
-        "flags": [8 if index == 0 else 0 for index in range(count)],
-        "population": [140] + [0] * (count - 1),
-        "mail_mult": [22] + [0] * (count - 1),
-        "name": [56328] * count,
-        "min_life": [20] * count,
-        "min_year": [1980] * count,
-    }
-    lines = []
-    lines.append(
-        "DefineMultiple(feature=HOUSE, first_id="
-        + str(first_id)
-        + ", count="
-        + str(count)
-        + ", props={"
-    )
-    for key, value in props.items():
-        lines.append(f"    '{key}': {value},")
-    lines.append("})")
-    return "\n".join(lines)
+  count = len(substitutes)
+  props = {
+    "substitute": substitutes,
+    "flags": [8 if index == 0 else 0 for index in range(count)],
+    "population": [140] + [0] * (count - 1),
+    "mail_mult": [22] + [0] * (count - 1),
+    "name": [56328] * count,
+    "min_life": [20] * count,
+    "min_year": [1980] * count,
+  }
+  lines = []
+  lines.append("DefineMultiple(feature=HOUSE, first_id=" + str(first_id) + ", count=" + str(count) + ", props={")
+  for key, value in props.items():
+    lines.append(f"    '{key}': {value},")
+  lines.append("})")
+  return "\n".join(lines)
 
 
 def _define_house(item_id: int, substitute: int) -> str:
-    return (
-        f"Define(feature=HOUSE, id={item_id}, props={{"
-        f"'substitute': {substitute}, 'population': 140"
-        f"}})"
-    )
+  return f"Define(feature=HOUSE, id={item_id}, props={{'substitute': {substitute}, 'population': 140}})"
 
 
 def _define_industry(industry_id: int) -> str:
-    return (
-        f"Define(feature=INDUSTRY, id={industry_id}, props={{"
-        f"'special_flags': 0, 'production_flags': 1"
-        f"}})"
-    )
+  return f"Define(feature=INDUSTRY, id={industry_id}, props={{'special_flags': 0, 'production_flags': 1}})"
 
 
 def _define_industry_tile(tile_id: int) -> str:
-    return (
-        f"Define(feature=INDUSTRY_TILE, id={tile_id}, props={{"
-        f"'flags': 0"
-        f"}})"
-    )
+  return f"Define(feature=INDUSTRY_TILE, id={tile_id}, props={{'flags': 0}})"
 
 
 def _action3(ids: list[int], default: str, feature: str = "HOUSE") -> str:
-    return f"Action3(feature={feature}, ids={ids}, default={default})"
+  return f"Action3(feature={feature}, ids={ids}, default={default})"
 
 
 class SplitCLITests(unittest.TestCase):
-    """Tests for --split flag and directory handling."""
+  """Tests for --split flag and directory handling."""
 
-    def test_without_split_unchanged(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            input_path = Path(tmp) / "input.py"
-            output_path = Path(tmp) / "output.nml"
-            input_path.write_text(source, encoding="utf-8")
-            convert(str(input_path), str(output_path))
-            without_split = output_path.read_bytes()
+  def test_without_split_unchanged(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path))
+      without_split = output_path.read_bytes()
 
-            output_path2 = Path(tmp) / "output2.nml"
-            convert(str(input_path), str(output_path2), split_dir=str(Path(tmp) / "split"))
-            with_split = output_path2.read_bytes()
+      output_path2 = Path(tmp) / "output2.nml"
+      convert(str(input_path), str(output_path2), split_dir=str(Path(tmp) / "split"))
+      with_split = output_path2.read_bytes()
 
-        self.assertEqual(without_split, with_split)
+    self.assertEqual(without_split, with_split)
 
-    def test_split_creates_directory(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            input_path = Path(tmp) / "input.py"
-            output_path = Path(tmp) / "output.nml"
-            split_dir = Path(tmp) / "new_split_dir"
-            input_path.write_text(source, encoding="utf-8")
-            convert(str(input_path), str(output_path), split_dir=str(split_dir))
-            self.assertTrue(split_dir.is_dir())
+  def test_split_creates_directory(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      split_dir = Path(tmp) / "new_split_dir"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path), split_dir=str(split_dir))
+      self.assertTrue(split_dir.is_dir())
 
-    def test_split_existing_directory(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            input_path = Path(tmp) / "input.py"
-            output_path = Path(tmp) / "output.nml"
-            split_dir = Path(tmp) / "split"
-            split_dir.mkdir()
-            (split_dir / "unrelated.txt").write_text("keep me", encoding="utf-8")
-            input_path.write_text(source, encoding="utf-8")
-            convert(str(input_path), str(output_path), split_dir=str(split_dir))
-            self.assertTrue((split_dir / "unrelated.txt").exists())
-            self.assertEqual((split_dir / "unrelated.txt").read_text(encoding="utf-8"), "keep me")
+  def test_split_existing_directory(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      split_dir = Path(tmp) / "split"
+      split_dir.mkdir()
+      (split_dir / "unrelated.txt").write_text("keep me", encoding="utf-8")
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path), split_dir=str(split_dir))
+      self.assertTrue((split_dir / "unrelated.txt").exists())
+      self.assertEqual((split_dir / "unrelated.txt").read_text(encoding="utf-8"), "keep me")
 
-    def test_split_generates_all_pnml(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            input_path = Path(tmp) / "input.py"
-            output_path = Path(tmp) / "output.nml"
-            split_dir = Path(tmp) / "split"
-            input_path.write_text(source, encoding="utf-8")
-            convert(str(input_path), str(output_path), split_dir=str(split_dir))
-            self.assertTrue((split_dir / "all.pnml").exists())
+  def test_split_generates_all_pnml(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      split_dir = Path(tmp) / "split"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path), split_dir=str(split_dir))
+      self.assertTrue((split_dir / "all.pnml").exists())
 
 
 class SplitHouseTests(unittest.TestCase):
-    """Tests for house splitting."""
+  """Tests for house splitting."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_single_house_in_own_file(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_8.pnml", files)
-            content = files["house_8.pnml"]
-            self.assertIn("item(FEAT_HOUSES, house_8", content)
-            self.assertIn("default: return 10;", content)
-            self.assertIn("switch(FEAT_HOUSES", content)
+  def test_single_house_in_own_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_8.pnml", files)
+      content = files["house_8.pnml"]
+      self.assertIn("item(FEAT_HOUSES, house_8", content)
+      self.assertIn("default: return 10;", content)
+      self.assertIn("switch(FEAT_HOUSES", content)
 
-    def test_house_properties_and_graphics_in_one_file(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            content = files["house_8.pnml"]
-            self.assertIn("substitute: 0;", content)
-            self.assertIn("population: 140;", content)
-            self.assertIn("graphics {", content)
-            self.assertIn("default: return 10;", content)
+  def test_house_properties_and_graphics_in_one_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      content = files["house_8.pnml"]
+      self.assertIn("substitute: 0;", content)
+      self.assertIn("population: 140;", content)
+      self.assertIn("graphics {", content)
+      self.assertIn("default: return 10;", content)
 
-    def test_multi_tile_house_one_file(self) -> None:
-        source = "\n".join([
-            _switch("ref_master", "CB(10)"),
-            _switch("ref_slave", "CB(20)"),
-            _define_multiple(8, [74, 75]),
-            _action3([8], "ref_master"),
-            _action3([9], "ref_slave"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_8.pnml", files)
-            self.assertNotIn("house_9.pnml", files)
-            content = files["house_8.pnml"]
-            self.assertIn("graphics_west: return 20;", content)
-            self.assertIn("substitute: 74;", content)
+  def test_multi_tile_house_one_file(self) -> None:
+    source = "\n".join(
+      [
+        _switch("ref_master", "CB(10)"),
+        _switch("ref_slave", "CB(20)"),
+        _define_multiple(8, [74, 75]),
+        _action3([8], "ref_master"),
+        _action3([9], "ref_slave"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_8.pnml", files)
+      self.assertNotIn("house_9.pnml", files)
+      content = files["house_8.pnml"]
+      self.assertIn("graphics_west: return 20;", content)
+      self.assertIn("substitute: 74;", content)
 
-    def test_slave_no_separate_file(self) -> None:
-        source = "\n".join([
-            _switch("ref_master", "CB(10)"),
-            _switch("ref_slave", "CB(20)"),
-            _define_multiple(8, [7, 8]),
-            _action3([8], "ref_master"),
-            _action3([9], "ref_slave"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertNotIn("house_9.pnml", files)
-            self.assertIn("house_8.pnml", files)
+  def test_slave_no_separate_file(self) -> None:
+    source = "\n".join(
+      [
+        _switch("ref_master", "CB(10)"),
+        _switch("ref_slave", "CB(20)"),
+        _define_multiple(8, [7, 8]),
+        _action3([8], "ref_master"),
+        _action3([9], "ref_slave"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertNotIn("house_9.pnml", files)
+      self.assertIn("house_8.pnml", files)
 
-    def test_multiple_houses_separate_files(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_house(9, 7),
-            _switch("ref_master_8", "CB(10)"),
-            _switch("ref_master_9", "CB(20)"),
-            _action3([8], "ref_master_8"),
-            _action3([9], "ref_master_9"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_8.pnml", files)
-            self.assertIn("house_9.pnml", files)
-            self.assertIn("default: return 10;", files["house_8.pnml"])
-            self.assertIn("default: return 20;", files["house_9.pnml"])
+  def test_multiple_houses_separate_files(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_house(9, 7),
+        _switch("ref_master_8", "CB(10)"),
+        _switch("ref_master_9", "CB(20)"),
+        _action3([8], "ref_master_8"),
+        _action3([9], "ref_master_9"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_8.pnml", files)
+      self.assertIn("house_9.pnml", files)
+      self.assertIn("default: return 10;", files["house_8.pnml"])
+      self.assertIn("default: return 20;", files["house_9.pnml"])
 
 
 class SplitIndustryTests(unittest.TestCase):
-    """Tests for industry splitting."""
+  """Tests for industry splitting."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_single_industry_in_own_file(self) -> None:
-        source = "\n".join([
-            _define_industry(5),
-            _switch("ref_ind", "CB(1)", feature="INDUSTRY"),
-            _action3([5], "ref_ind", feature="INDUSTRY"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("industry_5.pnml", files)
-            content = files["industry_5.pnml"]
-            self.assertIn("item(FEAT_INDUSTRIES, industry_5", content)
+  def test_single_industry_in_own_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry(5),
+        _switch("ref_ind", "CB(1)", feature="INDUSTRY"),
+        _action3([5], "ref_ind", feature="INDUSTRY"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("industry_5.pnml", files)
+      content = files["industry_5.pnml"]
+      self.assertIn("item(FEAT_INDUSTRIES, industry_5", content)
 
-    def test_multiple_industries_separate_files(self) -> None:
-        source = "\n".join([
-            _define_industry(5),
-            _define_industry(6),
-            _switch("ref_ind_5", "CB(1)", feature="INDUSTRY"),
-            _switch("ref_ind_6", "CB(2)", feature="INDUSTRY"),
-            _action3([5], "ref_ind_5", feature="INDUSTRY"),
-            _action3([6], "ref_ind_6", feature="INDUSTRY"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("industry_5.pnml", files)
-            self.assertIn("industry_6.pnml", files)
+  def test_multiple_industries_separate_files(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry(5),
+        _define_industry(6),
+        _switch("ref_ind_5", "CB(1)", feature="INDUSTRY"),
+        _switch("ref_ind_6", "CB(2)", feature="INDUSTRY"),
+        _action3([5], "ref_ind_5", feature="INDUSTRY"),
+        _action3([6], "ref_ind_6", feature="INDUSTRY"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("industry_5.pnml", files)
+      self.assertIn("industry_6.pnml", files)
 
 
 class SplitIndustryTileTests(unittest.TestCase):
-    """Tests for industry tile splitting."""
+  """Tests for industry tile splitting."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_single_industry_tile_in_own_file(self) -> None:
-        source = "\n".join([
-            _define_industry_tile(3),
-            _switch("ref_tile", "CB(1)", feature="INDUSTRY_TILE"),
-            _action3([3], "ref_tile", feature="INDUSTRY_TILE"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("industry_tile_3.pnml", files)
-            content = files["industry_tile_3.pnml"]
-            self.assertIn("item(FEAT_INDUSTRYTILES, industry_tile_3", content)
+  def test_single_industry_tile_in_own_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry_tile(3),
+        _switch("ref_tile", "CB(1)", feature="INDUSTRY_TILE"),
+        _action3([3], "ref_tile", feature="INDUSTRY_TILE"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("industry_tile_3.pnml", files)
+      content = files["industry_tile_3.pnml"]
+      self.assertIn("item(FEAT_INDUSTRYTILES, industry_tile_3", content)
 
-    def test_multiple_industry_tiles_separate_files(self) -> None:
-        source = "\n".join([
-            _define_industry_tile(3),
-            _define_industry_tile(4),
-            _switch("ref_tile_3", "CB(1)", feature="INDUSTRY_TILE"),
-            _switch("ref_tile_4", "CB(2)", feature="INDUSTRY_TILE"),
-            _action3([3], "ref_tile_3", feature="INDUSTRY_TILE"),
-            _action3([4], "ref_tile_4", feature="INDUSTRY_TILE"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("industry_tile_3.pnml", files)
-            self.assertIn("industry_tile_4.pnml", files)
+  def test_multiple_industry_tiles_separate_files(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry_tile(3),
+        _define_industry_tile(4),
+        _switch("ref_tile_3", "CB(1)", feature="INDUSTRY_TILE"),
+        _switch("ref_tile_4", "CB(2)", feature="INDUSTRY_TILE"),
+        _action3([3], "ref_tile_3", feature="INDUSTRY_TILE"),
+        _action3([4], "ref_tile_4", feature="INDUSTRY_TILE"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("industry_tile_3.pnml", files)
+      self.assertIn("industry_tile_4.pnml", files)
 
 
 class SplitSharedTests(unittest.TestCase):
-    """Tests for shared dependencies."""
+  """Tests for shared dependencies."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_two_houses_shared_switch_shared_house(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_house(9, 7),
-            _switch("ref_shared", "CB(10)"),
-            _action3([8], "ref_shared"),
-            _action3([9], "ref_shared"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_house.pnml", files)
-            self.assertIn("switch(FEAT_HOUSES", files["shared_house.pnml"])
-            self.assertIn("house_8.pnml", files)
-            self.assertIn("house_9.pnml", files)
-            self.assertNotIn("switch(FEAT_HOUSES", files["house_8.pnml"])
-            self.assertNotIn("switch(FEAT_HOUSES", files["house_9.pnml"])
+  def test_two_houses_shared_switch_shared_house(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_house(9, 7),
+        _switch("ref_shared", "CB(10)"),
+        _action3([8], "ref_shared"),
+        _action3([9], "ref_shared"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_house.pnml", files)
+      self.assertIn("switch(FEAT_HOUSES", files["shared_house.pnml"])
+      self.assertIn("house_8.pnml", files)
+      self.assertIn("house_9.pnml", files)
+      self.assertNotIn("switch(FEAT_HOUSES", files["house_8.pnml"])
+      self.assertNotIn("switch(FEAT_HOUSES", files["house_9.pnml"])
 
-    def test_two_houses_shared_layout_shared_house(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_house(9, 7),
-            "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ground={0: sprite(0)})",
-            _action3([8], "ref_layout"),
-            _action3([9], "ref_layout"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_house.pnml", files)
+  def test_two_houses_shared_layout_shared_house(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_house(9, 7),
+        "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ground={0: sprite(0)})",
+        _action3([8], "ref_layout"),
+        _action3([9], "ref_layout"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_house.pnml", files)
 
-    def test_two_industries_shared_switch_shared_industry(self) -> None:
-        source = "\n".join([
-            _define_industry(5),
-            _define_industry(6),
-            _switch("ref_shared", "CB(1)", feature="INDUSTRY"),
-            _action3([5], "ref_shared", feature="INDUSTRY"),
-            _action3([6], "ref_shared", feature="INDUSTRY"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_industry.pnml", files)
-            self.assertIn("switch(FEAT_INDUSTRIES", files["shared_industry.pnml"])
+  def test_two_industries_shared_switch_shared_industry(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry(5),
+        _define_industry(6),
+        _switch("ref_shared", "CB(1)", feature="INDUSTRY"),
+        _action3([5], "ref_shared", feature="INDUSTRY"),
+        _action3([6], "ref_shared", feature="INDUSTRY"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_industry.pnml", files)
+      self.assertIn("switch(FEAT_INDUSTRIES", files["shared_industry.pnml"])
 
-    def test_two_industry_tiles_shared_switch_shared_industry_tile(self) -> None:
-        source = "\n".join([
-            _define_industry_tile(3),
-            _define_industry_tile(4),
-            _switch("ref_shared", "CB(1)", feature="INDUSTRY_TILE"),
-            _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
-            _action3([4], "ref_shared", feature="INDUSTRY_TILE"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_industry_tile.pnml", files)
-            self.assertIn("switch(FEAT_INDUSTRYTILES", files["shared_industry_tile.pnml"])
+  def test_two_industry_tiles_shared_switch_shared_industry_tile(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry_tile(3),
+        _define_industry_tile(4),
+        _switch("ref_shared", "CB(1)", feature="INDUSTRY_TILE"),
+        _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
+        _action3([4], "ref_shared", feature="INDUSTRY_TILE"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_industry_tile.pnml", files)
+      self.assertIn("switch(FEAT_INDUSTRYTILES", files["shared_industry_tile.pnml"])
 
-    def test_house_industry_shared_switch_shared(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_industry(5),
-            _switch("ref_shared", "CB(10)"),
-            _action3([8], "ref_shared"),
-            _action3([5], "ref_shared", feature="INDUSTRY"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared.pnml", files)
-            self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
-            self.assertNotIn("switch(FEAT_HOUSES", files.get("shared_house.pnml", ""))
-            self.assertNotIn("switch(FEAT_HOUSES", files.get("shared_industry.pnml", ""))
+  def test_house_industry_shared_switch_shared(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_industry(5),
+        _switch("ref_shared", "CB(10)"),
+        _action3([8], "ref_shared"),
+        _action3([5], "ref_shared", feature="INDUSTRY"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared.pnml", files)
+      self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
+      self.assertNotIn("switch(FEAT_HOUSES", files.get("shared_house.pnml", ""))
+      self.assertNotIn("switch(FEAT_HOUSES", files.get("shared_industry.pnml", ""))
 
-    def test_house_industry_tile_shared_switch_shared(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_industry_tile(3),
-            _switch("ref_shared", "CB(10)"),
-            _action3([8], "ref_shared"),
-            _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared.pnml", files)
-            self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
+  def test_house_industry_tile_shared_switch_shared(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_industry_tile(3),
+        _switch("ref_shared", "CB(10)"),
+        _action3([8], "ref_shared"),
+        _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared.pnml", files)
+      self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
 
-    def test_industry_industry_tile_shared_switch_shared(self) -> None:
-        source = "\n".join([
-            _define_industry(5),
-            _define_industry_tile(3),
-            _switch("ref_shared", "CB(1)", feature="INDUSTRY"),
-            _action3([5], "ref_shared", feature="INDUSTRY"),
-            _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared.pnml", files)
-            self.assertIn("switch(FEAT_INDUSTRIES", files["shared.pnml"])
+  def test_industry_industry_tile_shared_switch_shared(self) -> None:
+    source = "\n".join(
+      [
+        _define_industry(5),
+        _define_industry_tile(3),
+        _switch("ref_shared", "CB(1)", feature="INDUSTRY"),
+        _action3([5], "ref_shared", feature="INDUSTRY"),
+        _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared.pnml", files)
+      self.assertIn("switch(FEAT_INDUSTRIES", files["shared.pnml"])
 
-    def test_all_three_categories_shared_switch_shared(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_industry(5),
-            _define_industry_tile(3),
-            _switch("ref_shared", "CB(10)"),
-            _action3([8], "ref_shared"),
-            _action3([5], "ref_shared", feature="INDUSTRY"),
-            _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared.pnml", files)
-            content = files["shared.pnml"]
-            self.assertIn("switch(FEAT_HOUSES", content)
+  def test_all_three_categories_shared_switch_shared(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_industry(5),
+        _define_industry_tile(3),
+        _switch("ref_shared", "CB(10)"),
+        _action3([8], "ref_shared"),
+        _action3([5], "ref_shared", feature="INDUSTRY"),
+        _action3([3], "ref_shared", feature="INDUSTRY_TILE"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared.pnml", files)
+      content = files["shared.pnml"]
+      self.assertIn("switch(FEAT_HOUSES", content)
 
 
 class SplitIndirectTests(unittest.TestCase):
-    """Tests for indirect dependencies."""
+  """Tests for indirect dependencies."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_indirect_deps_shared_house(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_house(9, 7),
-            _switch("ref_a", "ref_c", feature="HOUSE"),
-            _switch("ref_b", "ref_c", feature="HOUSE"),
-            _switch("ref_c", "CB(10)", feature="HOUSE"),
-            _action3([8], "ref_a"),
-            _action3([9], "ref_b"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_house.pnml", files)
-            content = files["shared_house.pnml"]
-            self.assertIn("switch(FEAT_HOUSES", content)
-            self.assertIn("return 10;", content)
-            self.assertIn("switch(FEAT_HOUSES, SELF, ref_a", files["house_8.pnml"])
-            self.assertIn("switch(FEAT_HOUSES, SELF, ref_b", files["house_9.pnml"])
+  def test_indirect_deps_shared_house(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_house(9, 7),
+        _switch("ref_a", "ref_c", feature="HOUSE"),
+        _switch("ref_b", "ref_c", feature="HOUSE"),
+        _switch("ref_c", "CB(10)", feature="HOUSE"),
+        _action3([8], "ref_a"),
+        _action3([9], "ref_b"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_house.pnml", files)
+      content = files["shared_house.pnml"]
+      self.assertIn("switch(FEAT_HOUSES", content)
+      self.assertIn("return 10;", content)
+      self.assertIn("switch(FEAT_HOUSES, SELF, ref_a", files["house_8.pnml"])
+      self.assertIn("switch(FEAT_HOUSES, SELF, ref_b", files["house_9.pnml"])
 
-    def test_indirect_deps_industry_moves_to_shared(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_house(9, 7),
-            _define_industry(5),
-            _switch("ref_a", "ref_c", feature="HOUSE"),
-            _switch("ref_b", "ref_c", feature="HOUSE"),
-            _switch("ref_c", "CB(10)", feature="HOUSE"),
-            _switch("ref_ind", "ref_c", feature="INDUSTRY"),
-            _action3([8], "ref_a"),
-            _action3([9], "ref_b"),
-            _action3([5], "ref_ind", feature="INDUSTRY"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared.pnml", files)
-            self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
+  def test_indirect_deps_industry_moves_to_shared(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_house(9, 7),
+        _define_industry(5),
+        _switch("ref_a", "ref_c", feature="HOUSE"),
+        _switch("ref_b", "ref_c", feature="HOUSE"),
+        _switch("ref_c", "CB(10)", feature="HOUSE"),
+        _switch("ref_ind", "ref_c", feature="INDUSTRY"),
+        _action3([8], "ref_a"),
+        _action3([9], "ref_b"),
+        _action3([5], "ref_ind", feature="INDUSTRY"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared.pnml", files)
+      self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
 
 
 class SplitGlobalTests(unittest.TestCase):
-    """Tests for global elements without object owner."""
+  """Tests for global elements without object owner."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_global_element_in_shared_pnml(self) -> None:
-        source = "\n".join([
-            _switch("ref_global", "CB(10)"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared.pnml", files)
-            self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
+  def test_global_element_in_shared_pnml(self) -> None:
+    source = "\n".join(
+      [
+        _switch("ref_global", "CB(10)"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared.pnml", files)
+      self.assertIn("switch(FEAT_HOUSES", files["shared.pnml"])
 
 
 class SplitNoDuplicatesTests(unittest.TestCase):
-    """Tests for no duplicates and no lost elements."""
+  """Tests for no duplicates and no lost elements."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_each_element_once(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            all_content = "\n".join(files.values())
-            # The switch definition should appear exactly once
-            switch_count = all_content.count("switch(FEAT_HOUSES, SELF, ref_master")
-            self.assertEqual(switch_count, 1)
+  def test_each_element_once(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      all_content = "\n".join(files.values())
+      # The switch definition should appear exactly once
+      switch_count = all_content.count("switch(FEAT_HOUSES, SELF, ref_master")
+      self.assertEqual(switch_count, 1)
 
-    def test_all_references_resolvable(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            house_content = files["house_8.pnml"]
-            # The graphics block references ref_master which should be in the same file
-            self.assertIn("ref_master", house_content)
-            self.assertIn("switch(FEAT_HOUSES", house_content)
+  def test_all_references_resolvable(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      house_content = files["house_8.pnml"]
+      # The graphics block references ref_master which should be in the same file
+      self.assertIn("ref_master", house_content)
+      self.assertIn("switch(FEAT_HOUSES", house_content)
 
 
 class SplitCycleTests(unittest.TestCase):
-    """Tests for dependency cycles."""
+  """Tests for dependency cycles."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_cycle_completes_without_hang(self) -> None:
-        # A self-referencing switch (cycle) should not cause infinite loop
-        source = "\n".join([
-            _define_house(8, 0),
-            "ref_cycle = Switch(feature=HOUSE, ref_id=240, related_scope=False, "
-            "code='current_callback', ranges={0: ref_cycle}, default=CB(10))",
-            _action3([8], "ref_cycle"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_8.pnml", files)
+  def test_cycle_completes_without_hang(self) -> None:
+    # A self-referencing switch (cycle) should not cause infinite loop
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        "ref_cycle = Switch(feature=HOUSE, ref_id=240, related_scope=False, "
+        "code='current_callback', ranges={0: ref_cycle}, default=CB(10))",
+        _action3([8], "ref_cycle"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_8.pnml", files)
 
 
 class SplitAllPnmlTests(unittest.TestCase):
-    """Tests for all.pnml include ordering."""
+  """Tests for all.pnml include ordering."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_all_pnml_include_order(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            all_content = files["all.pnml"]
-            lines = [l for l in all_content.splitlines() if l.startswith("#include")]
-            # shared.pnml first (may be empty but still included if present)
-            # Object files after shared files
-            object_includes = [l for l in lines if "house_" in l]
-            self.assertTrue(len(object_includes) > 0)
-            self.assertIn('#include "house_8.pnml"', all_content)
+  def test_all_pnml_include_order(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      all_content = files["all.pnml"]
+      lines = [l for l in all_content.splitlines() if l.startswith("#include")]
+      # shared.pnml first (may be empty but still included if present)
+      # Object files after shared files
+      object_includes = [l for l in lines if "house_" in l]
+      self.assertTrue(len(object_includes) > 0)
+      self.assertIn('#include "house_8.pnml"', all_content)
 
-    def test_all_pnml_no_duplicates(self) -> None:
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            all_content = files["all.pnml"]
-            # Each include appears exactly once
-            for fname in files:
-                if fname != "all.pnml":
-                    count = all_content.count(f'#include "{fname}"')
-                    self.assertEqual(count, 1)
+  def test_all_pnml_no_duplicates(self) -> None:
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      all_content = files["all.pnml"]
+      # Each include appears exactly once
+      for fname in files:
+        if fname != "all.pnml":
+          count = all_content.count(f'#include "{fname}"')
+          self.assertEqual(count, 1)
 
 
 class SplitManifestTests(unittest.TestCase):
-    """Tests for stale file cleanup based on manifest."""
+  """Tests for stale file cleanup based on manifest."""
 
-    def test_stale_files_removed_on_rerun(self) -> None:
-        source1 = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        source2 = "\n".join([
-            _define_house(9, 7),
-            _switch("ref_master2", "CB(20)"),
-            _action3([9], "ref_master2"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            input_path = Path(tmp) / "input.py"
-            output_path = Path(tmp) / "output.nml"
-            split_dir = Path(tmp) / "split"
+  def test_stale_files_removed_on_rerun(self) -> None:
+    source1 = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    source2 = "\n".join(
+      [
+        _define_house(9, 7),
+        _switch("ref_master2", "CB(20)"),
+        _action3([9], "ref_master2"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      split_dir = Path(tmp) / "split"
 
-            input_path.write_text(source1, encoding="utf-8")
-            convert(str(input_path), str(output_path), split_dir=str(split_dir))
-            self.assertTrue((split_dir / "house_8.pnml").exists())
+      input_path.write_text(source1, encoding="utf-8")
+      convert(str(input_path), str(output_path), split_dir=str(split_dir))
+      self.assertTrue((split_dir / "house_8.pnml").exists())
 
-            input_path.write_text(source2, encoding="utf-8")
-            convert(str(input_path), str(output_path), split_dir=str(split_dir))
-            # house_8.pnml from previous run should be removed (not in new manifest)
-            self.assertFalse((split_dir / "house_8.pnml").exists())
-            self.assertTrue((split_dir / "house_9.pnml").exists())
+      input_path.write_text(source2, encoding="utf-8")
+      convert(str(input_path), str(output_path), split_dir=str(split_dir))
+      # house_8.pnml from previous run should be removed (not in new manifest)
+      self.assertFalse((split_dir / "house_8.pnml").exists())
+      self.assertTrue((split_dir / "house_9.pnml").exists())
 
 
 class SplitChunkReuseTests(unittest.TestCase):
-    """Tests for chunk reuse from standard generation in split files."""
+  """Tests for chunk reuse from standard generation in split files."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def test_switch_chunk_reused_from_standard_generation(self) -> None:
-        """Switch content in split files matches standard generation output."""
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            # The switch appears in house_8.pnml (single owner -> own file)
-            house_content = files["house_8.pnml"]
-            self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", house_content)
-            self.assertIn("return 10;", house_content)
+  def test_switch_chunk_reused_from_standard_generation(self) -> None:
+    """Switch content in split files matches standard generation output."""
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      # The switch appears in house_8.pnml (single owner -> own file)
+      house_content = files["house_8.pnml"]
+      self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", house_content)
+      self.assertIn("return 10;", house_content)
 
-    def test_switch_in_shared_file_reused(self) -> None:
-        """A switch shared by multiple houses is reused in shared_house.pnml."""
-        source = "\n".join([
-            _define_house(8, 0),
-            _define_house(9, 7),
-            _switch("ref_shared", "CB(10)"),
-            _action3([8], "ref_shared"),
-            _action3([9], "ref_shared"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_house.pnml", files)
-            shared = files["shared_house.pnml"]
-            self.assertIn("switch(FEAT_HOUSES, SELF, ref_shared", shared)
-            self.assertIn("return 10;", shared)
+  def test_switch_in_shared_file_reused(self) -> None:
+    """A switch shared by multiple houses is reused in shared_house.pnml."""
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _define_house(9, 7),
+        _switch("ref_shared", "CB(10)"),
+        _action3([8], "ref_shared"),
+        _action3([9], "ref_shared"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_house.pnml", files)
+      shared = files["shared_house.pnml"]
+      self.assertIn("switch(FEAT_HOUSES, SELF, ref_shared", shared)
+      self.assertIn("return 10;", shared)
 
-    def test_no_node_chunks_fallback(self) -> None:
-        """generate_split_files works without node_chunks (backward compat)."""
-        import grf2nml.split as split_module
-        from grf2nml.parser import Node, parse_file
-        from grf2nml.generator.references import build_action2_maps
-        from grf2nml.generator.action3 import (
-            _collect_switch_callback_names,
-            _collect_object_callback_names,
-            _build_object_new_names,
-            _collect_switch_naming_diagnostics,
-            _build_house_graphics_data,
-        )
+  def test_no_node_chunks_fallback(self) -> None:
+    """generate_split_files works without node_chunks (backward compat)."""
+    import grf2nml.split as split_module
+    from grf2nml.parser import Node, parse_file
+    from grf2nml.generator.references import build_action2_maps
+    from grf2nml.generator.action3 import (
+      _collect_switch_callback_names,
+      _collect_object_callback_names,
+      _build_object_new_names,
+      _collect_switch_naming_diagnostics,
+      _build_house_graphics_data,
+    )
 
-        source = "\n".join([
-            _define_house(8, 0),
-            _switch("ref_master", "CB(10)"),
-            _action3([8], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            input_path = Path(tmp) / "input.py"
-            input_path.write_text(source, encoding="utf-8")
-            tree_nodes = list(parse_file(str(input_path)))
-            switch_callback_names = _collect_switch_callback_names(tree_nodes)
-            object_callback_names = _collect_object_callback_names(tree_nodes)
-            object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
-            switch_naming_diagnostics = _collect_switch_naming_diagnostics(
-                tree_nodes, switch_callback_names, object_new_names
-            )
-            action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
-            house_graphics_data = _build_house_graphics_data(
-                tree_nodes, action2_nodes_by_name, action2_by_ref_id, object_new_names
-            )
-            ctx = split_module.build_split_context(
-                tree_nodes=tree_nodes,
-                action2_nodes_by_name=action2_nodes_by_name,
-                action2_by_ref_id=action2_by_ref_id,
-                switch_callback_names=switch_callback_names,
-                object_new_names=object_new_names,
-                switch_naming_diagnostics=switch_naming_diagnostics,
-                house_graphics_data=house_graphics_data,
-                node_chunks=None,
-            )
-            file_contents = split_module.generate_split_files(tree_nodes, ctx)
-            self.assertIn("house_8.pnml", file_contents)
-            self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", file_contents["house_8.pnml"])
+    source = "\n".join(
+      [
+        _define_house(8, 0),
+        _switch("ref_master", "CB(10)"),
+        _action3([8], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      input_path.write_text(source, encoding="utf-8")
+      tree_nodes = list(parse_file(str(input_path)))
+      switch_callback_names = _collect_switch_callback_names(tree_nodes)
+      object_callback_names = _collect_object_callback_names(tree_nodes)
+      object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
+      switch_naming_diagnostics = _collect_switch_naming_diagnostics(
+        tree_nodes, switch_callback_names, object_new_names
+      )
+      action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
+      house_graphics_data = _build_house_graphics_data(
+        tree_nodes, action2_nodes_by_name, action2_by_ref_id, object_new_names
+      )
+      ctx = split_module.build_split_context(
+        tree_nodes=tree_nodes,
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        switch_callback_names=switch_callback_names,
+        object_new_names=object_new_names,
+        switch_naming_diagnostics=switch_naming_diagnostics,
+        house_graphics_data=house_graphics_data,
+        node_chunks=None,
+      )
+      file_contents = split_module.generate_split_files(tree_nodes, ctx)
+      self.assertIn("house_8.pnml", file_contents)
+      self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", file_contents["house_8.pnml"])
 
 
 class SplitSpritesetTests(unittest.TestCase):
-    """Tests for spriteset classification in --split output."""
+  """Tests for spriteset classification in --split output."""
 
-    def _run(self, source: str, tmp: str) -> dict[str, str]:
-        input_path = Path(tmp) / "input.py"
-        output_path = Path(tmp) / "output.nml"
-        split_dir = Path(tmp) / "split"
-        input_path.write_text(source, encoding="utf-8")
-        convert(str(input_path), str(output_path), split_dir=str(split_dir))
-        files = {}
-        for f in split_dir.iterdir():
-            if f.name.startswith("."):
-                continue
-            files[f.name] = f.read_text(encoding="utf-8")
-        return files
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
 
-    def _spriteset(self, name: str, feature: str = "HOUSE") -> str:
-        return (
-            f"{name} = Action1(feature={feature}, id=0, "
-            f"ground={{'sprite': SpriteRef(id=3981, pal=0, is_global=True)}})"
-        )
+  def _spriteset(self, name: str, feature: str = "HOUSE") -> str:
+    return f"{name} = Action1(feature={feature}, id=0, ground={{'sprite': SpriteRef(id=3981, pal=0, is_global=True)}})"
 
-    def _layout_with_spriteset(self, name: str, spriteset_name: str) -> str:
-        return (
-            f"{name} = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            f"ground={{'sprite': {spriteset_name}(0)}})"
-        )
+  def _layout_with_spriteset(self, name: str, spriteset_name: str) -> str:
+    return f"{name} = BasicSpriteLayout(feature=HOUSE, ref_id=1, ground={{'sprite': {spriteset_name}(0)}})"
 
-    def test_spriteset_single_house_own_file(self) -> None:
-        """Spriteset used by layout of one house goes to house file."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("house_0_sprites"),
-            self._layout_with_spriteset("ref_layout", "house_0_sprites"),
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_0.pnml", files)
-            self.assertIn("source name: house_0_sprites", files["house_0.pnml"])
-            self.assertNotIn("shared_house.pnml", files)
-            self.assertNotIn("shared.pnml", files)
+  def test_spriteset_single_house_own_file(self) -> None:
+    """Spriteset used by layout of one house goes to house file."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("house_0_sprites"),
+        self._layout_with_spriteset("ref_layout", "house_0_sprites"),
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_0.pnml", files)
+      self.assertIn("source name: house_0_sprites", files["house_0.pnml"])
+      self.assertNotIn("shared_house.pnml", files)
+      self.assertNotIn("shared.pnml", files)
 
-    def test_spriteset_two_houses_shared_house(self) -> None:
-        """Spriteset used by layouts of two houses goes to shared_house.pnml."""
-        source = "\n".join([
-            _define_house(0, 0),
-            _define_house(1, 7),
-            self._spriteset("shared_sprites"),
-            self._layout_with_spriteset("ref_layout_0", "shared_sprites"),
-            self._layout_with_spriteset("ref_layout_1", "shared_sprites"),
-            _switch("ref_master_0", "ref_layout_0"),
-            _switch("ref_master_1", "ref_layout_1"),
-            _action3([0], "ref_master_0"),
-            _action3([1], "ref_master_1"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("shared_house.pnml", files)
-            self.assertIn("source name: shared_sprites", files["shared_house.pnml"])
-            # Spriteset must not appear in house files
-            self.assertNotIn(
-                "source name: shared_sprites", files.get("house_0.pnml", "")
-            )
-            self.assertNotIn(
-                "source name: shared_sprites", files.get("house_1.pnml", "")
-            )
+  def test_spriteset_two_houses_shared_house(self) -> None:
+    """Spriteset used by layouts of two houses goes to shared_house.pnml."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        _define_house(1, 7),
+        self._spriteset("shared_sprites"),
+        self._layout_with_spriteset("ref_layout_0", "shared_sprites"),
+        self._layout_with_spriteset("ref_layout_1", "shared_sprites"),
+        _switch("ref_master_0", "ref_layout_0"),
+        _switch("ref_master_1", "ref_layout_1"),
+        _action3([0], "ref_master_0"),
+        _action3([1], "ref_master_1"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_house.pnml", files)
+      self.assertIn("source name: shared_sprites", files["shared_house.pnml"])
+      # Spriteset must not appear in house files
+      self.assertNotIn("source name: shared_sprites", files.get("house_0.pnml", ""))
+      self.assertNotIn("source name: shared_sprites", files.get("house_1.pnml", ""))
 
-    def test_spriteset_single_category_stays_in_object_file(self) -> None:
-        """Spriteset used only by house stays in house file (not shared)."""
-        source = "\n".join([
-            _define_house(0, 0),
-            _define_industry(5),
-            self._spriteset("mixed_sprites", feature="HOUSE"),
-            self._layout_with_spriteset("ref_layout_house", "mixed_sprites"),
-            _switch("ref_master_house", "ref_layout_house"),
-            _action3([0], "ref_master_house"),
-            # Industry Action3 with direct callback (no layout), so spriteset
-            # has only house owner -> house_0.pnml, not shared.pnml.
-            _switch("ref_master_ind", "CB(10)", feature="INDUSTRY"),
-            _action3([5], "ref_master_ind", feature="INDUSTRY"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            # Spriteset used only by house -> house_0.pnml
-            self.assertIn("house_0.pnml", files)
-            self.assertIn("source name: mixed_sprites", files["house_0.pnml"])
-            self.assertNotIn("shared.pnml", files)
+  def test_spriteset_single_category_stays_in_object_file(self) -> None:
+    """Spriteset used only by house stays in house file (not shared)."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        _define_industry(5),
+        self._spriteset("mixed_sprites", feature="HOUSE"),
+        self._layout_with_spriteset("ref_layout_house", "mixed_sprites"),
+        _switch("ref_master_house", "ref_layout_house"),
+        _action3([0], "ref_master_house"),
+        # Industry Action3 with direct callback (no layout), so spriteset
+        # has only house owner -> house_0.pnml, not shared.pnml.
+        _switch("ref_master_ind", "CB(10)", feature="INDUSTRY"),
+        _action3([5], "ref_master_ind", feature="INDUSTRY"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      # Spriteset used only by house -> house_0.pnml
+      self.assertIn("house_0.pnml", files)
+      self.assertIn("source name: mixed_sprites", files["house_0.pnml"])
+      self.assertNotIn("shared.pnml", files)
 
-    def test_spriteset_no_duplicate_in_same_file(self) -> None:
-        """Spriteset used by several layouts of same house appears once."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("house_0_sprites"),
-            self._layout_with_spriteset("ref_layout_a", "house_0_sprites"),
-            self._layout_with_spriteset("ref_layout_b", "house_0_sprites"),
-            _switch("ref_master_a", "ref_layout_a"),
-            _switch("ref_master_b", "ref_layout_b"),
-            _action3([0], "ref_master_a"),
-            _action3([0], "ref_master_b"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_0.pnml", files)
-            content = files["house_0.pnml"]
-            count = content.count("source name: house_0_sprites")
-            self.assertEqual(count, 1)
+  def test_spriteset_no_duplicate_in_same_file(self) -> None:
+    """Spriteset used by several layouts of same house appears once."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("house_0_sprites"),
+        self._layout_with_spriteset("ref_layout_a", "house_0_sprites"),
+        self._layout_with_spriteset("ref_layout_b", "house_0_sprites"),
+        _switch("ref_master_a", "ref_layout_a"),
+        _switch("ref_master_b", "ref_layout_b"),
+        _action3([0], "ref_master_a"),
+        _action3([0], "ref_master_b"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_0.pnml", files)
+      content = files["house_0.pnml"]
+      count = content.count("source name: house_0_sprites")
+      self.assertEqual(count, 1)
 
-    def test_spriteset_indirect_deps_through_switch(self) -> None:
-        """Owner propagates through Action3 → Switch → Layout → Spriteset."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("deep_sprites"),
-            self._layout_with_spriteset("ref_layout", "deep_sprites"),
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            self.assertIn("house_0.pnml", files)
-            self.assertIn("source name: deep_sprites", files["house_0.pnml"])
-            self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", files["house_0.pnml"])
+  def test_spriteset_indirect_deps_through_switch(self) -> None:
+    """Owner propagates through Action3 → Switch → Layout → Spriteset."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("deep_sprites"),
+        self._layout_with_spriteset("ref_layout", "deep_sprites"),
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("house_0.pnml", files)
+      self.assertIn("source name: deep_sprites", files["house_0.pnml"])
+      self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", files["house_0.pnml"])
 
-    def test_spriteset_not_in_both_object_and_shared(self) -> None:
-        """Spriteset appears in exactly one file, never both object and shared."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("exclusive_sprites"),
-            self._layout_with_spriteset("ref_layout", "exclusive_sprites"),
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-            all_files = list(files.keys())
-            spriteset_file = None
-            for fname in all_files:
-                if "source name: exclusive_sprites" in files[fname]:
-                    spriteset_file = fname
-            self.assertIsNotNone(spriteset_file)
-            # Spriteset must not appear in any other file
-            for fname in all_files:
-                if fname != spriteset_file:
-                    self.assertNotIn(
-                        "source name: exclusive_sprites", files[fname]
-                    )
+  def test_spriteset_not_in_both_object_and_shared(self) -> None:
+    """Spriteset appears in exactly one file, never both object and shared."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("exclusive_sprites"),
+        self._layout_with_spriteset("ref_layout", "exclusive_sprites"),
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      all_files = list(files.keys())
+      spriteset_file = None
+      for fname in all_files:
+        if "source name: exclusive_sprites" in files[fname]:
+          spriteset_file = fname
+      self.assertIsNotNone(spriteset_file)
+      # Spriteset must not appear in any other file
+      for fname in all_files:
+        if fname != spriteset_file:
+          self.assertNotIn("source name: exclusive_sprites", files[fname])
 
+  def test_action1_following_deps_no_nameerror(self) -> None:
+    """Action1 followed by ImageFile/FileSprite must not raise NameError
+    in --split mode (compute_dependencies → _action1_following_deps)."""
+    source = "\n".join(
+      [
+        "sprite_a = Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
+        "img_a = ImageFile('resources/a.png')",
+        "g.add(FileSprite(img_a, 5, 5, 16, 16))",
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertTrue(len(files) > 0)
 
-    def test_action1_following_deps_no_nameerror(self) -> None:
-        """Action1 followed by ImageFile/FileSprite must not raise NameError
-        in --split mode (compute_dependencies → _action1_following_deps)."""
-        source = "\n".join([
-            "sprite_a = Action1(feature=HOUSE, id=0, "
-            "ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-            "img_a = ImageFile('resources/a.png')",
-            "g.add(FileSprite(img_a, 5, 5, 16, 16))",
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertTrue(len(files) > 0)
+  def test_action1_with_comment_between_no_nameerror(self) -> None:
+    """Comment between Action1 and FileSprite must be skipped, not break."""
+    source = "\n".join(
+      [
+        "sprite_a = Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
+        "# comment between action1 and sprite",
+        "img_a = ImageFile('resources/a.png')",
+        "g.add(FileSprite(img_a, 5, 5, 16, 16))",
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertTrue(len(files) > 0)
 
-    def test_action1_with_comment_between_no_nameerror(self) -> None:
-        """Comment between Action1 and FileSprite must be skipped, not break."""
-        source = "\n".join([
-            "sprite_a = Action1(feature=HOUSE, id=0, "
-            "ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-            "# comment between action1 and sprite",
-            "img_a = ImageFile('resources/a.png')",
-            "g.add(FileSprite(img_a, 5, 5, 16, 16))",
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertTrue(len(files) > 0)
+  def test_action1_without_name_sprite_ref_deps(self) -> None:
+    """Unnamed Action1 referenced by layout SpriteRef(is_global=False)
+    must resolve via element node identity (else branch at line 461)."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        # Unnamed Action1 — no variable assignment
+        "Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
+        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertTrue(len(files) > 0)
+    self.assertIn("all.pnml", files)
 
-    def test_action1_without_name_sprite_ref_deps(self) -> None:
-        """Unnamed Action1 referenced by layout SpriteRef(is_global=False)
-        must resolve via element node identity (else branch at line 461)."""
-        source = "\n".join([
-            _define_house(0, 0),
-            # Unnamed Action1 — no variable assignment
-            "Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertTrue(len(files) > 0)
-        self.assertIn("all.pnml", files)
+  def test_action1_with_name_sprite_ref_deps(self) -> None:
+    """Named Action1 referenced by layout SpriteRef(is_global=False)
+    must resolve via name (if branch at line 458)."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("house_0_sprites"),
+        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertTrue(len(files) > 0)
+    self.assertIn("all.pnml", files)
 
-    def test_action1_with_name_sprite_ref_deps(self) -> None:
-        """Named Action1 referenced by layout SpriteRef(is_global=False)
-        must resolve via name (if branch at line 458)."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("house_0_sprites"),
-            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertTrue(len(files) > 0)
-        self.assertIn("all.pnml", files)
+  def test_spriteset_only_in_childsprite_goes_to_house_file(self) -> None:
+    """Spriteset used only in childsprite must land in house PNML."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("child_sprites"),
+        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': 123}, "
+        "childsprite={'sprite': child_sprites(0)})",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertIn("house_0.pnml", files)
+    self.assertIn("source name: child_sprites", files["house_0.pnml"])
+    self.assertNotIn("shared_house.pnml", files)
+    self.assertNotIn("shared.pnml", files)
 
-    def test_spriteset_only_in_childsprite_goes_to_house_file(self) -> None:
-        """Spriteset used only in childsprite must land in house PNML."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("child_sprites"),
-            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': 123}, "
-            "childsprite={'sprite': child_sprites(0)})",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertIn("house_0.pnml", files)
-        self.assertIn("source name: child_sprites", files["house_0.pnml"])
-        self.assertNotIn("shared_house.pnml", files)
-        self.assertNotIn("shared.pnml", files)
+  def test_spriteset_only_in_building_goes_to_house_file(self) -> None:
+    """Spriteset used only in building must land in house PNML."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("building_sprites"),
+        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': 123}, "
+        "building={'sprite': building_sprites(0)})",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertIn("house_0.pnml", files)
+    self.assertIn("source name: building_sprites", files["house_0.pnml"])
+    self.assertNotIn("shared_house.pnml", files)
+    self.assertNotIn("shared.pnml", files)
 
-    def test_spriteset_only_in_building_goes_to_house_file(self) -> None:
-        """Spriteset used only in building must land in house PNML."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("building_sprites"),
-            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': 123}, "
-            "building={'sprite': building_sprites(0)})",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertIn("house_0.pnml", files)
-        self.assertIn("source name: building_sprites", files["house_0.pnml"])
-        self.assertNotIn("shared_house.pnml", files)
-        self.assertNotIn("shared.pnml", files)
+  def test_spriteset_in_buildings_list_goes_to_house_file(self) -> None:
+    """Spriteset used in buildings (ExtendedSpriteLayout) must land in house PNML."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("ext_sprites"),
+        "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': 123}, "
+        "buildings=[{'sprite': ext_sprites(0), 'offset': (0, 0, 0), "
+        "'extent': (1, 1, 1)}])",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertIn("house_0.pnml", files)
+    self.assertIn("source name: ext_sprites", files["house_0.pnml"])
+    self.assertNotIn("shared_house.pnml", files)
+    self.assertNotIn("shared.pnml", files)
 
-    def test_spriteset_in_buildings_list_goes_to_house_file(self) -> None:
-        """Spriteset used in buildings (ExtendedSpriteLayout) must land in house PNML."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("ext_sprites"),
-            "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': 123}, "
-            "buildings=[{'sprite': ext_sprites(0), 'offset': (0, 0, 0), "
-            "'extent': (1, 1, 1)}])",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertIn("house_0.pnml", files)
-        self.assertIn("source name: ext_sprites", files["house_0.pnml"])
-        self.assertNotIn("shared_house.pnml", files)
-        self.assertNotIn("shared.pnml", files)
+  def test_different_spritesets_in_different_elements(self) -> None:
+    """Different spritesets in ground and childsprite both go to house file."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("ground_sprites"),
+        self._spriteset("child_sprites"),
+        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': ground_sprites(0)}, "
+        "childsprite={'sprite': child_sprites(0)})",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertIn("house_0.pnml", files)
+    content = files["house_0.pnml"]
+    self.assertIn("source name: ground_sprites", content)
+    self.assertIn("source name: child_sprites", content)
 
-    def test_different_spritesets_in_different_elements(self) -> None:
-        """Different spritesets in ground and childsprite both go to house file."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("ground_sprites"),
-            self._spriteset("child_sprites"),
-            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': ground_sprites(0)}, "
-            "childsprite={'sprite': child_sprites(0)})",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertIn("house_0.pnml", files)
-        content = files["house_0.pnml"]
-        self.assertIn("source name: ground_sprites", content)
-        self.assertIn("source name: child_sprites", content)
-
-    def test_same_spriteset_in_multiple_elements_once(self) -> None:
-        """Same spriteset used in ground and childsprite appears once."""
-        source = "\n".join([
-            _define_house(0, 0),
-            self._spriteset("shared_element_sprites"),
-            "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-            "ground={'sprite': shared_element_sprites(0)}, "
-            "childsprite={'sprite': shared_element_sprites(1)})",
-            _switch("ref_master", "ref_layout"),
-            _action3([0], "ref_master"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            files = self._run(source, tmp)
-        self.assertIn("house_0.pnml", files)
-        content = files["house_0.pnml"]
-        count = content.count("source name: shared_element_sprites")
-        self.assertEqual(count, 1)
+  def test_same_spriteset_in_multiple_elements_once(self) -> None:
+    """Same spriteset used in ground and childsprite appears once."""
+    source = "\n".join(
+      [
+        _define_house(0, 0),
+        self._spriteset("shared_element_sprites"),
+        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': shared_element_sprites(0)}, "
+        "childsprite={'sprite': shared_element_sprites(1)})",
+        _switch("ref_master", "ref_layout"),
+        _action3([0], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+    self.assertIn("house_0.pnml", files)
+    content = files["house_0.pnml"]
+    count = content.count("source name: shared_element_sprites")
+    self.assertEqual(count, 1)
 
 
 if __name__ == "__main__":
-    unittest.main()
+  unittest.main()

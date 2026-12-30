@@ -15,12 +15,12 @@ Ten dokument jest przygotowany wyłącznie jako plan refaktoryzacji. Żaden kod 
 ```python
 @dataclass
 class Node:
-    kind: str
-    name: str | None
-    call: ast.Call
-    line: int
-    source: str
-    sprite_number: int | None = None
+  kind: str
+  name: str | None
+  call: ast.Call
+  line: int
+  source: str
+  sprite_number: int | None = None
 ```
 
 ### Node.args
@@ -29,15 +29,15 @@ Argumenty węzła nie są polami `Node`. Są wyciągane dynamicznie z `node.call
 
 ```python
 def get_arguments(node: Node) -> dict[str, Any]:
-    result = {}
-    for keyword in node.call.keywords:
-        if keyword.arg is None:
-            continue
-        value = _literal(keyword.value)
-        if value is None:
-            value = ast.unparse(keyword.value)
-        result[keyword.arg] = value
-    return result
+  result = {}
+  for keyword in node.call.keywords:
+    if keyword.arg is None:
+      continue
+    value = _literal(keyword.value)
+    if value is None:
+      value = ast.unparse(keyword.value)
+    result[keyword.arg] = value
+  return result
 ```
 
 Zwraca `dict[str, Any]`. Każda wartość to albo literał Pythona (int, str, bytes, list, dict, bool, None), albo tekst źródłowy (wynik `ast.unparse`) gdy wartość nie jest literałem.
@@ -46,12 +46,23 @@ Zwraca `dict[str, Any]`. Każda wartość to albo literał Pythona (int, str, by
 
 ```python
 {
-    "Comment", "ComputeParameters", "Define", "DefineMultiple",
-    "SetDescription", "Action1", "Action3",
-    "BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout",
-    "Switch", "RandomSwitch",
-    "IndustryProductionCallback", "ReplaceOldSprites",
-    "ModifySprites", "FileSprite", "ImageFile",
+  "Comment",
+  "ComputeParameters",
+  "Define",
+  "DefineMultiple",
+  "SetDescription",
+  "Action1",
+  "Action3",
+  "BasicSpriteLayout",
+  "ExtendedSpriteLayout",
+  "SpriteLayout",
+  "Switch",
+  "RandomSwitch",
+  "IndustryProductionCallback",
+  "ReplaceOldSprites",
+  "ModifySprites",
+  "FileSprite",
+  "ImageFile",
 }
 ```
 

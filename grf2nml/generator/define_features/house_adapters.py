@@ -17,40 +17,31 @@ from .house_properties.accepted_cargos import _adapt_house_accepted_cargos
 
 
 def _emit_extra_flags(lines: list[str], value: object) -> None:
-    if isinstance(value, int) and not isinstance(value, bool):
-        if value & 0x01:
-            lines.append(
-                "        // TODO: extra_flags bit 0 (generation only) "
-                "has no NML equivalent"
-            )
-        unmapped = value & ~0x0F
-        if unmapped:
-            lines.append(
-                f"        // TODO: Unmapped extra_flags bits: 0x{unmapped:X}"
-            )
-    else:
-        lines.append(f"        // TODO: Cannot decode extra_flags: {value!r}")
+  if isinstance(value, int) and not isinstance(value, bool):
+    if value & 0x01:
+      lines.append("        // TODO: extra_flags bit 0 (generation only) has no NML equivalent")
+    unmapped = value & ~0x0F
+    if unmapped:
+      lines.append(f"        // TODO: Unmapped extra_flags bits: 0x{unmapped:X}")
+  else:
+    lines.append(f"        // TODO: Cannot decode extra_flags: {value!r}")
 
 
-def _adapt_house_extra_flags(
-    value: object, spec: PropertySpec, context: PropertyContext
-) -> PropertyResult:
-    _lines: list[str] = []
-    _emit_extra_flags(_lines, value)
-    return PropertyResult(lines=tuple(_lines))
+def _adapt_house_extra_flags(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+  _lines: list[str] = []
+  _emit_extra_flags(_lines, value)
+  return PropertyResult(lines=tuple(_lines))
 
 
-def _adapt_house_accepted_cargos(
-    value: object, spec: PropertySpec, context: PropertyContext
-) -> PropertyResult:
-    from ..house_define import _format_house_accepted_cargo_lines
+def _adapt_house_accepted_cargos(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+  from ..house_define import _format_house_accepted_cargo_lines
 
-    lines = _format_house_accepted_cargo_lines(
-        context.values.get("accepted_cargo"),
-        context.values.get("tile_acceptance"),
-        context.values.get("passengers_acceptance"),
-        context.values.get("mail_acceptance"),
-        context.values.get("goods_acceptance"),
-        context.cargo_table,
-    )
-    return PropertyResult(lines=tuple(lines))
+  lines = _format_house_accepted_cargo_lines(
+    context.values.get("accepted_cargo"),
+    context.values.get("tile_acceptance"),
+    context.values.get("passengers_acceptance"),
+    context.values.get("mail_acceptance"),
+    context.values.get("goods_acceptance"),
+    context.cargo_table,
+  )
+  return PropertyResult(lines=tuple(lines))

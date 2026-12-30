@@ -1,47 +1,44 @@
-
 from collections.abc import Callable
 from .train_registry import TRAIN_REGISTRY
 from ..property_specs import PropertyContext, PropertyResult, PropertyValue
 
 
-def _format_train_property(
-    name: str, value: PropertyValue, property_context: PropertyContext
-) -> PropertyResult:
-    spec = TRAIN_REGISTRY.get_property(name)
-    from ..property_handlers import get_handler
+def _format_train_property(name: str, value: PropertyValue, property_context: PropertyContext) -> PropertyResult:
+  spec = TRAIN_REGISTRY.get_property(name)
+  from ..property_handlers import get_handler
 
-    return get_handler(spec.handler).format(value, spec, property_context)
+  return get_handler(spec.handler).format(value, spec, property_context)
 
 
 def get_format_property(
-    property_context: PropertyContext,
+  property_context: PropertyContext,
 ) -> Callable[[str, PropertyValue], PropertyResult]:
 
-    def formatter(name: str, value: PropertyValue) -> PropertyResult:
-        return _format_train_property(name, value, property_context)
+  def formatter(name: str, value: PropertyValue) -> PropertyResult:
+    return _format_train_property(name, value, property_context)
 
-    return formatter
+  return formatter
 
 
 def _value_lines(
-    format_property: Callable[[str, PropertyValue], PropertyResult],
-    name: str,
-    target: str,
-    value: PropertyValue,
+  format_property: Callable[[str, PropertyValue], PropertyResult],
+  name: str,
+  target: str,
+  value: PropertyValue,
 ) -> list[str]:
-    res = format_property(name, value)
-    if res.value is not None:
-        return [f"        {target}: {res.value};"]
-    if res.todo is not None:
-        return [f"        {res.todo}"]
-    return []
+  res = format_property(name, value)
+  if res.value is not None:
+    return [f"        {target}: {res.value};"]
+  if res.todo is not None:
+    return [f"        {res.todo}"]
+  return []
 
 
 def get_property_lines(
-    format_property: Callable[[str, PropertyValue], PropertyResult],
+  format_property: Callable[[str, PropertyValue], PropertyResult],
 ) -> Callable[[str, str, PropertyValue], list[str]]:
 
-    def value_lines(name: str, target: str, value: PropertyValue) -> list[str]:
-        return _value_lines(format_property, name, target, value)
+  def value_lines(name: str, target: str, value: PropertyValue) -> list[str]:
+    return _value_lines(format_property, name, target, value)
 
-    return value_lines
+  return value_lines

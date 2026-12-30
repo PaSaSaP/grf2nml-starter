@@ -15,8 +15,8 @@ from ...project_logging import get_logger
 from ...parser import Node, NodeArguments
 from ..node_args import DefineMultipleArgs
 from .train_helpers import (
-    get_format_property,
-    get_property_lines,
+  get_format_property,
+  get_property_lines,
 )
 
 
@@ -24,235 +24,227 @@ logger = get_logger("defines")
 
 
 def _build_train_header(
-    item_id: object,
-    declared_items: set[tuple[str, str]] | None = None,
+  item_id: object,
+  declared_items: set[tuple[str, str]] | None = None,
 ) -> str:
-    """Przygotowuje nagłówek definicji pociągu."""
-    header = f"item(FEAT_TRAINS, train_{item_id}, {item_id}) {{"
+  """Przygotowuje nagłówek definicji pociągu."""
+  header = f"item(FEAT_TRAINS, train_{item_id}, {item_id}) {{"
 
-    declared_key = ("FEAT_TRAINS", str(item_id))
-    if declared_items is not None:
-        declared_items.add(declared_key)
+  declared_key = ("FEAT_TRAINS", str(item_id))
+  if declared_items is not None:
+    declared_items.add(declared_key)
 
-    return header
+  return header
 
 
 def _emit_standard_train_property(
-    lines: list[str],
-    source_name: str,
-    value: object,
-    property_context: PropertyContext,
+  lines: list[str],
+  source_name: str,
+  value: object,
+  property_context: PropertyContext,
 ) -> None:
-    """Emits a single-source TRAIN property via the registry handler."""
-    from ..property_handlers import get_handler
+  """Emits a single-source TRAIN property via the registry handler."""
+  from ..property_handlers import get_handler
 
-    target_name = source_name
-    try:
-        spec = TRAIN_REGISTRY.get_property(target_name)
-    except KeyError:
-        lines.append(f"        // TODO: Unsupported train property {source_name!r}: {value!r}")
-        return
-    res = get_handler(spec.handler).format(value, spec, property_context)
-    if res.value is not None:
-        lines.append(f"        {target_name}: {res.value};")
-    elif res.todo is not None:
-        lines.append(f"        {res.todo}")
-    else:
-        lines.append(f"        // TODO: Cannot decode {source_name}: {value!r}")
+  target_name = source_name
+  try:
+    spec = TRAIN_REGISTRY.get_property(target_name)
+  except KeyError:
+    lines.append(f"        // TODO: Unsupported train property {source_name!r}: {value!r}")
+    return
+  res = get_handler(spec.handler).format(value, spec, property_context)
+  if res.value is not None:
+    lines.append(f"        {target_name}: {res.value};")
+  elif res.todo is not None:
+    lines.append(f"        {res.todo}")
+  else:
+    lines.append(f"        // TODO: Cannot decode {source_name}: {value!r}")
 
 
 def _emit_introduction_date(
-    lines: list[str],
-    prop_values: dict[str, object],
+  lines: list[str],
+  prop_values: dict[str, object],
 ) -> None:
-    """Emit introduction_date from date_of_introduction (0x00) or long_introduction_date (0x2A)."""
-    long_value = prop_values.get("long_introduction_date")
-    short_value = prop_values.get("date_of_introduction")
-    value = long_value if long_value is not None else short_value
-    is_long = long_value is not None
-    if value is None:
-        return
-    from ..property_handlers import get_handler
-    from ..property_specs import PropertyContext
+  """Emit introduction_date from date_of_introduction (0x00) or long_introduction_date (0x2A)."""
+  long_value = prop_values.get("long_introduction_date")
+  short_value = prop_values.get("date_of_introduction")
+  value = long_value if long_value is not None else short_value
+  is_long = long_value is not None
+  if value is None:
+    return
+  from ..property_handlers import get_handler
+  from ..property_specs import PropertyContext
 
-    spec = TRAIN_REGISTRY.get_property("introduction_date")
-    res = get_handler(spec.handler).format(
-        value, spec, PropertyContext(values=prop_values)
-    )
-    # The introduction_date formatter needs the is_long flag; use the
-    # module-level formatter directly for correct date conversion.
-    from .train_properties.introduction_date import _format_train_introduction_date
+  spec = TRAIN_REGISTRY.get_property("introduction_date")
+  res = get_handler(spec.handler).format(value, spec, PropertyContext(values=prop_values))
+  # The introduction_date formatter needs the is_long flag; use the
+  # module-level formatter directly for correct date conversion.
+  from .train_properties.introduction_date import _format_train_introduction_date
 
-    formatted, todo = _format_train_introduction_date(value, is_long=is_long)
-    if formatted is not None:
-        lines.append(f"        introduction_date: {formatted};")
-    elif todo is not None:
-        lines.append(f"        {todo}")
-    else:
-        lines.append(f"        // TODO: Cannot decode introduction_date: {value!r}")
+  formatted, todo = _format_train_introduction_date(value, is_long=is_long)
+  if formatted is not None:
+    lines.append(f"        introduction_date: {formatted};")
+  elif todo is not None:
+    lines.append(f"        {todo}")
+  else:
+    lines.append(f"        // TODO: Cannot decode introduction_date: {value!r}")
 
 
 def _emit_weight(
-    lines: list[str],
-    prop_values: dict[str, object],
+  lines: list[str],
+  prop_values: dict[str, object],
 ) -> None:
-    """Emit weight combining weight_low (0x16) and weight_high (0x24)."""
-    weight_low = prop_values.get("weight_low")
-    weight_high = prop_values.get("weight_high")
-    if weight_low is None and weight_high is None:
-        return
-    from .train_properties.weight import _format_train_weight
+  """Emit weight combining weight_low (0x16) and weight_high (0x24)."""
+  weight_low = prop_values.get("weight_low")
+  weight_high = prop_values.get("weight_high")
+  if weight_low is None and weight_high is None:
+    return
+  from .train_properties.weight import _format_train_weight
 
-    formatted, todo = _format_train_weight(weight_low, weight_high)
-    if formatted is not None:
-        lines.append(f"        weight: {formatted};")
-    elif todo is not None:
-        lines.append(f"        {todo}")
-    else:
-        lines.append(
-            f"        // TODO: Cannot decode weight: low={weight_low!r}, high={weight_high!r}"
-        )
+  formatted, todo = _format_train_weight(weight_low, weight_high)
+  if formatted is not None:
+    lines.append(f"        weight: {formatted};")
+  elif todo is not None:
+    lines.append(f"        {todo}")
+  else:
+    lines.append(f"        // TODO: Cannot decode weight: low={weight_low!r}, high={weight_high!r}")
 
 
 def _emit_callback_flags(
-    lines: list[str],
-    prop_values: dict[str, object],
+  lines: list[str],
+  prop_values: dict[str, object],
 ) -> None:
-    """Emit callback_flags merging callback_flags (0x1E) and callback_flags_high (0x31)."""
-    flags_low = prop_values.get("callback_flags")
-    flags_high = prop_values.get("callback_flags_high")
-    if flags_low is None and flags_high is None:
-        return
-    from .train_properties.callback_flags import _format_train_callback_flags
+  """Emit callback_flags merging callback_flags (0x1E) and callback_flags_high (0x31)."""
+  flags_low = prop_values.get("callback_flags")
+  flags_high = prop_values.get("callback_flags_high")
+  if flags_low is None and flags_high is None:
+    return
+  from .train_properties.callback_flags import _format_train_callback_flags
 
-    formatted, todo = _format_train_callback_flags(flags_low, flags_high)
-    if formatted is not None:
-        lines.append(f"        callback_flags: {formatted};")
-    elif todo is not None:
-        lines.append(f"        {todo}")
-    else:
-        lines.append(
-            f"        // TODO: Cannot decode callback_flags: low={flags_low!r}, high={flags_high!r}"
-        )
+  formatted, todo = _format_train_callback_flags(flags_low, flags_high)
+  if formatted is not None:
+    lines.append(f"        callback_flags: {formatted};")
+  elif todo is not None:
+    lines.append(f"        {todo}")
+  else:
+    lines.append(f"        // TODO: Cannot decode callback_flags: low={flags_low!r}, high={flags_high!r}")
 
 
 def _emit_track_type(
-    lines: list[str],
-    prop_values: dict[str, object],
+  lines: list[str],
+  prop_values: dict[str, object],
 ) -> None:
-    """Emit track_type from track_type (0x05) or track_type_list (0x34)."""
-    list_value = prop_values.get("track_type_list")
-    single_value = prop_values.get("track_type")
-    value = list_value if list_value is not None else single_value
-    is_list = list_value is not None
-    if value is None:
-        return
-    from .train_properties.track_type import _format_train_track_type
+  """Emit track_type from track_type (0x05) or track_type_list (0x34)."""
+  list_value = prop_values.get("track_type_list")
+  single_value = prop_values.get("track_type")
+  value = list_value if list_value is not None else single_value
+  is_list = list_value is not None
+  if value is None:
+    return
+  from .train_properties.track_type import _format_train_track_type
 
-    formatted, todo = _format_train_track_type(value, is_list=is_list)
-    if formatted is not None:
-        lines.append(f"        track_type: {formatted};")
-    elif todo is not None:
-        lines.append(f"        {todo}")
-    else:
-        lines.append(f"        // TODO: Cannot decode track_type: {value!r}")
+  formatted, todo = _format_train_track_type(value, is_list=is_list)
+  if formatted is not None:
+    lines.append(f"        track_type: {formatted};")
+  elif todo is not None:
+    lines.append(f"        {todo}")
+  else:
+    lines.append(f"        // TODO: Cannot decode track_type: {value!r}")
 
 
 def _emit_train_properties(
-    lines: list[str],
-    prop_values: dict[str, object],
-    group_lines: Mapping[str, list[str]],
-    source_to_groups: Mapping[str, tuple[str, ...]],
-    suppressed_sources: frozenset[str],
-    property_context: PropertyContext,
+  lines: list[str],
+  prop_values: dict[str, object],
+  group_lines: Mapping[str, list[str]],
+  source_to_groups: Mapping[str, tuple[str, ...]],
+  suppressed_sources: frozenset[str],
+  property_context: PropertyContext,
 ) -> None:
-    """Emit TRAIN properties in source order, grouping multi-source properties."""
-    emitted: set[str] = set()
-    for source_name, value in prop_values.items():
-        if source_name in suppressed_sources:
-            continue
-        groups = source_to_groups.get(source_name)
-        if groups is not None:
-            for group_key in groups:
-                if group_key in emitted:
-                    continue
-                lines.extend(group_lines.get(group_key, ()))
-                emitted.add(group_key)
-            continue
-        _emit_standard_train_property(lines, source_name, value, property_context)
+  """Emit TRAIN properties in source order, grouping multi-source properties."""
+  emitted: set[str] = set()
+  for source_name, value in prop_values.items():
+    if source_name in suppressed_sources:
+      continue
+    groups = source_to_groups.get(source_name)
+    if groups is not None:
+      for group_key in groups:
+        if group_key in emitted:
+          continue
+        lines.extend(group_lines.get(group_key, ()))
+        emitted.add(group_key)
+      continue
+    _emit_standard_train_property(lines, source_name, value, property_context)
 
 
 def _generate_train_define(
-    item_id: object,
-    props: list[tuple[str, object]],
-    declared_items: set[tuple[str, str]] | None = None,
-    cargo_labels: CargoTable | Mapping[int, str] | None = None,
+  item_id: object,
+  props: list[tuple[str, object]],
+  declared_items: set[tuple[str, str]] | None = None,
+  cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
-    prop_values = dict(props)
-    table = _coerce_cargo_table(cargo_labels)
-    missing: list[int] = []
-    property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
+  prop_values = dict(props)
+  table = _coerce_cargo_table(cargo_labels)
+  missing: list[int] = []
+  property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
 
-    format_property = get_format_property(property_context)
-    value_lines = get_property_lines(format_property)
+  format_property = get_format_property(property_context)
+  value_lines = get_property_lines(format_property)
 
-    def build_introduction_date() -> list[str]:
-        out: list[str] = []
-        _emit_introduction_date(out, prop_values)
-        return out
+  def build_introduction_date() -> list[str]:
+    out: list[str] = []
+    _emit_introduction_date(out, prop_values)
+    return out
 
-    def build_weight() -> list[str]:
-        out: list[str] = []
-        _emit_weight(out, prop_values)
-        return out
+  def build_weight() -> list[str]:
+    out: list[str] = []
+    _emit_weight(out, prop_values)
+    return out
 
-    def build_callback_flags() -> list[str]:
-        out: list[str] = []
-        _emit_callback_flags(out, prop_values)
-        return out
+  def build_callback_flags() -> list[str]:
+    out: list[str] = []
+    _emit_callback_flags(out, prop_values)
+    return out
 
-    def build_track_type() -> list[str]:
-        out: list[str] = []
-        _emit_track_type(out, prop_values)
-        return out
+  def build_track_type() -> list[str]:
+    out: list[str] = []
+    _emit_track_type(out, prop_values)
+    return out
 
-    group_specs: list[tuple[str, tuple[str, ...], Callable[[], list[str]]]] = [
-        ("introduction_date", ("date_of_introduction", "long_introduction_date"), build_introduction_date),
-        ("weight", ("weight_low", "weight_high"), build_weight),
-        ("callback_flags", ("callback_flags", "callback_flags_high"), build_callback_flags),
-        ("track_type", ("track_type", "track_type_list"), build_track_type),
-    ]
+  group_specs: list[tuple[str, tuple[str, ...], Callable[[], list[str]]]] = [
+    ("introduction_date", ("date_of_introduction", "long_introduction_date"), build_introduction_date),
+    ("weight", ("weight_low", "weight_high"), build_weight),
+    ("callback_flags", ("callback_flags", "callback_flags_high"), build_callback_flags),
+    ("track_type", ("track_type", "track_type_list"), build_track_type),
+  ]
 
-    source_to_groups: dict[str, list[str]] = {}
-    group_lines: dict[str, list[str]] = {}
-    for group_key, sources, builder in group_specs:
-        if any(source in prop_values for source in sources):
-            group_lines[group_key] = builder()
-        for source in sources:
-            source_to_groups.setdefault(source, []).append(group_key)
+  source_to_groups: dict[str, list[str]] = {}
+  group_lines: dict[str, list[str]] = {}
+  for group_key, sources, builder in group_specs:
+    if any(source in prop_values for source in sources):
+      group_lines[group_key] = builder()
+    for source in sources:
+      source_to_groups.setdefault(source, []).append(group_key)
 
-    source_to_groups = {
-        source: tuple(groups) for source, groups in source_to_groups.items()
+  source_to_groups = {source: tuple(groups) for source, groups in source_to_groups.items()}
+  suppressed_sources = frozenset(
+    {
+      "weight_high",
+      "callback_flags_high",
+      "long_introduction_date",
+      "track_type_list",
     }
-    suppressed_sources = frozenset(
-        {
-            "weight_high",
-            "callback_flags_high",
-            "long_introduction_date",
-            "track_type_list",
-        }
-    )
+  )
 
-    header = _build_train_header(item_id, declared_items)
+  header = _build_train_header(item_id, declared_items)
 
-    lines = [header, "    property {"]
-    _emit_train_properties(
-        lines,
-        prop_values,
-        group_lines,
-        source_to_groups,
-        suppressed_sources,
-        property_context,
-    )
-    lines.extend(["    }", "}"])
-    return "\n".join(lines)
+  lines = [header, "    property {"]
+  _emit_train_properties(
+    lines,
+    prop_values,
+    group_lines,
+    source_to_groups,
+    suppressed_sources,
+    property_context,
+  )
+  lines.extend(["    }", "}"])
+  return "\n".join(lines)
