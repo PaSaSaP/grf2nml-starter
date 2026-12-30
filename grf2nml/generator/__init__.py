@@ -125,6 +125,7 @@ from ..parser import Node, NodeArguments, get_positional, parse_file, ParseError
 from .random_switches import generate_random_switch
 from .sprites import (
   generate_action1,
+  generate_generic_sprite_layout,
   generate_replace_old_sprites,
   generate_sprite_layout,
   FileSpriteInfo,

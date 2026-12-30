@@ -60,8 +60,9 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/switches.py` | Switch -> NML switch | `generate_switch()`, comparison-switch optimization, var->64 rewrite, percentage scaling | production |
 | `generator/switch_modify_sprites.py` | ModifySprites -> Switch/RandomSwitch mapping | shared validation/application with separate Switch code (offset 6, sizes 1-4/0x81-0x84) and result (11/21/31) plus RandomSwitch (7/9/11) layouts; size 2 replace and 0x82 add; TODO notes for rejected entries | production |
 | `generator/random_switches.py` | RandomSwitch -> NML random_switch | `generate_random_switch()` | production |
-| `generator/sprites.py` | Sprites/layouts/ActionA facade | Re-exports `generate_action1()`, `generate_replace_old_sprites()`, `generate_sprite_layout()`, `FileSpriteInfo` from `sprite_action1.py`, `sprite_files.py`, `sprite_layout.py`; preserves `from .sprites import ...` paths | production |
-| `generator/sprite_action1.py` | Action1 spritesets | `generate_action1()`, `_Action1Entry`, `_action1_counts`, Action1 index building | production |
+| `generator/sprites.py` | Sprites/layouts/ActionA facade | Re-exports `generate_action1()`, `generate_generic_sprite_layout()`, `generate_replace_old_sprites()`, `generate_sprite_layout()`, `FileSpriteInfo` from `sprite_action1.py`, `sprite_groups.py`, `sprite_files.py`, `sprite_layout.py`; preserves `from .sprites import ...` paths | production |
+| `generator/sprite_action1.py` | Action1 spritesets | `generate_action1()`, `_Action1Entry`, `_action1_counts`, vehicle Action1 set splitting/index building | production |
+| `generator/sprite_groups.py` | GenericSpriteLayout vehicle spritegroups | `generate_generic_sprite_layout()` resolves ent1/ent2 Action1 set IDs to per-set spritesets and emits loaded/loading fields | production |
 | `generator/sprite_files.py` | FileSprite / ReplaceOldSprites | `generate_replace_old_sprites()`, `FileSpriteInfo`, `_file_sprite_info`, `_image_file_paths`, `_render_file_sprite`, `_sprite_helpers` | production |
 | `generator/variables.py` | Var spec -> NML var/getbits | `_format_var_inner()`, `_format_var_expression()`, VA2/Action2 table lookup, persistent/temp/parameter storage reads | production |
 | `generator/expressions.py` | Expression formatting | `_format_switch_expression()`, `_format_contextual_constant()`, `_format_expression_constants()`, pseudo-operator handling | production |
@@ -105,6 +106,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_split.py` | `--split` output chunking (per-owner chunks + manifest); standard output byte-identical without `--split` |
 | `test_defines.py` | Define -> item/property (incl. industry tiles, cargo acceptance) |
 | `test_expressions.py` | Switch expression formatting |
+| `test_action1_generic_layout.py` | Vehicle Action1 per-set spritesets, GenericSpriteLayout ent1/ent2 resolution, first_set, multiple sets per field, single-set naming, incomplete/invalid counts, multiple Action1 association |
 | `test_ground_sprites.py` | Ground sprite references |
 | `test_logging.py` | Logging setup |
 | `test_object_naming.py` | Callback-qualified object renaming |
@@ -207,7 +209,7 @@ flowchart TD
 
 ### 2.7 Module companions (split)
 
-Large modules were split into companion modules while preserving the public API via re-exports; generated NML output is byte-identical. Companions: `callback_graph.py` (callback analysis, from converter.py), `generator/action3_analysis.py` (Action3 analysis/naming, from action3.py), `generator/expressions_internal.py` (expression leaf helpers, from expressions.py), `generator/defines_compute.py` (compute-parameter/GRM helpers, from defines.py). Sprite code was split into `generator/sprite_action1.py` (Action1 spritesets), `generator/sprite_files.py` (FileSprite/ReplaceOldSprites), and `generator/sprite_layout.py` (sprite layouts), re-exported through the `generator/sprites.py` facade. Companions are self-contained (no import back into the original module).
+Large modules were split into companion modules while preserving the public API via re-exports; generated NML output is byte-identical. Companions: `callback_graph.py` (callback analysis, from converter.py), `generator/action3_analysis.py` (Action3 analysis/naming, from action3.py), `generator/expressions_internal.py` (expression leaf helpers, from expressions.py), `generator/defines_compute.py` (compute-parameter/GRM helpers, from defines.py). Sprite code was split into `generator/sprite_action1.py` (Action1 spritesets/set splitting), `generator/sprite_groups.py` (vehicle GenericSpriteLayout spritegroups), `generator/sprite_files.py` (FileSprite/ReplaceOldSprites), and `generator/sprite_layout.py` (sprite layouts), re-exported through the `generator/sprites.py` facade. Companions are self-contained (no import back into the original module).
 
 ---
 
@@ -228,7 +230,8 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | Action0 house building flags (property 09) | `defines.py` `_format_house_building_flags` | `building_flags: bitmask(...)` | Named flags HOUSE_FLAG_NOT_SLOPED/ANIMATE/CHURCH/STADIUM (bits 1,5,6,7); size bits (0x01/0x04/0x08/0x10) excluded, go to item() 4th arg via substitute; undocumented bits -> TODO; no flags -> property omitted. |
 | Action0 house probability (property 18) | `defines.py` `_format_house_probability` | `probability: <float>` | NewGRF byte value divided by 16.0, emitted as float (e.g. 32 -> 2.0, 1 -> 0.0625); no clamping/rounding; HOUSE only. |
 | Action0 generic property map (substitute_type, land_shape_flags, anim_speed, cb25_triggers, flags) | `defines.py` via `DEFINE_PROPERTY_MAP` | `substitute`, `land_shape_flags`, `animation_speed`, `animation_triggers`, `special_flags` | One-to-one only; unknown props -> TODO. |
-| Action1 (set_count, sprite_count, first_set, FileSprite helpers) | `generator/sprite_action1.py` `generate_action1()` | `spriteset(name, default_file) { [x,y,w,h,xofs,yofs,flags,file,mask] }` | Implemented for 8bpp ZOOM_NORMAL only; others -> TODO. |
+| Action1 (set_count, sprite_count, first_set, FileSprite helpers) | `generator/sprite_action1.py` `generate_action1()` | `spriteset(name, default_file) { [x,y,w,h,xofs,yofs,flags,file,mask] }` | Implemented for 8bpp ZOOM_NORMAL only; others -> TODO. Vehicle Action1 with set_count>1 splits FileSprites in source order into per-set spritesets named `{stem}_{set_id}_sprites` and respects first_set; single-set/non-vehicle Action1 keeps the old single-spriteset behavior. Incomplete/invalid counts emit TODO without partial spritesets. |
+| GenericSpriteLayout (vehicle, ref_id, ent1/ent2) | `generator/sprite_groups.py` `generate_generic_sprite_layout()` | `spritegroup name { loaded: ...; loading: ...; }` | Implemented for vehicle Action1 sets; ent1 maps to loaded and ent2 to loading, including multiple set IDs/arrays. Missing, incomplete, or non-vehicle layouts emit TODO. |
 | SpriteRef (id, is_global, pal, use_recolour, always_transparent, no_transparent) | `generator/sprite_layout.py` `_sprite_ref_output()` | sprite name or `GROUNDSPRITE_*` + `recolour_mode`/`palette`/`always_draw` | Implemented; non-global refs resolved to preceding Action1 spriteset. |
 | Basic/Extended SpriteLayout (ground, building/buildings) | `generator/sprite_layout.py` `generate_sprite_layout()` | `spritelayout name { ground {…} building {…} }` | Implemented; offset/extent only for building; pixel_offset only for childsprite. |
 | ReplaceOldSprites / ModifySprites (offset==3) | `sprites.py` `generate_replace_old_sprites()` + `converter._modify_sprites_replace_pair()` + `switch_modify_sprites.py` | `replace name(first_sprite, file) { … }` / `alternative_sprites(name, zoom, depth, file) { … }` | Implemented for normal 8bpp base sets; alternative zoom/depth groups attached. A following `PaletteRemap` emits a `recolour_sprite` in the named replace block (palette-only or with base FileSprites, plain `PaletteRemap` included); sprite ID 0 is valid; ModifySprites offset==3 uses `param[0x{num:02X}]` directly (no -1). When immediately followed by `Switch`/`RandomSwitch`, entries use the action-specific layout: Switch code at offset `6` (sizes 1-4 or add variants `0x81`-`0x84`) and result offsets `11, 21, 31, ...` with default after all ranges; RandomSwitch group offsets `7, 9, 11, 13, ...` with no default and no code field. Switch result entries must match an existing field and have `size` 2 (replace) or `0x82`/130 (size 2 plus add); code entries use sizes 1-4 or add variants. Valid entries use `param[...]`/`getbits(...)` or `original + param[...]`/`original + getbits(...)`; invalid entries are skipped with a TODO and do not shift other mappings. |
@@ -249,7 +252,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 - **Feature names**: `FEATURE_NAMES` (`generator/constants.py:8`) maps source feature strings (`TRAIN`, `INDUSTRY`, `CARGO`, …) to `FEAT_*` NML identifiers. `ACTION3_FEATURE_NAMES` maps numeric Action3 feature IDs to `FEAT_*`.
 - **Item naming**: generic `Define` -> `item_{id}`; industry tiles -> `industry_tile_{id}`; industries -> `industry_{id}`; railtypes -> `railtype_{id}`.
 - **Switch naming**: `switch_{feature.lower()}_{line}` unless renamed by `_build_object_new_names()` (callback-qualified `cb_{cb}_{type}_{abbrev}_{name}`).
-- **SpriteSet naming**: derived from FileSprite filename stem (`{stem}_sprites`).
+- **SpriteSet naming**: `{stem}_sprites` for single-set/non-vehicle Action1; vehicle multi-set Action1 uses `{stem}_{set_id}_sprites` with actual set IDs from first_set.
 - **SpriteLayout naming**: node name or `sprite_layout_{ref_id|line}`.
 - **Duplicate declaration guard**: `declare_items` set prevents re-emitting `item(..., id)` header for the same `(feature, id)`; subsequent references use the two-arg form `item(feature, name)`.
 
@@ -435,7 +438,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 1085 tests, 1237 subtests pass (as of this writing; includes `test_split.py` and `test_modify_sprites_switch.py`).
+- 1092 tests, 1239 subtests pass (as of this writing; includes `test_split.py`, `test_action1_generic_layout.py`, and `test_modify_sprites_switch.py`).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
 - Coverage is strongest for: defines (industry/industry-tile/train/house/railtype), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
 - Weak or absent coverage for: Action3 cargo-specific paths, some Action0 feature defines, end-to-end NML compilation, round-trip fidelity.

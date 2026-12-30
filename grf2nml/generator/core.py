@@ -37,7 +37,6 @@ from .sprites import (
   generate_action1,
   generate_replace_old_sprites,
   generate_sprite_layout,
-  generate_spriteset_for_layout,
 )
 from .switches import generate_switch
 
@@ -414,9 +413,9 @@ def _handle_label(node: Node, ctx: NodeBuildContext, node_sprite) -> str:
 
 
 def _handle_generic_sprite_layout(node: Node, ctx: NodeBuildContext) -> str:
-  from .sprites import generate_spriteset_for_layout
+  from .sprite_groups import generate_generic_sprite_layout
 
-  return generate_spriteset_for_layout(node, ctx.all_nodes)
+  return generate_generic_sprite_layout(node, ctx.all_nodes)
 
 
 def generate_node(
