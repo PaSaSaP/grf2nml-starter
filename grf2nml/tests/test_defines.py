@@ -12,6 +12,14 @@ from grf2nml.generator import (
 )
 from grf2nml.main import convert
 
+def convert_source(source: str) -> str:
+    with TemporaryDirectory() as directory:
+        input_path = Path(directory) / "input.py"
+        output_path = Path(directory) / "output.nml"
+        input_path.write_text(source, encoding="utf-8")
+        convert(str(input_path), str(output_path))
+        return output_path.read_text(encoding="utf-8")
+
 
 def make_define(source: str) -> Node:
     call = ast.parse(source).body[0].value
@@ -447,3 +455,36 @@ class SetDescriptionTests(unittest.TestCase):
         self.assertNotIn("TODO", output)
         self.assertNotIn("string(STR_GRF_NAME)", output)
         self.assertNotIn("string(STR_GRF_DESCRIPTION)", output)
+
+class ClimatePropertiesTests(unittest.TestCase):
+    """Regresyjne testy właściwości klimatycznych TRAIN i HOUSE."""
+
+    def test_train_climates_available_no_climate(self) -> None:
+        output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0})")
+        self.assertIn("climates_available: 0x0;", output)
+
+    def test_train_climates_available_all(self) -> None:
+        output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0x0F})")
+        self.assertIn("climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPICAL, CLIMATE_TOYLAND);", output)
+
+    def test_train_climates_available_subset(self) -> None:
+        output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0x05})")
+        self.assertIn("climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_TROPICAL);", output)
+
+    def test_house_availability_mask_no_climate(self) -> None:
+        output = convert_source(
+            "Define(feature=HOUSE, id=8, props={'substitute': 0, 'population': 140, 'availability_mask': 0x000F})"
+        )
+        self.assertIn("availability_mask: [bitmask(TOWNZONE_EDGE, TOWNZONE_OUTSKIRT, TOWNZONE_OUTER_SUBURB, TOWNZONE_INNER_SUBURB), 0];", output)
+
+    def test_house_availability_mask_all_climates(self) -> None:
+        output = convert_source(
+            "Define(feature=HOUSE, id=8, props={'substitute': 0, 'population': 140, 'availability_mask': 0xF00F})"
+        )
+        self.assertIn("availability_mask: [bitmask(TOWNZONE_EDGE, TOWNZONE_OUTSKIRT, TOWNZONE_OUTER_SUBURB, TOWNZONE_INNER_SUBURB), bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, CLIMATE_TOYLAND)];", output)
+
+    def test_define_multiple_train_invalid_count_climates(self) -> None:
+        output = convert_source(
+            "DefineMultiple(feature=TRAIN, first_id=0, count=116, props={'climates_available': [0, 0]})"
+        )
+        self.assertIn("TODO: DefineMultiple property 'climates_available' has invalid length", output)
