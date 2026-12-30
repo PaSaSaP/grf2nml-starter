@@ -92,6 +92,30 @@ class RailtypeTableDefineTests(unittest.TestCase):
     self.assertNotIn("railtypetable {", output)
 
 
+class RailtypeTableEntryFormattingTests(unittest.TestCase):
+  """railtype_table literals are formatted per byte, not as whole-entry hex."""
+
+  def test_define_railtype_table_mixed_bytes_keep_ascii_literal(self):
+    output = _convert("Define(feature=GLOBAL_VAR, id=0, props={'railtype_table': [b'A\\xFFB\\x00']})")
+    self.assertIn('    "A\\FFB\\00"\n', output)
+    self.assertNotIn('    "\\41\\FF\\42\\00"', output)
+    self.assertNotIn("// TODO", output)
+
+  def test_define_multiple_railtype_table_mixed_bytes_keep_ascii_literal(self):
+    output = _convert(_railtype_define_multiple("[b'A\\xFFB\\x00', b'C\\x01']"))
+    self.assertIn('    "A\\FFB\\00",\n', output)
+    self.assertIn('    "C\\01"\n', output)
+    self.assertNotIn('    "\\41\\FF\\42\\00"', output)
+
+  def test_define_railtype_table_non_ascii_bytes_quoted_hex(self):
+    output = _convert("Define(feature=GLOBAL_VAR, id=0, props={'railtype_table': [b'RAIL\\xff']})")
+    self.assertIn('    "RAIL\\FF"\n', output)
+
+  def test_define_railtype_table_ascii_control_bytes_hex(self):
+    output = _convert("Define(feature=GLOBAL_VAR, id=0, props={'railtype_table': [b'ALA\\x00']})")
+    self.assertIn('    "ALA\\00"\n', output)
+
+
 class RailtypeTableModifySpritesTests(unittest.TestCase):
   def test_modify_sprites_whole_entry(self) -> None:
     output = _convert(

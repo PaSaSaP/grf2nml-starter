@@ -12,7 +12,7 @@ from typing import Any
 from ..cargotable import CargoTable
 from .basecost import BASECOST_BASE_OFFSET, BASECOST_ENTRY_SIZE, format_basecost_block
 from .comments import _mark_generator_comments
-from .define_utils import _format_nml_text
+from .define_utils import _format_nml_text, format_entry_string
 from .global_var_table import (
   TableEntry,
   apply_modify_sprites,
@@ -23,18 +23,18 @@ from .global_var_table import (
 def _build_cargotable_block(entries: list[Any]) -> str:
   """Builds an NML ``cargotable { ... }`` block from evaluated entries.
 
-  Entries may be ``bytes`` (decoded latin-1), ``str`` or any other value
-  stringified with ``str()``.
+  String entries (``bytes``/``str``) are formatted per byte with
+  ``format_entry_string``: printable ASCII stays literal and every other byte
+  becomes a ``\\XX`` hex escape.  Non-string values are stringified and quoted
+  with the legacy helper.
   """
   lines = ["cargotable {"]
   for entry in entries:
-    if isinstance(entry, bytes):
-      text = entry.decode("latin-1")
-    elif isinstance(entry, str):
-      text = entry
+    if isinstance(entry, (bytes, str)):
+      text = format_entry_string(entry)
     else:
-      text = str(entry)
-    lines.append(f"    {_format_nml_text(text)},")
+      text = _format_nml_text(str(entry))
+    lines.append(f"    {text},")
   lines[-1] = lines[-1].removesuffix(",")
   lines.append("}")
   return "\n".join(lines) + "\n"

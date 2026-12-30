@@ -44,3 +44,62 @@ def _format_nml_text(text: str | bytes) -> str:
   text = text.replace("\r", "\\n")
   text = text.replace("\n", "\\n")
   return '"' + text + '"'
+
+
+def is_ascii_identifier(value: bytes | str) -> bool:
+  """Returns True when value is a pure-ASCII printable NML identifier.
+
+  Non-ASCII bytes are never treated as identifiers, so they are formatted
+  with hex escapes by ``format_entry_string`` instead.
+  """
+  if isinstance(value, str):
+    try:
+      data = value.encode("latin-1")
+    except UnicodeEncodeError:
+      return False
+  else:
+    data = value
+  if not data:
+    return False
+  first = data[0]
+  if not (0x41 <= first <= 0x5A or 0x61 <= first <= 0x7A or first == 0x5F):
+    return False
+  return all(
+    0x41 <= byte <= 0x5A
+    or 0x61 <= byte <= 0x7A
+    or 0x30 <= byte <= 0x39
+    or byte == 0x5F
+    for byte in data[1:]
+  )
+
+
+def format_entry_string(value: bytes | str) -> str:
+  """Format a table entry as an NML string with per-byte ASCII/hex escapes.
+
+  Printable ASCII bytes (0x20-0x7E) are written directly, except the NML
+  string delimiter characters quote and backslash, which are escaped.
+  Every other byte is written as a two-digit uppercase hex escape (``\\XX``),
+  so only the non-printable bytes are escaped and the original order and
+  byte values are preserved.
+  """
+  if isinstance(value, str):
+    try:
+      data = value.encode("latin-1")
+    except UnicodeEncodeError:
+      return _format_nml_text(value)
+  else:
+    data = value
+
+  parts: list[str] = []
+  for byte in data:
+    if 0x20 <= byte <= 0x7E:
+      char = chr(byte)
+      if char == '"':
+        parts.append('\\"')
+      elif char == "\\":
+        parts.append("\\\\")
+      else:
+        parts.append(char)
+    else:
+      parts.append(f"\\{byte:02X}")
+  return '"' + "".join(parts) + '"'

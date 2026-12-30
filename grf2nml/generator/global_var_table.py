@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .define_utils import _format_nml_text
+from .define_utils import format_entry_string, is_ascii_identifier
 
 # GRF global settings property 0x12 is the railtype translation table; its
 # entries are DWords.  The existing basecode mechanism uses the property
@@ -128,21 +128,11 @@ def apply_modify_sprites(
   return TableModificationResult(entries=tuple(entries), unmatched_offsets=tuple(unmatched))
 
 
-def _is_identifier(text: str) -> bool:
-  """Returns True when text is a valid NML identifier."""
-  if not text:
-    return False
-  if not (text[0].isalpha() or text[0] == "_"):
-    return False
-  return all(character.isalnum() or character == "_" for character in text[1:])
-
-
 def format_railtype_entry(value: bytes | str) -> str:
   """Formats a railtype label as an NML identifier or quoted string."""
-  text = value.decode("latin-1") if isinstance(value, bytes) else value
-  if _is_identifier(text):
-    return text
-  return _format_nml_text(text)
+  if is_ascii_identifier(value):
+    return value.decode("latin-1") if isinstance(value, bytes) else value
+  return format_entry_string(value)
 
 
 def _describe_entry_modifications(

@@ -426,6 +426,53 @@ class GlobalVarCargoTableDefineMultipleTests(unittest.TestCase):
     self.assertIn("PR_BUILD_VEHICLE_WAGON: param[0x7C];", output)
 
 
+class GlobalVarCargoTableEntryFormattingTests(unittest.TestCase):
+  """cargo_table literals are formatted per byte, not as whole-entry hex."""
+
+  def _convert(self, source: str) -> str:
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+      input_path = Path(directory) / "cargo.py"
+      output_path = Path(directory) / "output.nml"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path))
+      return output_path.read_text(encoding="utf-8")
+
+  def _cargotable_single_entry(self, entry_source: str) -> str:
+    return self._convert(f"Define(feature=GLOBAL_VAR, id=0, props={{'cargo_table': [{entry_source}]}})")
+
+  def test_define_single_global_var_cargo_table_control_bytes_are_hex(self):
+    output = self._cargotable_single_entry("b'\\x00\\x01\\x02\\x03'")
+    self.assertIn('    "\\00\\01\\02\\03"\n', output)
+
+  def test_define_single_global_var_cargo_table_mixed_bytes_keep_ascii_literal(self):
+    output = self._cargotable_single_entry("b'A\\xFFB\\x00'")
+    self.assertIn('    "A\\FFB\\00"\n', output)
+    self.assertNotIn('    "\\41\\FF\\42\\00"', output)
+
+  def test_define_single_global_var_cargo_table_ascii_prefix_not_fully_hex(self):
+    output = self._cargotable_single_entry("b'ALA\\x00'")
+    self.assertIn('    "ALA\\00"\n', output)
+    self.assertNotIn('    "\\41\\4C\\41\\00"', output)
+
+  def test_define_single_global_var_cargo_table_non_ascii_str_is_hex(self):
+    output = self._cargotable_single_entry("'ALA\\xff'")
+    self.assertIn('    "ALA\\FF"\n', output)
+
+  def test_define_single_global_var_cargo_table_escapes_quote_and_backslash(self):
+    output = self._cargotable_single_entry(repr(b'A"B\\C'))
+    self.assertIn('    "A\\"B\\\\C"\n', output)
+
+  def test_define_multiple_global_var_cargo_table_mixed_bytes(self):
+    output = self._convert(
+      "DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=1, props={'cargo_table': [b'A\\xFFB\\x00']})"
+    )
+    self.assertIn('    "A\\FFB\\00"\n', output)
+    self.assertNotIn("// TODO", output)
+
+
 def make_error_message(source: str) -> Node:
   call = ast.parse(source).body[0].value
   return Node("ErrorMessage", None, call, 1, source)
