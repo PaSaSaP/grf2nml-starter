@@ -7,7 +7,6 @@ tylko odczytują literały i przetwarzają reprezentację składniową.
 import ast
 import json
 import re
-from typing import Any
 
 from ..cargotable import CargoTable, resolve_cargo_label
 
@@ -343,17 +342,17 @@ def _decode_action2_parameter(
 # Re-export for convenience (kept as a single public surface).
 __all__ = [
   "_ast_integer",
-  "_integer_expression",
+  "_decode_action2_parameter",
   "_expression_value",
-  "_literal_integer",
-  "_parse_integer_literal",
+  "_find_call_end",
   "_format_register_address",
+  "_integer_expression",
+  "_known_expression_bitmask",
+  "_literal_integer",
+  "_matching_delimiter",
+  "_parse_integer_literal",
   "_parse_packed_tile_offset",
   "_signed_byte",
-  "_find_call_end",
-  "_matching_delimiter",
   "_split_expression_arguments",
   "_split_top_level_operator",
-  "_known_expression_bitmask",
-  "_decode_action2_parameter",
 ]

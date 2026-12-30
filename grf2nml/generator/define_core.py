@@ -16,38 +16,27 @@ Feature-specific generators live in separate modules:
 """
 
 import ast
-import logging
-from typing import Mapping
+from collections.abc import Mapping
 
 from ..cargotable import CargoTable, _coerce_cargo_table
 from .ast_helpers import _integer_expression, _expression_value
-from .bitmask import _format_bitmask, _decode_random_sounds
+from .bitmask import _format_bitmask
 from .comments import _mark_generator_comments, _feature
 from .constants import (
   BITMASK_PROPERTIES,
   CARGO_ACCEPTANCE_PROPERTIES,
-  CARGO_TOWN_GROWTH_EFFECTS,
-  CARGO_TOWN_PRODUCTION_EFFECTS,
   DEFINE_PROPERTY_MAP,
-  HOUSE_CALLBACK_FLAGS,
-  INDUSTRY_CALLBACK_FLAGS,
-  INDUSTRY_EXTRA_CALLBACK_FLAGS,
-  INDUSTRY_CARGO_PROPERTIES,
-  INDUSTRY_PROPERTY_MAP,
-  INDUSTRY_SPECIAL_FLAGS,
-  INDUSTRY_TEXT_PROPERTIES,
   INDUSTRY_TILE_ANIMATION_TRIGGERS,
   INDUSTRY_TILE_CALLBACK_FLAGS,
   INDUSTRY_TILE_SPECIAL_FLAGS,
   LAND_SHAPE_FLAGS,
 )
-from .expressions import _format_contextual_constant, _global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import DefineArgs, DefineMultipleArgs
 from .global_var import generate_global_var
-from .industry_define import _parse_layouts, _format_animation_info, _decode_tile_acceptance
+from .industry_define import _format_animation_info, _decode_tile_acceptance
 from .house_define import _OLD_HOUSE_ADDITIONAL_TILES
 
 logger = get_logger("defines")
@@ -468,16 +457,6 @@ def generate_define(
 # ---------------------------------------------------------------------------
 
 
-def _validate_define_multiple_args(first_id, count, props_node, feature) -> str | None:
-  """Validates first_id, count and per-property lengths. Returns error message or None."""
-  if feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
-    if not isinstance(first_id, int) or isinstance(first_id, bool):
-      return f"// TODO: DefineMultiple has invalid first_id (line {node.line})\n// {node.source.replace(chr(10), chr(10) + '// ')}"
-    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-      return f"// TODO: DefineMultiple has invalid count (line {node.line})\n// {node.source.replace(chr(10), chr(10) + '// ')}"
-  return None
-
-
 def _expand_define_multiple_non_global(
   node: Node,
   feature: str,
@@ -557,7 +536,6 @@ def generate_define_multiple(
   raw_feature = args.get("feature", "UNKNOWN")
   first_id = args.get("first_id")
   count = args.get("count")
-  props_raw = args.get("props", {})
 
   import ast as _ast
 
