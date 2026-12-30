@@ -213,6 +213,9 @@ def _dispatch_define_feature(
   if feature == "FEAT_CARGOS":
     return _generate_cargo_define(item_id, props, declared_items, table, all_nodes)
   if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+    for name, value in props:
+      if name == "cargo_table" and isinstance(value, (list, tuple)):
+        return _build_cargotable_block(list(value))
     if any(name == "basecost" for name, _ in props):
       entry = _single_basecost_entry(item_id, props)
       if entry is not None:
@@ -442,6 +445,27 @@ def generate_define(
   return _mark_generator_comments("\n".join(lines))
 
 
+def _build_cargotable_block(entries: list[object]) -> str:
+  """Builds an NML ``cargotable { ... }`` block from evaluated entries.
+
+  Entries may be ``bytes`` (decoded latin-1), ``str`` or any other value
+  stringified with ``str()``, matching the original cargo_table handling.
+  """
+  lines = ["cargotable {"]
+  for entry in entries:
+    if isinstance(entry, bytes):
+      text = entry.decode("latin-1")
+    elif isinstance(entry, str):
+      text = entry
+    else:
+      text = str(entry)
+    lines.append(f"    {_format_nml_text(text)},")
+  if lines[-1].endswith(","):
+    lines[-1] = lines[-1][:-1]
+  lines.append("}")
+  return "\n".join(lines) + "\n"
+
+
 def generate_define_multiple(
   node: Node,
   declared_items: set[tuple[str, str]] | None = None,
@@ -480,28 +504,60 @@ def generate_define_multiple(
 
   props_node = NodeArguments(node).raw.get("props")
   if not isinstance(props_node, _ast.Dict):
-     return _mark_generator_comments(
-       f"// TODO: DefineMultiple has invalid props (line {node.line})\n"
-       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-     )
+    return _mark_generator_comments(
+      f"// TODO: DefineMultiple has invalid props (line {node.line})\n"
+      f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+    )
   # Validate that every property value is a list/tuple of the right length.
   for key_node, value_node in zip(props_node.keys, props_node.values):
-     if not isinstance(value_node, (_ast.List, _ast.Tuple)):
-       return _mark_generator_comments(
-         f"// TODO: DefineMultiple property has invalid value "
-         f"(line {node.line})\n"
-         f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-       )
-     if len(value_node.elts) != count:
-       key = _ast.unparse(key_node) if key_node is not None else "**"
-       return _mark_generator_comments(
-         f"// TODO: DefineMultiple property {key} has invalid length "
-         f"(line {node.line})\n"
-         f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-       )
+    if not isinstance(value_node, (_ast.List, _ast.Tuple)):
+      return _mark_generator_comments(
+        f"// TODO: DefineMultiple property has invalid value "
+        f"(line {node.line})\n"
+        f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+      )
+    key = _ast.unparse(key_node) if key_node is not None else "**"
+    try:
+      key_value = _ast.literal_eval(key_node) if key_node is not None else "**"
+    except (ValueError, TypeError):
+      key_value = key
+    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value == "cargo_table":
+      # cargo_table is a single shared property, not a per-ID list: its
+      # length is unrelated to `count`, so skip the per-ID length check.
+      continue
+    if len(value_node.elts) != count:
+      return _mark_generator_comments(
+        f"// TODO: DefineMultiple property {key} has invalid length "
+        f"(line {node.line})\n"
+        f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+      )
 
-  # GLOBAL_VAR with basecost: emit a single shared block for all entries.
+  # GLOBAL_VAR: cargo_table builds a single shared cargotable block.
   if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+    cargo_table_elts: list[_ast.expr] | None = None
+    for key_node, value_node in zip(props_node.keys, props_node.values):
+      if key_node is None:
+        continue
+      try:
+        key = _ast.literal_eval(key_node)
+      except (ValueError, TypeError):
+        key = _ast.unparse(key_node)
+      if key == "cargo_table":
+        if isinstance(value_node, (_ast.List, _ast.Tuple)):
+          cargo_table_elts = value_node.elts
+        break
+    if cargo_table_elts is not None:
+      entries: list[object] = []
+      for index, elt in enumerate(cargo_table_elts):
+        try:
+          entries.append(_ast.literal_eval(elt))
+        except (ValueError, TypeError):
+          return _mark_generator_comments(
+            f"// TODO: DefineMultiple GLOBAL_VAR cargo_table (line {node.line}) has unsupported entry at index {index}"
+          )
+      return _build_cargotable_block(entries)
+
+    # GLOBAL_VAR with basecost: emit a single shared block for all entries.
     basecost_elts: list[_ast.expr] | None = None
     for key_node, value_node in zip(props_node.keys, props_node.values):
       if key_node is None:
@@ -568,45 +624,45 @@ def generate_define_multiple(
 
   outputs = []
   for index in range(count):
-     item_id = first_id + index
-     item_props_parts = []
-     for key_node, value_node in zip(props_node.keys, props_node.values):
-       if key_node is None:
-         item_props_parts.append(f"**{ast.unparse(value_node.elts[index])}")
-         continue
-       try:
-         key = ast.literal_eval(key_node)
-       except (ValueError, TypeError):
-         key = ast.unparse(key_node)
-       expr = ast.unparse(value_node.elts[index])
-       item_props_parts.append(f"{key!r}: {expr}")
-     item_props_str = "{" + ", ".join(item_props_parts) + "}"
-     # For FEAT_HOUSES, skip records whose substitute is an additional
-     # tile of a multi-tile house (per old_houses mapping).
-     if feature == "FEAT_HOUSES":
-       _skip = False
-       for key_node, value_node in zip(props_node.keys, props_node.values):
-         if key_node is not None:
-           try:
-             key = ast.literal_eval(key_node)
-           except (ValueError, TypeError):
-             key = ast.unparse(key_node)
-           if key == "substitute":
-             try:
-               sub = ast.literal_eval(value_node.elts[index])
-             except (ValueError, TypeError):
-               sub = None
-         if isinstance(sub, int) and not isinstance(sub, bool) and sub in _OLD_HOUSE_ADDITIONAL_TILES:
-           _skip = True
-         break
-       if _skip:
-         continue
-     # Build source string and parse to a Define node.
-     source = f"Define(feature={raw_feature!r}, id={item_id}, props={item_props_str})"
-     parsed = _ast.parse(source).body[0]
-     call = parsed.value
-     synthetic = Node("Define", None, call, node.line, source)
-     outputs.append(generate_define(synthetic, declared_items, cargo_labels, all_nodes))
+    item_id = first_id + index
+    item_props_parts = []
+    for key_node, value_node in zip(props_node.keys, props_node.values):
+      if key_node is None:
+        item_props_parts.append(f"**{ast.unparse(value_node.elts[index])}")
+        continue
+      try:
+        key = ast.literal_eval(key_node)
+      except (ValueError, TypeError):
+        key = ast.unparse(key_node)
+      expr = ast.unparse(value_node.elts[index])
+      item_props_parts.append(f"{key!r}: {expr}")
+    item_props_str = "{" + ", ".join(item_props_parts) + "}"
+    # For FEAT_HOUSES, skip records whose substitute is an additional
+    # tile of a multi-tile house (per old_houses mapping).
+    if feature == "FEAT_HOUSES":
+      _skip = False
+      for key_node, value_node in zip(props_node.keys, props_node.values):
+        if key_node is not None:
+          try:
+            key = ast.literal_eval(key_node)
+          except (ValueError, TypeError):
+            key = ast.unparse(key_node)
+          if key == "substitute":
+            try:
+              sub = ast.literal_eval(value_node.elts[index])
+            except (ValueError, TypeError):
+              sub = None
+        if isinstance(sub, int) and not isinstance(sub, bool) and sub in _OLD_HOUSE_ADDITIONAL_TILES:
+          _skip = True
+        break
+      if _skip:
+        continue
+    # Build source string and parse to a Define node.
+    source = f"Define(feature={raw_feature!r}, id={item_id}, props={item_props_str})"
+    parsed = _ast.parse(source).body[0]
+    call = parsed.value
+    synthetic = Node("Define", None, call, node.line, source)
+    outputs.append(generate_define(synthetic, declared_items, cargo_labels, all_nodes))
   return "\n".join(outputs)
 
 

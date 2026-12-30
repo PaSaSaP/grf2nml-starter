@@ -339,6 +339,93 @@ class CargoConvertIntegrationTests(unittest.TestCase):
     self.assertNotIn("DefineStrings", output)
 
 
+class GlobalVarCargoTableDefineMultipleTests(unittest.TestCase):
+  """Regresja: cargo_table w DefineMultiple(GLOBAL_VAR) generuje blok cargotable.
+
+  cargo_table jest pojedynczą wspólną właściwością (GRF property 09), a nie
+  listą per-ID, więc jej długość jest niezależna od `count`.  Analoga do
+  obsługi pojedynczego Define(GLOBAL_VAR) — obie ścieżki emitują ten sam blok.
+  """
+
+  def _convert(self, source: str) -> str:
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+
+    with TemporaryDirectory() as directory:
+      input_path = Path(directory) / "cargo.py"
+      output_path = Path(directory) / "output.nml"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path))
+      return output_path.read_text(encoding="utf-8")
+
+  def _assert_cargotable_block(self, output: str, labels: list[str]) -> None:
+    self.assertIn("cargotable {", output)
+    for index, label in enumerate(labels):
+      if index == len(labels) - 1:
+        self.assertNotIn(f'    "{label}",', output)
+        self.assertIn(f'    "{label}"\n', output)
+      else:
+        self.assertIn(f'    "{label}",', output)
+    self.assertIn("}\n", output)
+    self.assertNotIn("// TODO", output)
+
+  def test_define_multiple_global_var_cargo_table_exact(self):
+    output = self._convert(
+      "DefineMultiple(\n"
+      "    feature=GLOBAL_VAR,\n"
+      "    first_id=0,\n"
+      "    count=3,\n"
+      "    props={'cargo_table': [b'PASS', b'MAIL', b'COAL']}\n"
+      ")"
+    )
+    self._assert_cargotable_block(output, ["PASS", "MAIL", "COAL"])
+
+  def test_define_multiple_global_var_cargo_table_count1(self):
+    output = self._convert("DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=1, props={'cargo_table': [b'PASS']})")
+    self._assert_cargotable_block(output, ["PASS"])
+
+  def test_define_multiple_global_var_cargo_table_length_independent_of_count(self):
+    # cargo_table length jest liczbą ładunków, nie liczbą zmiennych GLOBAL_VAR.
+    output = self._convert(
+      "DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=2, props={'cargo_table': [b'PASS', b'MAIL', b'COAL']})"
+    )
+    self._assert_cargotable_block(output, ["PASS", "MAIL", "COAL"])
+
+  def test_define_multiple_global_var_cargo_table_count5_one_entry(self):
+    output = self._convert("DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=5, props={'cargo_table': [b'COAL']})")
+    self._assert_cargotable_block(output, ["COAL"])
+
+  def test_define_single_global_var_cargo_table(self):
+    output = self._convert("Define(feature=GLOBAL_VAR, id=0, props={'cargo_table': [b'PASS', b'MAIL', b'COAL']})")
+    self._assert_cargotable_block(output, ["PASS", "MAIL", "COAL"])
+
+  def test_define_multiple_global_var_cargo_table_string_entries(self):
+    output = self._convert(
+      "DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=2, props={'cargo_table': ['PASS', 'MAIL']})"
+    )
+    self._assert_cargotable_block(output, ["PASS", "MAIL"])
+
+  def test_normal_global_var_properties_still_todo(self):
+    # Inne niż cargo_table/basecost properties GLOBAL_VAR nadal dają TODO.
+    output = self._convert("Define(feature=GLOBAL_VAR, id=36, props={'lang_cases': {1: b't'}})")
+    self.assertIn("// TODO: GLOBAL_VAR definition (id=36) is not supported", output)
+    self.assertNotIn("cargotable", output)
+
+  def test_define_multiple_global_var_basecost_still_works(self):
+    output = self._convert("DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost': [0, 0]})")
+    self.assertIn("PR_BUILD_VEHICLE_TRAIN: 0;", output)
+    self.assertIn("PR_BUILD_VEHICLE_WAGON: 0;", output)
+    self.assertNotIn("cargotable", output)
+
+  def test_define_multiple_global_var_basecost_with_modifysprites_still_works(self):
+    output = self._convert(
+      "ModifySprites([{'num': 126, 'size': 1, 'offset': 8}, {'num': 125, 'size': 1, 'offset': 9}])\n"
+      "DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost': [0, 0]})"
+    )
+    self.assertIn("PR_BUILD_VEHICLE_TRAIN: param[0x7D];", output)
+    self.assertIn("PR_BUILD_VEHICLE_WAGON: param[0x7C];", output)
+
+
 def make_error_message(source: str) -> Node:
   call = ast.parse(source).body[0].value
   return Node("ErrorMessage", None, call, 1, source)
