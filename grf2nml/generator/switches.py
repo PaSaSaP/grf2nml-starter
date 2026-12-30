@@ -1,7 +1,6 @@
 """Generowanie bloków switch dla NML."""
 
 import ast
-import logging
 import re
 from dataclasses import dataclass
 
@@ -24,12 +23,11 @@ from .switch_modify_sprites import (
   apply_switch_result_modifications,
 )
 from .callback_results import apply_callback_return_codes
-from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
 from .variable_sizes import resolve_size_override_set
 from ..cargotable import resolve_cargo_label
 from ..project_logging import get_logger
-from ..parser import Node, NodeArguments, _literal
+from ..parser import Node, NodeArguments
 from .node_args import SwitchArgs
 from .variables import _parse_var_spec
 
@@ -44,23 +42,24 @@ def _switch_return_value(
 ) -> str:
   if value is None:
     return "return;"
-  if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
-    if value.func.id == "Ref" and len(value.args) == 1:
-      target_name = resolve_action2_name(value, nodes_by_name, action2_by_ref_id)
-      if target_name is not None:
-        if object_new_names and target_name in object_new_names:
-          target_name = object_new_names[target_name]
-        return f"{target_name};"
-      try:
-        result = ast.literal_eval(value.args[0])
-      except (ValueError, TypeError):
-        result = ast.unparse(value.args[0])
-      if isinstance(result, int) and not isinstance(result, bool) and 0 <= result <= 0xFF:
-        reference = f"ref_{result}_XX"
-        if object_new_names and reference in object_new_names:
-          reference = object_new_names[reference]
-        return f"{reference}; // TODO: Manually find the matching switch with ref_id={result} and replace {reference}."
-      return f"// TODO: Cannot decode Ref target {result!r}"
+  if (
+    isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "Ref" and len(value.args) == 1
+  ):
+    target_name = resolve_action2_name(value, nodes_by_name, action2_by_ref_id)
+    if target_name is not None:
+      if object_new_names and target_name in object_new_names:
+        target_name = object_new_names[target_name]
+      return f"{target_name};"
+    try:
+      result = ast.literal_eval(value.args[0])
+    except (ValueError, TypeError):
+      result = ast.unparse(value.args[0])
+    if isinstance(result, int) and not isinstance(result, bool) and 0 <= result <= 0xFF:
+      reference = f"ref_{result}_XX"
+      if object_new_names and reference in object_new_names:
+        reference = object_new_names[reference]
+      return f"{reference}; // TODO: Manually find the matching switch with ref_id={result} and replace {reference}."
+    return f"// TODO: Cannot decode Ref target {result!r}"
 
   if isinstance(value, ast.Name):
     name = value.id
@@ -93,16 +92,21 @@ def _is_cargo_id_extraction_expression(code: object, spec: tuple[int, int, int, 
     expression = ast.parse(code, mode="eval").body
   except SyntaxError:
     expression = None
-  if expression is not None and isinstance(expression, ast.Call):
-    if isinstance(expression.func, ast.Name) and expression.func.id == "getbits" and len(expression.args) == 3:
-      first_arg, offset_arg, width_arg = expression.args
-      if (
-        isinstance(first_arg, ast.Name)
-        and first_arg.id == name
-        and _ast_integer(offset_arg) == start
-        and _ast_integer(width_arg) == mask.bit_length()
-      ):
-        return True
+  if (
+    expression is not None
+    and isinstance(expression, ast.Call)
+    and isinstance(expression.func, ast.Name)
+    and expression.func.id == "getbits"
+    and len(expression.args) == 3
+  ):
+    first_arg, offset_arg, width_arg = expression.args
+    if (
+      isinstance(first_arg, ast.Name)
+      and first_arg.id == name
+      and _ast_integer(offset_arg) == start
+      and _ast_integer(width_arg) == mask.bit_length()
+    ):
+      return True
   # var form: var(0x18, shift=0, and=0xff)
   parsed = _parse_var_spec(code, default_mask=mask)
   if parsed is not None:
@@ -695,8 +699,7 @@ def _build_switch_output(
 ) -> str:
   lines: list[str] = []
   if expression_todo:
-    for todo_line in expression_todo.split("\n"):
-      lines.append(todo_line)
+    lines.extend(expression_todo.split("\n"))
     lines.append("")
   if ctx.naming_diagnostics is not None:
     diagnostic = ctx.naming_diagnostics.get(ctx.original_switch_name)
