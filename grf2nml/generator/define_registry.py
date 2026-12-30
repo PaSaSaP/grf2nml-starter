@@ -12,8 +12,12 @@ class DefineRegistry:
     def register(self, feature: str, definition: FeatureDefinition) -> None:
         self._definitions[feature] = definition
 
-    def get(self, feature: str) -> FeatureDefinition | None:
-        return self._definitions.get(feature)
+    def get(self, feature: str) -> FeatureDefinition:
+        try:
+            return self._definitions[feature]
+        except KeyError:
+            raise KeyError(f"Unknown feature: {feature}") from None
+
 
     def has(self, feature: str) -> bool:
         return feature in self._definitions

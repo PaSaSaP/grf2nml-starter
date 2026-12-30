@@ -15,21 +15,8 @@ from .define_core import (
 )
 
 from .house_define import (
-    _format_house_callback_flags,
-    _format_house_building_flags,
-    _format_house_availability_mask,
-    _format_house_years_available,
-    _format_house_random_colours,
-    _format_house_animation_frames,
-    _format_house_text_id,
-    _format_house_probability,
-    _format_house_watched_cargo_types,
-    _format_house_tile_acceptance,
-    _format_house_accepted_cargo_lines,
     _build_house_slave_map,
     _build_house_header,
-    _emit_building_flags,
-    _emit_extra_flags,
     _emit_availability_mask,
     _emit_standard_house_property,
     _emit_house_properties,

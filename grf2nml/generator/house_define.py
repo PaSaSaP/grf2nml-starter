@@ -2,606 +2,32 @@
 
 """Generowanie bloków item/property dla konstrukcji Define (NML)."""
 
-import ast
-import json
-import logging
-from typing import Mapping
+from typing import Callable, Mapping
 
-from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _format_register_address
-from .bitmask import _format_bitmask, _decode_random_sounds
-from .comments import _mark_generator_comments, _feature
-from .constants import (
-    BITMASK_PROPERTIES,
-    CARGO_ACCEPTANCE_PROPERTIES,
-    CARGO_CLASS_FLAGS,
-    CARGO_PROPERTY_MAP,
-    CARGO_TOWN_GROWTH_EFFECTS,
-    CARGO_TOWN_PRODUCTION_EFFECTS,
-    DEFINE_PROPERTY_MAP,
-    HOUSE_CALLBACK_FLAGS,
-    INDUSTRY_CALLBACK_FLAGS,
-    INDUSTRY_CARGO_PROPERTIES,
-    INDUSTRY_EXTRA_CALLBACK_FLAGS,
-    INDUSTRY_PROPERTY_MAP,
-    INDUSTRY_SPECIAL_FLAGS,
-    INDUSTRY_TEXT_PROPERTIES,
-    INDUSTRY_TILE_ANIMATION_TRIGGERS,
-    INDUSTRY_TILE_CALLBACK_FLAGS,
-    INDUSTRY_TILE_SPECIAL_FLAGS,
-    LAND_SHAPE_FLAGS,
+from .property_specs import PropertyContext
+
+from ..cargotable import CargoTable, _coerce_cargo_table
+from .define_features.house_registry import HOUSE_REGISTRY
+from .define_features.house_properties.availability_mask import (
+    _emit_availability_mask,
 )
-from .expressions import _format_contextual_constant, _global_constant_name
-from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import DefineMultipleArgs
-
-from .defines_compute import (
-    _COMPUTE_PARAMETER_OPERATIONS,
-    _GRM_FEATURES,
-    _GRM_OP_NAMES,
-    _PATCH_VAR_NAMES,
-    _PATCH_VAR_NML,
-    _format_cp_source_nml,
-    _format_cp_value_int,
-    _format_grfid,
-    _generate_cp_grm,
-    _generate_cp_other_grf,
-    _generate_cp_patch_var,
-    _generate_cp_special_access,
-    _get_cp_data_bytes,
-    generate_compute_parameters,
+from ..generator.action3 import (
+    _feature,
 )
+
+from .define_features.house_data import (
+    DEFAULT_HOUSE_SIZES,
+    _HOUSE_MASTER_SUBSTITUTES,
+    _OLD_HOUSE_ADDITIONAL_TILES,
+    _STANDARD_HOUSE_PROPERTIES,
+)
+
 
 logger = get_logger("defines")
 
-
-
-old_houses = {
-    0: set(),  # 1x1 standalone houses
-    2: {74, 76, 87},  # 2x1
-    3: {7, 66, 68, 99},  # 1x2
-    4: {20, 32, 40},  # 2x2
-}
-
-# Flat set of all additional-tile slave IDs (for quick membership test).
-_OLD_HOUSE_ADDITIONAL_TILES = {
-    slave_id
-    for master_ids in old_houses.values()
-    for master_id in master_ids
-    for slave_id in range(master_id + 1, master_id + (4 if old_houses[4] and master_id in old_houses[4] else 2))
-}
-
-DEFAULT_HOUSE_SIZES = {
-    "00": "HOUSE_SIZE_1X1",
-    "01": "HOUSE_SIZE_1X1",
-    "02": "HOUSE_SIZE_1X1",
-    "03": "HOUSE_SIZE_1X1",
-    "04": "HOUSE_SIZE_1X1",
-    "05": "HOUSE_SIZE_1X1",
-    "06": "HOUSE_SIZE_1X1",
-    "07": "HOUSE_SIZE_1X2",
-    "09": "HOUSE_SIZE_1X1",
-    "10": "HOUSE_SIZE_1X1",
-    "11": "HOUSE_SIZE_1X1",
-    "12": "HOUSE_SIZE_1X1",
-    "13": "HOUSE_SIZE_1X1",
-    "14": "HOUSE_SIZE_1X1",
-    "15": "HOUSE_SIZE_1X1",
-    "16": "HOUSE_SIZE_1X1",
-    "17": "HOUSE_SIZE_1X1",
-    "18": "HOUSE_SIZE_1X1",
-    "19": "HOUSE_SIZE_1X1",
-    "20": "HOUSE_SIZE_2X2",
-    "24": "HOUSE_SIZE_1X1",
-    "25": "HOUSE_SIZE_1X1",
-    "26": "HOUSE_SIZE_1X1",
-    "27": "HOUSE_SIZE_1X1",
-    "28": "HOUSE_SIZE_1X1",
-    "29": "HOUSE_SIZE_1X1",
-    "30": "HOUSE_SIZE_1X1",
-    "31": "HOUSE_SIZE_1X1",
-    "32": "HOUSE_SIZE_2X2",
-    "36": "HOUSE_SIZE_1X1",
-    "37": "HOUSE_SIZE_1X1",
-    "38": "HOUSE_SIZE_1X1",
-    "39": "HOUSE_SIZE_1X1",
-    "40": "HOUSE_SIZE_2X2",
-    "44": "HOUSE_SIZE_1X1",
-    "45": "HOUSE_SIZE_1X1",
-    "46": "HOUSE_SIZE_1X1",
-    "47": "HOUSE_SIZE_1X1",
-    "48": "HOUSE_SIZE_1X1",
-    "49": "HOUSE_SIZE_1X1",
-    "50": "HOUSE_SIZE_1X1",
-    "51": "HOUSE_SIZE_1X1",
-    "52": "HOUSE_SIZE_1X1",
-    "53": "HOUSE_SIZE_1X1",
-    "54": "HOUSE_SIZE_1X1",
-    "55": "HOUSE_SIZE_1X1",
-    "56": "HOUSE_SIZE_1X1",
-    "57": "HOUSE_SIZE_1X1",
-    "58": "HOUSE_SIZE_1X1",
-    "59": "HOUSE_SIZE_1X1",
-    "60": "HOUSE_SIZE_1X1",
-    "61": "HOUSE_SIZE_1X1",
-    "62": "HOUSE_SIZE_1X1",
-    "63": "HOUSE_SIZE_1X1",
-    "64": "HOUSE_SIZE_1X1",
-    "65": "HOUSE_SIZE_1X1",
-    "66": "HOUSE_SIZE_1X2",
-    "68": "HOUSE_SIZE_1X2",
-    "70": "HOUSE_SIZE_1X1",
-    "71": "HOUSE_SIZE_1X1",
-    "72": "HOUSE_SIZE_1X1",
-    "73": "HOUSE_SIZE_1X1",
-    "74": "HOUSE_SIZE_2X1",
-    "76": "HOUSE_SIZE_2X1",
-    "78": "HOUSE_SIZE_1X1",
-    "79": "HOUSE_SIZE_1X1",
-    "80": "HOUSE_SIZE_1X1",
-    "81": "HOUSE_SIZE_1X1",
-    "82": "HOUSE_SIZE_1X1",
-    "83": "HOUSE_SIZE_1X1",
-    "84": "HOUSE_SIZE_1X1",
-    "85": "HOUSE_SIZE_1X1",
-    "86": "HOUSE_SIZE_1X1",
-    "87": "HOUSE_SIZE_2X1",
-    "89": "HOUSE_SIZE_1X1",
-    "90": "HOUSE_SIZE_1X1",
-    "91": "HOUSE_SIZE_1X1",
-    "92": "HOUSE_SIZE_1X1",
-    "93": "HOUSE_SIZE_1X1",
-    "94": "HOUSE_SIZE_1X1",
-    "95": "HOUSE_SIZE_1X1",
-    "96": "HOUSE_SIZE_1X1",
-    "97": "HOUSE_SIZE_1X1",
-    "98": "HOUSE_SIZE_1X1",
-    "99": "HOUSE_SIZE_1X2",
-}
-
-# Master substitute IDs for multi-tile houses, derived from old_houses.
-_HOUSE_MASTER_SUBSTITUTES = {
-    master_id for master_ids in old_houses.values() for master_id in master_ids
-}
-
-_STANDARD_HOUSE_PROPERTIES = {
-    "population": "population",
-    "mail_mult": "mail_multiplier",
-    "authority_impact": "local_authority_impact",
-    "removal_cost_mult": "removal_cost_multiplier",
-    "override": "override",
-    "refresh_multiplier": "refresh_multiplier",
-    "animation_speed": "animation_speed",
-    "building_class": "building_class",
-    "min_life": "minimum_lifetime",
-}
-
-
-def _format_house_callback_flags(value: object) -> tuple[str | None, str | None]:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        return None, f"// TODO: Cannot decode house callback flags: {value!r}"
-    if value == 0:
-        return "0", None
-    return _format_bitmask(value, HOUSE_CALLBACK_FLAGS, "callback_flags", nml_bitmask=True)
-
-def _format_house_building_flags(
-    flags: object, extra_flags: object
-) -> tuple[str | None, str | None]:
-    if (
-        flags is not None
-        and (not isinstance(flags, int) or isinstance(flags, bool))
-    ) or (
-        extra_flags is not None
-        and (not isinstance(extra_flags, int) or isinstance(extra_flags, bool))
-    ):
-        return None, "// TODO: Cannot decode house building flags"
-    flag_value = (
-        flags if isinstance(flags, int) and not isinstance(flags, bool) else 0
-    )
-    extra_value = (
-        extra_flags
-        if isinstance(extra_flags, int) and not isinstance(extra_flags, bool)
-        else 0
-    )
-    unknown_flags = flag_value & ~0xFF
-    unknown_extra = extra_value & ~0x0F
-    if unknown_flags:
-        return None, f"// TODO: Unknown house flags bits: 0x{unknown_flags:02X}"
-    if unknown_extra:
-        return None, f"// TODO: Unknown house extra_flags bits: 0x{unknown_extra:02X}"
-    if extra_value & 0x01:
-        return None, "// TODO: Unsupported house extra_flags bit 0x01 (generation only)"
-    parts = []
-    if flag_value & 0x02:
-        parts.append("HOUSE_FLAG_NOT_SLOPED")
-    if flag_value & 0x20:
-        parts.append("HOUSE_FLAG_ANIMATE")
-    if flag_value & 0x40:
-        parts.append("HOUSE_FLAG_CHURCH")
-    if flag_value & 0x80:
-        parts.append("HOUSE_FLAG_STADIUM")
-    if extra_value & 0x02:
-        parts.append("HOUSE_FLAG_PROTECTED")
-    if extra_value & 0x04:
-        parts.append("HOUSE_FLAG_SYNC_CALLBACK")
-    if extra_value & 0x08:
-        parts.append("HOUSE_FLAG_RANDOM_ANIMATION")
-    if not parts:
-        return None, None
-    return f"bitmask({', '.join(parts)})", None
-
-def _format_house_availability_mask(value: object) -> tuple[str | None, str | None]:
-    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xFFFF:
-        return None, f"// TODO: Cannot decode availability_mask: {value!r}"
-    towns = [
-        name
-        for mask, name in (
-            (0x01, "TOWNZONE_EDGE"),
-            (0x02, "TOWNZONE_OUTSKIRT"),
-            (0x04, "TOWNZONE_OUTER_SUBURB"),
-            (0x08, "TOWNZONE_INNER_SUBURB"),
-            (0x10, "TOWNZONE_CENTRE"),
-        )
-        if value & mask
-    ]
-    climates = [
-        name
-        for mask, name in (
-            (0x1000, "CLIMATE_TEMPERATE"),
-            (0x2000, "CLIMATE_ARCTIC"),
-            (0x4000, "CLIMATE_TROPIC"),
-            (0x8000, "CLIMATE_TOYLAND"),
-        )
-        if value & mask
-    ]
-    if value & 0x0800:
-        climates.append("ABOVE_SNOWLINE")
-    town_part = f"bitmask({', '.join(towns)})" if towns else "0"
-    climate_part = f"bitmask({', '.join(climates)})" if climates else "0"
-    return f"[{town_part}, {climate_part}]", None
-
-def _format_house_years_available(
-    prop_a: object, min_year: object, max_year: object
-) -> tuple[str | None, str | None]:
-    if prop_a is None and min_year is None and max_year is None:
-        return None, None
-    default_min = None
-    default_max = None
-    if isinstance(prop_a, int) and not isinstance(prop_a, bool) and 0 <= prop_a <= 0xFFFF:
-        default_min = 1920 + (prop_a & 0xFF)
-        high_byte = (prop_a >> 8) & 0xFF
-        # End year above 150 (i.e. byte 0xFF) means "forever" -> 0xFFFF.
-        default_max = 0xFFFF if high_byte == 0xFF else 1920 + high_byte
-    elif prop_a is not None:
-        return None, f"// TODO: Cannot decode availability_years: {prop_a!r}"
-    min_value = (
-        min_year
-        if isinstance(min_year, int) and not isinstance(min_year, bool)
-        else default_min
-    )
-    max_value = (
-        max_year
-        if isinstance(max_year, int) and not isinstance(max_year, bool)
-        else default_max
-    )
-    if min_value is None or max_value is None:
-        return None, "// TODO: Cannot decode availability years"
-    if not (0 <= min_value <= 0xFFFF and 0 <= max_value <= 0xFFFF):
-        return None, "// TODO: availability years out of range"
-    if max_value == 0xFF or max_value == 0xFFFF:
-        max_value = 0xFFFF
-        max_value_hex = True
-    else:
-        max_value_hex = False
-    max_text = f"0x{max_value:X}" if max_value_hex else str(max_value)
-    return f"[{min_value}, {max_text}]", None
-
-def _format_house_random_colours(value: object) -> tuple[str | None, str | None]:
-    if isinstance(value, int) and not isinstance(value, bool):
-        colours = [(value >> (8 * index)) & 0xFF for index in range(4)]
-    elif isinstance(value, bytes) and len(value) == 4:
-        colours = list(value)
-    elif (
-        isinstance(value, (list, tuple))
-        and len(value) == 4
-        and all(
-            isinstance(colour, int) and not isinstance(colour, bool)
-            for colour in value
-        )
-    ):
-        colours = list(value)
-    else:
-        return None, f"// TODO: Cannot decode random_colours: {value!r}"
-    if any(colour > 0xFF for colour in colours):
-        return None, "// TODO: random_colours bytes out of range"
-    formatted = []
-    for colour in colours:
-        name = _global_constant_name(colour, "colour")
-        formatted.append(name if name is not None else str(colour))
-    return "[" + ", ".join(formatted) + "]", None
-
-def _format_house_animation_frames(value: object) -> tuple[str | None, str | None]:
-    if not isinstance(value, int) or isinstance(value, bool):
-        return None, f"// TODO: Cannot decode animation_frames: {value!r}"
-    frames = (value & 0x7F) + 1
-    if frames > 128:
-        return None, "// TODO: animation_frames too large"
-    mode = "ANIMATION_LOOPING" if value & 0x80 else "ANIMATION_NON_LOOPING"
-    return f"[{mode}, {frames}]", None
-
-def _format_house_text_id(value: object) -> str | None:
-    from .define_core import _format_text_id_placeholder
-    return _format_text_id_placeholder("HOUSE", value)
-
-def _format_house_probability(value: object) -> tuple[str | None, str | None]:
-    if (
-        not isinstance(value, int)
-        or isinstance(value, bool)
-        or not 0 <= value <= 0xFF
-    ):
-        return None, f"// TODO: Cannot decode probability: {value!r}"
-    nml = value / 16.0
-    return str(nml), None
-
-def _format_house_watched_cargo_types(
-    value: object,
-    table: CargoTable | Mapping[int, str] | None,
-    missing: list[int],
-) -> tuple[str | None, str | None]:
-    from .cargo_define import _format_cargo_id
-    if isinstance(value, bytes):
-        if not value:
-            ids: list[object] = []
-        else:
-            length = value[0]
-            ids = list(value[1:1 + length])
-            if len(ids) != length or len(value) != 1 + length:
-                return None, "// TODO: watched_cargo_types length mismatch"
-    elif isinstance(value, (list, tuple)):
-        ids = list(value)
-    else:
-        return None, f"// TODO: Cannot decode watched_cargo_types: {value!r}"
-    labels = []
-    for cargo_id in ids:
-        if isinstance(cargo_id, bool) or not isinstance(cargo_id, (int, str)):
-            return None, f"// TODO: Cannot decode watched_cargo_types entry: {cargo_id!r}"
-        if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
-            return None, f"// TODO: watched_cargo_types cargo out of range: 0x{cargo_id:04X}"
-        fallback = (
-            f"CARGO_0x{cargo_id:02X}"
-            if isinstance(cargo_id, int)
-            else "CARGO_0x00"
-        )
-        labels.append(
-            _format_cargo_id(
-                cargo_id,
-                table,
-                quoted=False,
-                fallback=fallback,
-                missing=missing,
-            )
-        )
-    return "[" + ", ".join(labels) + "]", None
-
-def _format_house_tile_acceptance(
-    value: object,
-    table: CargoTable | Mapping[int, str] | None,
-    missing: list[int],
-) -> tuple[list[str] | None, str | None]:
-    from .cargo_define import _format_cargo_id
-    if isinstance(value, bytes):
-        if not value:
-            pairs: list[tuple[object, object]] = []
-        else:
-            count = value[0]
-            if len(value) != 1 + 2 * count:
-                return None, "// TODO: tile_acceptance length mismatch"
-            pairs = [
-                (value[1 + 2 * index], value[2 + 2 * index])
-                for index in range(count)
-            ]
-    elif isinstance(value, (list, tuple)):
-        if value and all(
-            isinstance(pair, (list, tuple)) and len(pair) == 2
-            for pair in value
-        ):
-            pairs = [(pair[0], pair[1]) for pair in value]
-        elif len(value) % 2 == 0:
-            pairs = [
-                (value[index], value[index + 1])
-                for index in range(0, len(value), 2)
-            ]
-        else:
-            return None, "// TODO: Cannot decode tile_acceptance"
-    else:
-        return None, f"// TODO: Cannot decode tile_acceptance: {value!r}"
-
-    entries = []
-    for cargo_id, amount in pairs:
-        if (
-            isinstance(amount, bool)
-            or not isinstance(amount, int)
-            or not 0 <= amount <= 0xFF
-        ):
-            return None, f"// TODO: Cannot decode tile_acceptance amount: {amount!r}"
-        if (
-            isinstance(cargo_id, bool)
-            or not isinstance(cargo_id, (int, str))
-        ):
-            return None, f"// TODO: Cannot decode tile_acceptance cargo: {cargo_id!r}"
-        if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
-            return None, f"// TODO: tile_acceptance cargo out of range: 0x{cargo_id:04X}"
-        fallback = (
-            f"CARGO_0x{cargo_id:02X}"
-            if isinstance(cargo_id, int)
-            else "CARGO_0x00"
-        )
-        label = _format_cargo_id(
-            cargo_id,
-            table,
-            quoted=False,
-            fallback=fallback,
-            missing=missing,
-        )
-        entries.append(f"[{label}, {amount}]")
-    return entries, None
-
-
-def _format_accepted_cargo_from_ids(
-    ids: list[int],
-    amounts: list[int],
-    table: CargoTable | Mapping[int, str] | None,
-    missing: list[int],
-) -> str | None:
-    from .cargo_define import _format_cargo_id
-
-    entries: list[str] = []
-    for cargo_id, amount_value in zip(ids, amounts):
-        label = _format_cargo_id(
-            cargo_id,
-            table,
-            quoted=False,
-            fallback=f"CARGO_0x{cargo_id:02X}",
-            missing=missing,
-        )
-        entries.append(f"[{label}, {amount_value}]")
-    return "[" + ", ".join(entries) + "]"
-
-
-def _format_house_accepted_cargo_lines(
-    accepted_cargo: object,
-    tile_acceptance: object,
-    passengers_acceptance: object,
-    mail_acceptance: object,
-    goods_acceptance: object,
-    table: CargoTable | Mapping[int, str] | None,
-) -> list[str]:
-    from .cargo_define import _format_cargo_id
-    missing: list[int] = []
-    notes: list[str] = []
-
-    def amount(value: object) -> tuple[int | None, str | None]:
-        if value is None:
-            return 0, None
-        if (
-            not isinstance(value, int)
-            or isinstance(value, bool)
-            or not 0 <= value <= 0xFF
-        ):
-            return None, "// TODO: Cannot decode house acceptance amount"
-        return value, None
-
-    def build(ids: list[int]) -> tuple[str | None, str | None]:
-        amounts = []
-        for value in (
-            passengers_acceptance,
-            mail_acceptance,
-            goods_acceptance,
-        ):
-            amount_value, todo = amount(value)
-            if amount_value is None:
-                return None, todo
-            amounts.append(amount_value)
-        entries_text = _format_accepted_cargo_from_ids(
-            ids, amounts, table, missing
-        )
-        return entries_text, None
-
-    def lines_for(
-        entries_text: str | None, todo: str | None
-    ) -> list[str]:
-        if entries_text is not None:
-            if table is None:
-                notes.append(
-                    "// TODO: Replace CARGO_0xXX placeholders with cargo labels "
-                    "from the cargo translation table."
-                )
-            elif missing:
-                indices = ", ".join(
-                    f"0x{cargo_id:02X}" for cargo_id in missing
-                )
-                notes.append(
-                    f"// WARNING: cargo index/indices {indices} not found in "
-                    "cargotable; kept CARGO_0xXX placeholder(s)."
-                )
-            result = [f"        {note}" for note in notes]
-            result.append(f"        accepted_cargos: {entries_text};")
-            return result
-        return [
-            f"        {todo}"
-            if todo is not None
-            else "        // TODO: Cannot decode house accepted cargos"
-        ]
-
-    if accepted_cargo is not None:
-        if (
-            isinstance(accepted_cargo, int)
-            and not isinstance(accepted_cargo, bool)
-            and 0 <= accepted_cargo <= 0xFFFFFFFF
-        ):
-            if accepted_cargo == 0xFFFFFFFF:
-                ids = [0, 1, 2]
-            else:
-                ids = [
-                    accepted_cargo & 0xFF,
-                    (accepted_cargo >> 8) & 0xFF,
-                    (accepted_cargo >> 16) & 0xFF,
-                ]
-            entries_text, todo = build(ids)
-            return lines_for(entries_text, todo)
-        if isinstance(accepted_cargo, bytes) and len(accepted_cargo) == 4:
-            raw = int.from_bytes(accepted_cargo, "little")
-            ids = (
-                [0, 1, 2]
-                if raw == 0xFFFFFFFF
-                else [
-                    raw & 0xFF,
-                    (raw >> 8) & 0xFF,
-                    (raw >> 16) & 0xFF,
-                ]
-            )
-            entries_text, todo = build(ids)
-            return lines_for(entries_text, todo)
-        if (
-            isinstance(accepted_cargo, (list, tuple))
-            and len(accepted_cargo) in (3, 4)
-            and all(
-                isinstance(cargo_id, int)
-                and not isinstance(cargo_id, bool)
-                and 0 <= cargo_id <= 0xFF
-                for cargo_id in accepted_cargo
-            )
-        ):
-            entries_text, todo = build(
-                [int(cargo_id) for cargo_id in accepted_cargo[:3]]
-            )
-            return lines_for(entries_text, todo)
-        return [
-            f"        // TODO: Cannot decode accepted_cargo: {accepted_cargo!r}"
-        ]
-
-    if tile_acceptance is not None:
-        entries, todo = _format_house_tile_acceptance(
-            tile_acceptance, table, missing
-        )
-        if entries is None:
-            fallback = "        // TODO: Cannot decode tile_acceptance"
-            return [f"        {todo}" if todo is not None else fallback]
-        return lines_for("[" + ", ".join(entries) + "]", None)
-
-    if all(
-        value is None
-        for value in (
-            passengers_acceptance,
-            mail_acceptance,
-            goods_acceptance,
-        )
-    ):
-        return []
-    entries_text, todo = build([0, 1, 2])
-    return lines_for(entries_text, todo)
 
 def _build_house_slave_map(
     all_nodes: list[Node],
@@ -716,43 +142,8 @@ def _build_house_header(
 
     return header, size_todo_line
 
-def _emit_building_flags(
-    lines: list[str],
-    emitted: dict[str, bool],
-    building_flags: str | None,
-    building_flags_todo: str | None,
-) -> None:
-    if not emitted["building_flags"]:
-        if building_flags is not None:
-            lines.append(f"        building_flags: {building_flags};")
-        elif building_flags_todo is not None:
-            lines.append(f"        {building_flags_todo}")
-        emitted["building_flags"] = True
-
-def _emit_extra_flags(lines: list[str], value: object) -> None:
-    if isinstance(value, int) and not isinstance(value, bool):
-        if value & 0x01:
-            lines.append(
-                "        // TODO: extra_flags bit 0 (generation only) "
-                "has no NML equivalent"
-            )
-        unmapped = value & ~0x0F
-        if unmapped:
-            lines.append(
-                f"        // TODO: Unmapped extra_flags bits: 0x{unmapped:X}"
-            )
-    else:
-        lines.append(f"        // TODO: Cannot decode extra_flags: {value!r}")
-
-def _emit_availability_mask(lines: list[str], value: object) -> None:
-    formatted_mask, mask_todo = _format_house_availability_mask(value)
-    if formatted_mask is not None:
-        lines.append(f"        availability_mask: {formatted_mask};")
-    else:
-        lines.append(f"        {mask_todo}")
-
 def _emit_standard_house_property(
-    lines: list[str], source_name: str, value: object
+    lines: list[str], source_name: str, value: object, property_context: PropertyContext
 ) -> None:
     target_name = _STANDARD_HOUSE_PROPERTIES.get(source_name)
     if target_name is None:
@@ -761,96 +152,40 @@ def _emit_standard_house_property(
             f"{source_name!r}: {value!r}"
         )
         return
-    if isinstance(value, int) and not isinstance(value, bool):
-        lines.append(f"        {target_name}: {value};")
+    from .property_handlers import get_handler
+
+    spec = HOUSE_REGISTRY.get_property(target_name)
+    res = get_handler(spec.handler).format(value, spec, property_context)
+    if res.value is not None:
+        lines.append(f"        {target_name}: {res.value};")
+    elif res.todo is not None:
+        lines.append(f"        {res.todo}")
     else:
-        lines.append(
-            f"        // TODO: Cannot decode {source_name}: {value!r}"
-        )
+        lines.append(f"        // TODO: Cannot decode {source_name}: {value!r}")
 
 def _emit_house_properties(
     lines: list[str],
     prop_values: dict[str, object],
-    table: CargoTable | Mapping[int, str] | None,
-    missing: list[int],
-    building_flags: str | None,
-    building_flags_todo: str | None,
-    years_lines: list[str],
-    callback_lines: list[str],
-    name_lines: list[str],
-    accepted_lines: list[str],
-    random_colours_lines: list[str],
-    animation_lines: list[str],
-    watched_lines: list[str],
-    probability_lines: list[str],
-    emitted: dict[str, bool],
-    emit,
+    group_lines: Mapping[str, list[str]],
+    source_to_groups: Mapping[str, tuple[str, ...]],
+    suppressed_sources: frozenset[str],
+    property_context: PropertyContext
 ) -> None:
-    """Iteruje po właściwościach domu i koordynuje ich emisję w ustalonej kolejności."""
+    """Emit HOUSE properties in source order, grouping multi-source properties."""
+    emitted: set[str] = set()
     for source_name, value in prop_values.items():
-        if source_name == "substitute":
+        if source_name in suppressed_sources:
             continue
-        if source_name == "flags":
-            _emit_building_flags(
-                lines, emitted, building_flags, building_flags_todo
-            )
+        groups = source_to_groups.get(source_name)
+        if groups is not None:
+            for group_key in groups:
+                if group_key in emitted:
+                    continue
+                lines.extend(group_lines.get(group_key, ()))
+                emitted.add(group_key)
             continue
-        if source_name == "extra_flags":
-            _emit_building_flags(
-                lines, emitted, building_flags, building_flags_todo
-            )
-            _emit_extra_flags(lines, value)
-            continue
-        if source_name in ("availability_years", "min_year", "max_year"):
-            if not emitted["years_available"]:
-                lines.extend(years_lines)
-                emitted["years_available"] = True
-            continue
-        if source_name in (
-            "passengers_acceptance",
-            "mail_acceptance",
-            "goods_acceptance",
-        ):
-            continue
-        if source_name in ("accepted_cargo", "tile_acceptance"):
-            if not emitted["accepted_cargos"]:
-                lines.extend(accepted_lines)
-                emitted["accepted_cargos"] = True
-            continue
-        if source_name in ("cb_flags1", "cb_flags2"):
-            if not emitted["callback_flags"]:
-                lines.extend(callback_lines)
-                emitted["callback_flags"] = True
-            continue
-        if source_name == "name":
-            if not emitted["name"]:
-                lines.extend(name_lines)
-                emitted["name"] = True
-            continue
-        if source_name == "random_colours":
-            if not emitted["random_colours"]:
-                lines.extend(random_colours_lines)
-                emitted["random_colours"] = True
-            continue
-        if source_name == "animation_frames":
-            if not emitted["animation_info"]:
-                lines.extend(animation_lines)
-                emitted["animation_info"] = True
-            continue
-        if source_name == "watched_cargo_types":
-            if not emitted["watched_cargo_types"]:
-                lines.extend(watched_lines)
-                emitted["watched_cargo_types"] = True
-            continue
-        if source_name == "probability":
-            if not emitted["probability"]:
-                lines.extend(probability_lines)
-                emitted["probability"] = True
-            continue
-        if source_name == "availability_mask":
-            _emit_availability_mask(lines, value)
-            continue
-        _emit_standard_house_property(lines, source_name, value)
+        _emit_standard_house_property(lines, source_name, value, property_context)
+
 
 def _generate_house_define(
     item_id: object,
@@ -861,142 +196,107 @@ def _generate_house_define(
     prop_values = dict(props)
     table = _coerce_cargo_table(cargo_labels)
     missing: list[int] = []
+    property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
 
-    def get(name: str) -> object:
-        return prop_values.get(name)
+    from .define_features.house_helpers import get_format_property, get_property_lines
 
-    def emit(name: str, value: object) -> None:
-        lines.append(f"        {name}: {value};")
+    format_property = get_format_property(property_context)
+    value_lines = get_property_lines(format_property)
 
-    flags = get("flags")
-    extra_flags = get("extra_flags")
-    building_flags, building_flags_todo = _format_house_building_flags(
-        flags, extra_flags
-    )
+    def build_building_flags() -> list[str]:
+        return value_lines("building_flags", "building_flags", prop_values.get("flags"))
 
-    years, years_todo = _format_house_years_available(
-        get("availability_years"), get("min_year"), get("max_year")
-    )
-    years_lines: list[str] = []
-    if years is not None:
-        years_lines = [f"        years_available: {years};"]
-    elif years_todo is not None:
-        years_lines = [f"        {years_todo}"]
+    def build_extra_flags() -> list[str]:
+        return list(format_property("extra_flags", prop_values.get("extra_flags")).lines)
 
-    cb1 = get("cb_flags1")
-    cb2 = get("cb_flags2")
-    callback_value = None
-    callback_todo = None
-    if cb1 is not None or cb2 is not None:
-        if (
-            (cb1 is None or (isinstance(cb1, int) and not isinstance(cb1, bool)))
-            and (
-                cb2 is None
-                or (isinstance(cb2, int) and not isinstance(cb2, bool))
-            )
-        ):
-            first = cb1 if isinstance(cb1, int) and not isinstance(cb1, bool) else 0
-            second = (
-                cb2 if isinstance(cb2, int) and not isinstance(cb2, bool) else 0
-            )
-            callback_value, callback_todo = _format_house_callback_flags(
-                first | (second << 8)
-            )
-        else:
-            callback_todo = "// TODO: Cannot decode house callback flags"
-    callback_lines: list[str] = []
-    if callback_value is not None:
-        callback_lines = [
-            f"        // NOTICE: callback_flags is deprecated (original value: "
-            f"{callback_value})"
-        ]
-    elif callback_todo is not None:
-        callback_lines = [f"        {callback_todo}"]
-
-    name_value = get("name")
-    name_str = (
-        _format_house_text_id(name_value)
-        if name_value is not None
-        else None
-    )
-    name_todo = (
-        "// TODO: Cannot decode house name"
-        if name_value is not None and name_str is None
-        else None
-    )
-    name_lines: list[str] = []
-    if name_str is not None:
-        name_lines = [f"        name: {name_str};"]
-    elif name_todo is not None:
-        name_lines = [f"        {name_todo}"]
-
-    accepted_lines = _format_house_accepted_cargo_lines(
-        get("accepted_cargo"),
-        get("tile_acceptance"),
-        get("passengers_acceptance"),
-        get("mail_acceptance"),
-        get("goods_acceptance"),
-        table,
-    )
-
-    random_colours = get("random_colours")
-    random_colours_value, random_colours_todo = (
-        _format_house_random_colours(random_colours)
-        if random_colours is not None
-        else (None, None)
-    )
-    random_colours_lines: list[str] = []
-    if random_colours_value is not None:
-        random_colours_lines = [
-            f"        random_colours: {random_colours_value};"
-        ]
-    elif random_colours_todo is not None:
-        random_colours_lines = [f"        {random_colours_todo}"]
-
-    animation_frames = get("animation_frames")
-    animation_info, animation_todo = (
-        _format_house_animation_frames(animation_frames)
-        if animation_frames is not None
-        else (None, None)
-    )
-    animation_lines: list[str] = []
-    if animation_info is not None:
-        animation_lines = [f"        animation_info: {animation_info};"]
-    elif animation_todo is not None:
-        animation_lines = [f"        {animation_todo}"]
-
-    watched_cargo_types = get("watched_cargo_types")
-    watched_value, watched_todo = (
-        _format_house_watched_cargo_types(
-            watched_cargo_types, table, missing
+    def build_years() -> list[str]:
+        return value_lines(
+            "years_available", "years_available", prop_values.get("availability_years")
         )
-        if watched_cargo_types is not None
-        else (None, None)
-    )
-    watched_lines: list[str] = []
-    if watched_value is not None:
-        watched_lines = [
-            f"        watched_cargo_types: {watched_value};"
-        ]
-        if table is None:
-            watched_lines.append(
-                "        // TODO: Replace CARGO_0xXX placeholders with cargo "
-                "labels from the cargo translation table."
-            )
-    elif watched_todo is not None:
-        watched_lines = [f"        {watched_todo}"]
 
-    probability = get("probability")
-    probability_value, probability_todo = (
-        _format_house_probability(probability)
-        if probability is not None
-        else (None, None)
+    def build_callback() -> list[str]:
+        res = format_property("callback_flags", prop_values.get("cb_flags1"))
+        if res.value is not None:
+            return [
+                f"        // NOTICE: callback_flags is deprecated (original value: "
+                f"{res.value})"
+            ]
+        if res.todo is not None:
+            return [f"        {res.todo}"]
+        return []
+
+    def build_name() -> list[str]:
+        return value_lines("name", "name", prop_values.get("name"))
+
+    def build_accepted() -> list[str]:
+        return list(format_property("accepted_cargos", prop_values.get("accepted_cargos")).lines)
+
+    def build_random_colours() -> list[str]:
+        return value_lines(
+            "random_colours", "random_colours", prop_values.get("random_colours")
+        )
+
+    def build_animation() -> list[str]:
+        return value_lines("animation_info", "animation_info", prop_values.get("animation_frames"))
+
+    def build_watched() -> list[str]:
+        res = format_property("watched_cargo_types", prop_values.get("watched_cargo_types"))
+        if res.value is not None:
+            out = [f"        watched_cargo_types: {res.value};"]
+            if table is None:
+                out.append(
+                    "        // TODO: Replace CARGO_0xXX placeholders with cargo "
+                    "labels from the cargo translation table."
+                )
+            return out
+        if res.todo is not None:
+            return [f"        {res.todo}"]
+        return []
+
+    def build_probability() -> list[str]:
+        return value_lines("probability", "probability", prop_values.get("probability"))
+
+    def build_availability_mask() -> list[str]:
+        out: list[str] = []
+        _emit_availability_mask(out, prop_values.get("availability_mask"))
+        return out
+
+    group_specs: list[tuple[str, tuple[str, ...], Callable[[], list[str]]]] = [
+        ("building_flags", ("flags", "extra_flags"), build_building_flags),
+        ("extra_flags", ("extra_flags",), build_extra_flags),
+        ("years_available", ("availability_years", "min_year", "max_year"), build_years),
+        ("callback_flags", ("cb_flags1", "cb_flags2"), build_callback),
+        ("name", ("name",), build_name),
+        ("accepted_cargos", ("accepted_cargo", "tile_acceptance"), build_accepted),
+        ("random_colours", ("random_colours",), build_random_colours),
+        ("animation_info", ("animation_frames",), build_animation),
+        ("watched_cargo_types", ("watched_cargo_types",), build_watched),
+        ("probability", ("probability",), build_probability),
+        ("availability_mask", ("availability_mask",), build_availability_mask),
+    ]
+
+    source_to_groups: dict[str, list[str]] = {}
+
+    group_lines: dict[str, list[str]] = {}
+    for group_key, sources, builder in group_specs:
+        if any(source in prop_values for source in sources):
+            group_lines[group_key] = builder()
+
+        for source in sources:
+            source_to_groups.setdefault(source, []).append(group_key)
+
+    source_to_groups = {
+        source: tuple(groups)
+        for source, groups in source_to_groups.items()
+    }
+    suppressed_sources = frozenset(
+        {
+            "substitute",
+            "passengers_acceptance",
+            "mail_acceptance",
+            "goods_acceptance",
+        }
     )
-    probability_lines: list[str] = []
-    if probability_value is not None:
-        probability_lines = [f"        probability: {probability_value};"]
-    elif probability_todo is not None:
-        probability_lines = [f"        {probability_todo}"]
 
     substitute_value = prop_values.get("substitute")
     header, size_todo_line = _build_house_header(
@@ -1009,40 +309,19 @@ def _generate_house_define(
 
     if "substitute" in prop_values:
         value = prop_values["substitute"]
-        if isinstance(value, int) and not isinstance(value, bool):
-            emit("substitute", value)
+        res = format_property("substitute", value)
+        if res.value is not None:
+            lines.append(f"        substitute: {res.value};")
         else:
             lines.append(f"        // TODO: Cannot decode substitute: {value!r}")
-
-    emitted = {
-        "building_flags": False,
-        "years_available": False,
-        "callback_flags": False,
-        "name": False,
-        "accepted_cargos": False,
-        "random_colours": False,
-        "animation_info": False,
-        "watched_cargo_types": False,
-        "probability": False,
-    }
 
     _emit_house_properties(
         lines,
         prop_values,
-        table,
-        missing,
-        building_flags,
-        building_flags_todo,
-        years_lines,
-        callback_lines,
-        name_lines,
-        accepted_lines,
-        random_colours_lines,
-        animation_lines,
-        watched_lines,
-        probability_lines,
-        emitted,
-        emit,
+        group_lines,
+        source_to_groups,
+        suppressed_sources,
+        property_context
     )
 
     lines.extend(["    }", "}"])

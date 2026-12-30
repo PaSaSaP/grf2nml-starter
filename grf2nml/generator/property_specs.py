@@ -30,6 +30,48 @@ class BitFieldSpec:
 
 
 @dataclass(frozen=True)
+class PropertyResult:
+    value: str | None = None
+    todo: str | None = None
+    lines: tuple[str, ...] = ()
+    handled: bool = True
+
+    def render_lines(
+        self,
+        target_name: str,
+        source_name: str | None = None,
+        original_value: object = None,
+    ) -> list[str]:
+        if self.lines:
+            return list(self.lines)
+        if self.value is not None:
+            return [f"        {target_name}: {self.value};"]
+        if self.todo is not None:
+            return [f"        {self.todo}"]
+        if source_name is not None:
+            return [f"        // TODO: Cannot decode {source_name}: {original_value!r}"]
+        return []
+
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..cargotable import CargoTable
+
+
+@dataclass(frozen=True)
+class PropertyContext:
+    values: dict[str, PropertyValue] = field(default_factory=dict)
+    cargo_table: "CargoTable | None" = None
+    missing: list[int] = field(default_factory=list)
+    value: str | None = None
+    todo: str | None = None
+    lines: tuple[str, ...] = ()
+    handled: bool = True
+
+
+@dataclass(frozen=True)
 class DirectConfig:
     pass
 
@@ -56,7 +98,7 @@ class NumericConfig:
 
 @dataclass(frozen=True)
 class SpecialConfig:
-    formatter: Callable[[PropertyValue, "PropertySpec"], str]
+    formatter: Callable[[PropertyValue, "PropertySpec", PropertyContext], PropertyResult]
 
 
 HandlerConfig = (
@@ -80,8 +122,13 @@ class PropertySpec:
 @dataclass(frozen=True)
 class FeatureDefinition:
     feature: str
-    properties: tuple[PropertySpec, ...] = ()
+    properties: dict[str, PropertySpec] = field(default_factory=dict)
 
+    def get_property(self, property_name: str) -> PropertySpec:
+        try:
+            return self.properties[property_name]
+        except KeyError:
+            raise KeyError(f"Unknown property: {property_name}") from None
 
 class DefineRegistry:
     def __init__(self) -> None:
@@ -90,8 +137,11 @@ class DefineRegistry:
     def register(self, feature: str, definition: FeatureDefinition) -> None:
         self._definitions[feature] = definition
 
-    def get(self, feature: str) -> FeatureDefinition | None:
-        return self._definitions.get(feature)
+    def get(self, feature: str) -> FeatureDefinition:
+        try:
+            return self._definitions[feature]
+        except KeyError:
+            raise KeyError(f"Unknown feature: {feature}") from None
 
     def has(self, feature: str) -> bool:
         return feature in self._definitions
