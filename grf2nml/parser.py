@@ -142,6 +142,13 @@ def _literal(node: ast.AST) -> Any:
 def _call_name(node: ast.Call) -> str | None:
   if isinstance(node.func, ast.Name):
     return node.func.id
+  if (
+    isinstance(node.func, ast.Attribute)
+    and isinstance(node.func.value, ast.Name)
+    and node.func.value.id == "PaletteRemap"
+    and node.func.attr == "from_buffer"
+  ):
+    return "PaletteRemap"
   return None
 
 

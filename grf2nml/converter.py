@@ -33,6 +33,7 @@ from .generator.ast_helpers import _ast_integer
 from .generator.defines import _decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
 from .generator.sprites import generate_replace_old_sprites
+from .generator.sprite_recolour import following_palette_remap_indices
 from .generator.variable_sizes import resolve_size_override_set
 from . import split as split_module
 
@@ -57,7 +58,7 @@ def _modify_sprites_replace_pair(modify_node, replace_node, all_nodes: list) -> 
   """Obsługa pary ModifySprites + ReplaceOldSprites.
 
   Tylko przypadek offset == 3 jest obsługiwany: modyfikuje pierwszy
-  parametr pierwszego zestawu ReplaceOldSprites na param[0x{num-1:X}].
+  parametr pierwszego zestawu ReplaceOldSprites na param[0x{num:02X}].
   """
 
   # ModifySprites ma argument pozycyjny (listę słowników), nie keyword
@@ -93,7 +94,7 @@ def _modify_sprites_replace_pair(modify_node, replace_node, all_nodes: list) -> 
     )
 
   num = offset3_entry["num"]
-  param_ref = f"param[0x{num - 1:X}]"
+  param_ref = f"param[0x{num:02X}]"
 
   return generate_replace_old_sprites(
     replace_node,
@@ -428,7 +429,9 @@ def _convert_impl(
       consumed_node_indices.add(index)
     # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":
-      consumed_node_indices.add(index)  # 0-based: skip the paired node
+      consumed_node_indices.add(index - 1)  # 0-based: skip the ModifySprites
+      consumed_node_indices.add(index)  # 0-based: skip the paired ReplaceOldSprites
+      consumed_node_indices.update(following_palette_remap_indices(tree_nodes, index))
       chunk = _modify_sprites_replace_pair(node, tree_nodes[index], tree_nodes)
     # Modyfikacje GLOBAL_VAR dla Define(GLOBAL_VAR) / DefineMultiple(GLOBAL_VAR).
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define":
@@ -515,6 +518,9 @@ def _convert_impl(
         house_graphics_emitted=house_graphics_emitted,
       )
       node_chunks[id(node)] = chunk
+      if node.kind == "ReplaceOldSprites":
+        consumed_node_indices.add(node_index)
+        consumed_node_indices.update(following_palette_remap_indices(tree_nodes, node_index))
     if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout":
       _paired = True
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":

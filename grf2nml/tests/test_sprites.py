@@ -301,7 +301,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
       return output_path.read_text(encoding="utf-8")
 
   def test_offset_3_replaces_first_param_of_first_set(self) -> None:
-    """offset==3 zastępuje pierwszy parametr pierwszego zestawu param[0x10]."""
+    """offset==3 zastępuje pierwszy parametr pierwszego zestawu param[0x11]."""
     source = "\n".join(
       [
         "ModifySprites(",
@@ -314,7 +314,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
     )
     output = self._convert(source)
     self.assertIn(
-      'replace old_sprites_4_0(param[0x10], "resources/action_a_2.png") {',
+      'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',
       output,
     )
     self.assertIn("[0, 0, 16, 16, 0, 0]", output)
@@ -337,7 +337,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
     )
     output = self._convert(source)
     self.assertIn(
-      'replace old_sprites_4_0(param[0x10], "resources/action_a_2.png") {',
+      'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',
       output,
     )
     self.assertIn('replace old_sprites_4_1(10, "resources/action_a_2.png") {', output)
@@ -400,7 +400,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
     self.assertNotIn("param[0x10]", output)
 
   def test_modify_sprites_offset_3_replaces_zero_first_param(self) -> None:
-    """Regresja: ModifySprites offset=3 zastępuje (0, 18) na (param[0x10], 18)."""
+    """Regresja: ModifySprites offset=3 zastępuje (0, 18) na (param[0x11], 18)."""
     source = "\n".join(
       [
         "ModifySprites(",
@@ -413,7 +413,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
     )
     output = self._convert(source)
     self.assertIn(
-      'replace old_sprites_4_0(param[0x10], "resources/action_a_2.png") {',
+      'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',
       output,
     )
     self.assertNotIn("Invalid Action A sprite set", output)

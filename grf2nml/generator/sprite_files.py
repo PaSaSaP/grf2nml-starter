@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .comments import _mark_generator_comments
-from ..parser import NodeArguments
+from ..parser import Node, NodeArguments
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _signed_byte
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 
@@ -214,8 +214,179 @@ def _generate_old_sprite_set(
   return True
 
 
+def _node_index(all_nodes: list[Node], node: Node) -> int:
+  for index, candidate in enumerate(all_nodes):
+    if candidate is node:
+      return index
+  return -1
+
+
+def _generate_recolour_replace_old_sprites(
+  node: Node,
+  all_nodes: list[Node],
+  valid_sets: list[tuple[int | str, int]],
+  first_sprite_override: str | int | None,
+) -> str | None:
+  """Generate replace blocks filled with recolour_sprite entries.
+
+  Returns None when the input is not covered by the recolour path so the
+  caller can fall back to the regular FileSprite-based generation.
+  """
+  from .sprite_recolour import (
+    extract_palette_remap,
+    following_source_nodes,
+    format_recolour_sprite,
+  )
+
+  node_index = _node_index(all_nodes, node)
+  if node_index < 0:
+    return None
+
+  sources = following_source_nodes(all_nodes, node_index)
+  if not sources:
+    return None
+
+  ordered: list[tuple[str, object]] = []
+  palettes: list[bytes] = []
+  for source in sources:
+    if source.kind == "PaletteRemap":
+      palette = extract_palette_remap(source)
+      if palette is None or len(palette) != 256:
+        return None
+      palettes.append(palette)
+      ordered.append(("palette", palette))
+    else:
+      ordered.append(("sprite", source))
+
+  if not palettes:
+    return None
+
+  def resolve_sprite_id(set_index: int) -> int | str | None:
+    sprite_id = (
+      first_sprite_override if set_index == 0 and first_sprite_override is not None else valid_sets[set_index][0]
+    )
+    if isinstance(sprite_id, bool) or not isinstance(sprite_id, (int, str)):
+      return None
+    if isinstance(sprite_id, str):
+      return None
+    return sprite_id
+
+  def resolve_recolour_only_id(set_index: int) -> int | str | None:
+    sprite_id = (
+      first_sprite_override if set_index == 0 and first_sprite_override is not None else valid_sets[set_index][0]
+    )
+    if isinstance(sprite_id, bool) or not isinstance(sprite_id, (int, str)):
+      return None
+    return sprite_id
+
+  file_nodes = [source for source in sources if source.kind == "FileSprite"]
+  if not file_nodes:
+    lines: list[str] = []
+    for set_index, (_, count) in enumerate(valid_sets):
+      if count == 0:
+        continue
+      sprite_id = resolve_recolour_only_id(set_index)
+      if sprite_id is None:
+        return None
+      palette = palettes[set_index] if set_index < len(palettes) else palettes[-1]
+      named = isinstance(sprite_id, str) or first_sprite_override is not None
+      if named:
+        lines.append(f"replace old_sprites_{node.line}_{set_index}({sprite_id}) {{")
+      else:
+        lines.append(f"replace({sprite_id}) {{")
+      for _ in range(count):
+        lines.append(format_recolour_sprite(palette))
+      lines.append("}")
+    return "\n".join(lines)
+
+  total_count = sum(count for _, count in valid_sets)
+  if file_nodes and len(file_nodes) == total_count and palettes:
+    # Every sprite slot has a base FileSprite; the palettes recolour those
+    # sprites instead of alternating with them as replacement slots.
+    image_paths = _image_file_paths(all_nodes)
+    base_infos: list[FileSpriteInfo] = []
+    for source in file_nodes:
+      sprite, warnings = _file_sprite_info(source, image_paths)
+      if sprite is None or warnings:
+        return None
+      if sprite.zoom is not None or sprite.bit_depth != "BIT_DEPTH_8BPP":
+        return None
+      base_infos.append(sprite)
+
+    filenames = {info.filename for info in base_infos}
+    default_filename = next(iter(filenames)) if len(filenames) == 1 else None
+    named_override = isinstance(first_sprite_override, str) and default_filename is not None
+
+    def resolve_base_sprite_id(set_index: int) -> int | str | None:
+      sprite_id = (
+        first_sprite_override if set_index == 0 and first_sprite_override is not None else valid_sets[set_index][0]
+      )
+      if isinstance(sprite_id, bool) or not isinstance(sprite_id, (int, str)):
+        return None
+      return sprite_id
+
+    lines = []
+    sprite_slot = 0
+    for set_index, (_, count) in enumerate(valid_sets):
+      if count == 0:
+        continue
+      sprite_id = resolve_base_sprite_id(set_index)
+      if sprite_id is None:
+        return None
+      palette = palettes[set_index % len(palettes)]
+      if named_override:
+        lines.append(f'replace old_sprites_{node.line}_{set_index}({sprite_id}, "{default_filename}") {{')
+      else:
+        lines.append(f"replace({sprite_id}) {{")
+      for _ in range(count):
+        lines.append(f"    {_render_file_sprite(base_infos[sprite_slot], default_filename)}")
+        sprite_slot += 1
+        lines.append(format_recolour_sprite(palette))
+      lines.append("}")
+    return "\n".join(lines)
+
+  if len(ordered) != sum(count for _, count in valid_sets):
+    return None
+
+  image_paths = _image_file_paths(all_nodes)
+  infos: list[FileSpriteInfo | bytes] = []
+  for kind, value in ordered:
+    if kind == "palette":
+      infos.append(value)
+      continue
+    source = value
+    assert isinstance(source, Node)
+    sprite, warnings = _file_sprite_info(source, image_paths)
+    if sprite is None or warnings:
+      return None
+    if sprite.zoom is not None or sprite.bit_depth != "BIT_DEPTH_8BPP":
+      return None
+    infos.append(sprite)
+
+  filenames = {info.filename for info in infos if isinstance(info, FileSpriteInfo)}
+  default_filename = next(iter(filenames)) if len(filenames) == 1 else None
+
+  lines = []
+  slot = 0
+  for set_index, (_, count) in enumerate(valid_sets):
+    if count == 0:
+      continue
+    sprite_id = resolve_sprite_id(set_index)
+    if sprite_id is None:
+      return None
+    lines.append(f"replace({sprite_id}) {{")
+    for _ in range(count):
+      entry = infos[slot]
+      slot += 1
+      if isinstance(entry, bytes):
+        lines.append(format_recolour_sprite(entry))
+      else:
+        lines.append(f"    {_render_file_sprite(entry, default_filename)}")
+    lines.append("}")
+  return "\n".join(lines)
+
+
 def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
-  from ..parser import NodeArguments
   from .node_args import ReplaceOldSpritesArgs
 
   args: ReplaceOldSpritesArgs = NodeArguments(node).normalized
@@ -225,6 +396,7 @@ def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
 
   valid_sets = []
   lines = []
+  all_sets_valid = True
   for set_index, entry in enumerate(sets):
     first_sprite = entry[0]
     if first_sprite_override is not None and set_index == 0:
@@ -234,17 +406,28 @@ def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
       not isinstance(entry, (list, tuple))
       or len(entry) != 2
       or any(not isinstance(value, (int, str)) or isinstance(value, bool) for value in entry)
-      or (isinstance(entry[0], int) and (entry[0] <= 0 or isinstance(entry[0], bool)))
+      or (isinstance(entry[0], int) and (entry[0] < 0 or isinstance(entry[0], bool)))
       or not isinstance(entry[1], int)
       or entry[1] < 0
     ):
       lines.append(f"/// TODO: Invalid Action A sprite set {entry!r}")
+      all_sets_valid = False
       continue
     first_sprite, count = entry
     valid_sets.append((first_sprite, count))
 
   if not valid_sets:
     return "\n".join(lines)
+
+  if all_sets_valid:
+    recolour_output = _generate_recolour_replace_old_sprites(
+      node,
+      all_nodes,
+      valid_sets,
+      first_sprite_override,
+    )
+    if recolour_output is not None:
+      return recolour_output
 
   helpers = _sprite_helpers(node, all_nodes)
   image_paths = _image_file_paths(all_nodes)
