@@ -178,10 +178,13 @@ def _dispatch_define_feature(
     from .cargo_define import _generate_cargo_define
     from .house_define import _generate_house_define
     from .industry_define import _generate_industry_define
+    from .define_features.train_define import _generate_train_define
     if feature == "FEAT_INDUSTRIES":
         return _generate_industry_define(item_id, props, declared_items, table)
     if feature == "FEAT_HOUSES":
         return _generate_house_define(item_id, props, declared_items, table)
+    if feature == "FEAT_TRAINS":
+        return _generate_train_define(item_id, props, declared_items, table)
     if feature == "FEAT_CARGOS":
         return _generate_cargo_define(
             item_id, props, declared_items, table, all_nodes

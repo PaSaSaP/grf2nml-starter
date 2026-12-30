@@ -23,6 +23,8 @@ from .house_define import (
     _generate_house_define,
 )
 
+from .define_features.train_define import _generate_train_define
+
 from .industry_define import (
     _decode_tile_acceptance,
     _format_animation_info,
