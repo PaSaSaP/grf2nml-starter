@@ -13,6 +13,7 @@ from grf2nml.generator import (
   INDUSTRY_VARIABLE_ALIASES,
   _format_switch_expression,
 )
+from grf2nml.generator.variables import _grf_parameter_read
 
 
 def make_define(source: str) -> Node:
@@ -958,3 +959,21 @@ class HouseTownAction2VariableTests(unittest.TestCase):
     self.assertIn("town_zone_0_radius_square", output)
     self.assertIn("LOAD_PERM(0x00)", output)
     self.assertNotIn("TODO: Persistent Storage", output)
+
+
+class GrfParameterMaskFormattingTests(unittest.TestCase):
+  def test_full_mask_is_removed(self) -> None:
+    self.assertEqual(_grf_parameter_read(0x7C, 0, 0xFFFFFFFF), "param[0x7C]")
+
+  def test_continuous_mask_uses_getbits(self) -> None:
+    self.assertEqual(_grf_parameter_read(0x7C, 0, 0xFF), "getbits(param[0x7C], 0, 8)")
+    self.assertEqual(
+      _grf_parameter_read(0x05, 8, 0xFFFF00),
+      "(getbits(param[0x05], 8, 24) & 0xFFFF00)",
+    )
+
+  def test_noncontinuous_mask_keeps_bitwise_and(self) -> None:
+    self.assertEqual(
+      _grf_parameter_read(0x7C, 0, 0x0000FF0F),
+      "(getbits(param[0x7C], 0, 16) & 0xFF0F)",
+    )

@@ -338,7 +338,7 @@ def _format_variable_name(variable_id: int) -> str:
   (0x80-0xBF) are resolved through the bundled variable table.
   """
   if 0x00 <= variable_id <= 0x7F:
-    return f"param[{variable_id}]"
+    return f"param[0x{variable_id:02X}]"
   var_name = resolve_global_var(variable_id, 0, 0xFFFFFFFF, False, None)
   if var_name is not None:
     return var_name
@@ -416,7 +416,10 @@ def format_condition(
     var_expr = var_name
     if var_name.startswith("param["):
       mask = _varsize_mask(varsize)
-      var_expr = f"({var_name} & 0x{mask:X})"
+      if mask != 0xFFFFFFFF:
+        var_expr = f"({var_name} & 0x{mask:X})"
+      else:
+        var_expr = f"({var_name})"
     hasbit_expr = f"hasbit({var_expr}, {value})"
     return hasbit_expr if condition_type == 0x00 else f"!{hasbit_expr}"
 
@@ -438,7 +441,10 @@ def format_condition(
     masked_var = var_name
     if var_name.startswith("param["):
       mask = _varsize_mask(varsize)
-      masked_var = f"({var_name} & 0x{mask:X})"
+      if mask != 0xFFFFFFFF:
+        masked_var = f"({var_name} & 0x{mask:X})"
+      else:
+        masked_var = f"({var_name})"
     value_expr = _format_value_with_constant(var_name, value, varsize, is_static)
     return f"({masked_var} {op} {value_expr})"
 
