@@ -86,11 +86,15 @@ BASECOST_IDENTIFIERS: dict[int, str] = {
 }
 
 
-def format_basecost_entry(index: int, value: int) -> str | None:
-  """Zwraca jeden wpis NML ``IDENTIFIER: value;`` lub None, gdy nieobsługiwany."""
+def format_basecost_entry(index: int, value: int | str) -> str | None:
+  """Zwraca jeden wpis NML ``IDENTIFIER: value;`` lub None, gdy nieobsługiwany.
+
+  Wartość może być liczbą całkowitą lub wyrażeniem NML (np. ``param[0x7D]``)
+  dostarczonym przez modyfikację ModifySprites.
+  """
   if not isinstance(index, int) or isinstance(index, bool):
     return None
-  if not isinstance(value, int) or isinstance(value, bool):
+  if not isinstance(value, (int, str)) or isinstance(value, bool):
     return None
   identifier = BASECOST_IDENTIFIERS.get(index)
   if identifier is None:
@@ -98,7 +102,7 @@ def format_basecost_entry(index: int, value: int) -> str | None:
   return f"{identifier}: {value};"
 
 
-def format_basecost_block(entries: Sequence[tuple[int, int]]) -> str:
+def format_basecost_block(entries: Sequence[tuple[int, int | str]]) -> str:
   """Generuje jeden blok ``basecost { ... }`` dla wszystkich wpisów.
 
   Nieobsługiwane wpisy (indeks poza 0-70 lub wartość niebędąca int) są

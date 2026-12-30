@@ -145,7 +145,13 @@ def _handle_define(node: Node, ctx: NodeBuildContext) -> str:
 def _handle_define_multiple(node: Node, ctx: NodeBuildContext) -> str:
   from .defines import generate_define_multiple
 
-  return generate_define_multiple(node, ctx.declared_items, ctx.cargo_labels, ctx.all_nodes)
+  return generate_define_multiple(
+    node,
+    ctx.declared_items,
+    ctx.cargo_labels,
+    ctx.all_nodes,
+    modify_sprites=ctx.sprite.modify_sprites,
+  )
 
 
 def _handle_compute_parameters(node: Node) -> str:

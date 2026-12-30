@@ -447,6 +447,7 @@ def generate_define_multiple(
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   all_nodes: list[Node] | None = None,
+  modify_sprites: list[dict] | None = None,
 ) -> str:
   """Generate NML for DefineMultiple (Action 0 with multiple items).
 
@@ -525,7 +526,28 @@ def generate_define_multiple(
         return _mark_generator_comments(
           f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid length"
         )
-      entries: list[tuple[int, int]] = []
+
+      # Build offset -> param reference mapping from ModifySprites.
+      # offset 8 -> basecost[0], offset 9 -> basecost[1], itd. (index = offset - 8).
+      offset_to_param: dict[int, str] = {}
+      if modify_sprites:
+        for mod in modify_sprites:
+          if not isinstance(mod, dict):
+            continue
+          offset = mod.get("offset")
+          num = mod.get("num")
+          size = mod.get("size", 1)
+          if not isinstance(offset, int) or isinstance(offset, bool):
+            continue
+          if not isinstance(num, int) or isinstance(num, bool):
+            continue
+          if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+            continue
+          param_ref = f"param[0x{num - 1:02X}]"
+          for i in range(size):
+            offset_to_param[offset + i] = param_ref
+
+      entries: list[tuple[int, int | str]] = []
       for index, elt in enumerate(basecost_elts):
         try:
           value = _ast.literal_eval(elt)
@@ -537,6 +559,10 @@ def generate_define_multiple(
           return _mark_generator_comments(
             f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has unsupported value at index {index}"
           )
+        # Jeśli ModifySprites modyfikuje bajt pod tym offsetem, podstaw param.
+        offset_for_entry = index + 8
+        if offset_for_entry in offset_to_param:
+          value = offset_to_param[offset_for_entry]
         entries.append((first_id + index, value))
       return format_basecost_block(entries)
 
