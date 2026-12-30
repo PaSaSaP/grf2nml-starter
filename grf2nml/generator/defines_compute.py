@@ -380,20 +380,52 @@ def generate_compute_parameters(node: Node) -> str:
 
     # Shift operations (0x05, 0x06): source2 is the shift amount.
     if op_code in {0x05, 0x06}:
+        # Determine the actual shift amount.
+        # When source2 == 0xFF, the shift amount comes from 'value'.
         try:
-            shift = int(source2)
+            src2_int = int(source2)
         except (ValueError, TypeError):
-            shift = None
-        if shift is not None:
+            src2_int = None
+        if src2_int == 0xFF:
+            # Interpret value as signed 32-bit integer.
+            try:
+                raw = int(value)
+            except (ValueError, TypeError):
+                raw = None
+            if raw is not None:
+                if raw > 0x7FFFFFFF:
+                    shift = raw - 0x100000000
+                else:
+                    shift = raw
+            else:
+                shift = None
+            if shift is not None:
+                if shift == 0:
+                    return f"{target_str} = {src1_expr};\n"
+                if shift > 31 or shift < -31:
+                    return _mark_generator_comments(
+                        f"// TODO: ComputeParameters (line {node.line}) — "
+                        f"shift amount out of range (source2={shift}):\n"
+                        f"// {target_str} = {src1_expr} OP {src2_expr};\n"
+                        f"// {node.source.replace(chr(10), chr(10) + '// ')}"
+                    )
+                if shift < 0:
+                    return f"{target_str} = {src1_expr} >> {-shift};\n"
+                else:
+                    return f"{target_str} = {src1_expr} << {shift};\n"
+        else:
+            # Literal source2: interpret as signed byte.
+            try:
+                raw = int(source2)
+                if raw > 127:
+                    shift = raw - 256
+                else:
+                    shift = raw
+            except (ValueError, TypeError):
+                shift = None
             if shift == 0:
                 return f"{target_str} = {src1_expr};\n"
-            if shift > 127:
-                return _mark_generator_comments(
-                    f"// TODO: ComputeParameters (line {node.line}) — "
-                    f"negative shift amount (source2={shift} as signed byte):\n"
-                    f"// {target_str} = {src1_expr} OP {src2_expr};\n"
-                    f"// {node.source.replace(chr(10), chr(10) + '// ')}"
-                )
+
 
     return f"{target_str} = {src1_expr} {operator} {src2_expr};\n"
 

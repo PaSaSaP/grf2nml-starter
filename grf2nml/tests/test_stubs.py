@@ -175,6 +175,46 @@ class ComputeParametersTests(unittest.TestCase):
         output = convert_source("ComputeParameters(target=5, operation=5, source1=10, source2=0)")
         self.assertIn("param[0x05] = param[0x0A];", output)
 
+    def test_unsigned_shift_value_negative_is_right_shift(self) -> None:
+        """source2=0xFF, value=0xFFFFFFE1 (signed -31) → param[0x7C] >> 31."""
+        output = convert_source(
+            "ComputeParameters(target=124, operation=5, if_undefined=False, "
+            "source1=124, source2=255, value=4294967265)"
+        )
+        self.assertIn("param[0x7C] = param[0x7C] >> 31;", output)
+
+    def test_unsigned_shift_value_positive_is_left_shift(self) -> None:
+        """source2=0xFF, value=5 → param[0x7C] << 5."""
+        output = convert_source(
+            "ComputeParameters(target=124, operation=5, if_undefined=False, "
+            "source1=124, source2=255, value=5)"
+        )
+        self.assertIn("param[0x7C] = param[0x7C] << 5;", output)
+
+    def test_unsigned_shift_value_negative_small(self) -> None:
+        """source2=0xFF, value=0xFFFFFFFB (signed -5) → param[0x7C] >> 5."""
+        output = convert_source(
+            "ComputeParameters(target=124, operation=5, if_undefined=False, "
+            "source1=124, source2=255, value=4294967291)"
+        )
+        self.assertIn("param[0x7C] = param[0x7C] >> 5;", output)
+
+    def test_signed_shift_value_negative_is_right_shift(self) -> None:
+        """operation=0x06, source2=0xFF, value=0xFFFFFFE1 (signed -31) → param[0x7C] >> 31."""
+        output = convert_source(
+            "ComputeParameters(target=124, operation=6, if_undefined=False, "
+            "source1=124, source2=255, value=4294967265)"
+        )
+        self.assertIn("param[0x7C] = param[0x7C] >> 31;", output)
+
+    def test_signed_shift_value_positive_is_left_shift(self) -> None:
+        """operation=0x06, source2=0xFF, value=5 → param[0x7C] << 5."""
+        output = convert_source(
+            "ComputeParameters(target=124, operation=6, if_undefined=False, "
+            "source1=124, source2=255, value=5)"
+        )
+        self.assertIn("param[0x7C] = param[0x7C] << 5;", output)
+
     def test_missing_target_generates_todo(self) -> None:
         output = convert_source("ComputeParameters(operation=0, source1=10, source2=3)")
         self.assertIn("TODO:", output)
