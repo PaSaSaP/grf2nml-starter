@@ -10,6 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+# Base byte offset of the basecost table in the GRF parameter (property 0x08)
+# and the size of one entry in bytes.  The shared ModifySprites mapping uses
+# these values alongside the railtype table (4 bytes per entry).
+BASECOST_BASE_OFFSET = 8
+BASECOST_ENTRY_SIZE = 1
+
 # Number -> identifier. Źródło: NML base cost table (0-70).
 BASECOST_IDENTIFIERS: dict[int, str] = {
   0: "PR_STATION_VALUE",

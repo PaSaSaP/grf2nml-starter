@@ -10,9 +10,14 @@ import ast as _ast
 from typing import Any
 
 from ..cargotable import CargoTable
-from .basecost import format_basecost_block
+from .basecost import BASECOST_BASE_OFFSET, BASECOST_ENTRY_SIZE, format_basecost_block
 from .comments import _mark_generator_comments
 from .define_utils import _format_nml_text
+from .global_var_table import (
+  TableEntry,
+  apply_modify_sprites,
+  build_railtype_table_block,
+)
 
 
 def _build_cargotable_block(entries: list[Any]) -> str:
@@ -94,6 +99,17 @@ def generate_global_var_basecost_single(item_id: Any, props: list[tuple[str, Any
   return f"// TODO: GLOBAL_VAR basecost (id={item_id}) has unsupported value or index"
 
 
+def _basecost_entry_value(entry: TableEntry, value: int) -> int | str:
+  """Returns the NML value for one basecode entry, honoring ModifySprites.
+
+  The last modification wins for an entry, matching the previous per-byte
+  mapping; entries without modifications keep their original constant.
+  """
+  if entry.modifications:
+    return entry.modifications[-1].param
+  return value
+
+
 def generate_global_var_basecost_multiple(
   node: Any,
   first_id: Any,
@@ -103,9 +119,10 @@ def generate_global_var_basecost_multiple(
 ) -> str:
   """Emits a basecost block for DefineMultiple(GLOBAL_VAR).
 
-  Applies ModifySprites param substitution: offset 8 → basecost[0],
-  offset 9 → basecost[1], etc. (index = offset - 8).  Each modified byte
-  is replaced with ``param[0x{num-1:02X}]``.
+  Applies the shared ModifySprites mapping: offset 8 → basecode[0],
+  offset 9 → basecode[1], etc. (index = offset - 8).  Each modified byte
+  is replaced with ``param[0x{num-1:02X}]``.  Entry size is one byte; the
+  shared mapper also handles ranges spanning multiple entries.
   """
   if not (isinstance(first_id, int) and not isinstance(first_id, bool)):
     return _mark_generator_comments(
@@ -118,26 +135,7 @@ def generate_global_var_basecost_multiple(
       f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid length"
     )
 
-  # Build offset -> param reference mapping from ModifySprites.
-  offset_to_param: dict[int, str] = {}
-  if modify_sprites:
-    for mod in modify_sprites:
-      if not isinstance(mod, dict):
-        continue
-      offset = mod.get("offset")
-      num = mod.get("num")
-      size = mod.get("size", 1)
-      if not isinstance(offset, int) or isinstance(offset, bool):
-        continue
-      if not isinstance(num, int) or isinstance(num, bool):
-        continue
-      if not isinstance(size, int) or isinstance(size, bool) or size < 1:
-        continue
-      param_ref = f"param[0x{num - 1:02X}]"
-      for i in range(size):
-        offset_to_param[offset + i] = param_ref
-
-  entries: list[tuple[int, int | str]] = []
+  values: list[int] = []
   for index, elt in enumerate(basecost_elts):
     try:
       value = _ast.literal_eval(elt)
@@ -149,10 +147,18 @@ def generate_global_var_basecost_multiple(
       return _mark_generator_comments(
         f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has unsupported value at index {index}"
       )
-    offset_for_entry = index + 8
-    if offset_for_entry in offset_to_param:
-      value = offset_to_param[offset_for_entry]
-    entries.append((first_id + index, value))
+    values.append(value)
+
+  result = apply_modify_sprites(
+    modify_sprites,
+    BASECOST_BASE_OFFSET,
+    BASECOST_ENTRY_SIZE,
+    values,
+  )
+  entries: list[tuple[int, int | str]] = []
+  for index, value in enumerate(values):
+    entry = result.entries[index]
+    entries.append((first_id + index, _basecost_entry_value(entry, value)))
   return format_basecost_block(entries)
 
 
@@ -163,11 +169,13 @@ def generate_global_var(
   table: CargoTable | None,
   all_nodes: list[Any] | None,
   node_line: int,
+  modify_sprites: list[dict] | None = None,
 ) -> str | None:
   """Dispatch for GLOBAL_VAR / FEAT_GLOBAL_VAR feature.
 
-  Handles cargo_table and basecost properties; returns a TODO stub for
-  anything else.
+  Handles cargo_table, railtype_table and basecost properties; returns a TODO
+  stub for anything else.  ``modify_sprites`` applies to a single
+  railtype_table list, whose entries are ordered by the ModifySprites offsets.
   """
   if feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
     return None
@@ -176,9 +184,22 @@ def generate_global_var(
     if name == "cargo_table" and isinstance(value, (list, tuple)):
       return _build_cargotable_block(list(value))
 
+  for name, value in props:
+    if name == "railtype_table" and isinstance(value, (list, tuple)):
+      return build_railtype_table_block(value, modify_sprites)
+
   if any(name == "basecost" for name, _ in props):
     entry = _single_basecost_entry(item_id, props)
     if entry is not None:
+      if modify_sprites:
+        result = apply_modify_sprites(
+          modify_sprites,
+          BASECOST_BASE_OFFSET,
+          BASECOST_ENTRY_SIZE,
+          [entry[1]],
+        )
+        value = _basecost_entry_value(result.entries[0], entry[1])
+        return format_basecost_block([(item_id, value)])
       return format_basecost_block([entry])
     return f"// TODO: GLOBAL_VAR basecost (id={item_id}) has unsupported value or index"
 

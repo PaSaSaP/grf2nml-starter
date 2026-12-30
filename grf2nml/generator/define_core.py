@@ -169,6 +169,7 @@ def _dispatch_define_feature(
   table: CargoTable | None,
   all_nodes: list[Node] | None,
   node_line: int = 0,
+  modify_sprites: list[dict] | None = None,
 ) -> str | None:
   """Wybiera generator właściwy dla danego feature.
 
@@ -190,7 +191,15 @@ def _dispatch_define_feature(
     return _generate_cargo_define(item_id, props, declared_items, table, all_nodes)
 
   # GLOBAL_VAR / FEAT_GLOBAL_VAR — obsługiwane przez global_var.py.
-  return generate_global_var(feature, item_id, props, table, all_nodes, node_line)
+  return generate_global_var(
+    feature,
+    item_id,
+    props,
+    table,
+    all_nodes,
+    node_line,
+    modify_sprites=modify_sprites,
+  )
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +413,7 @@ def generate_define(
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   all_nodes: list[Node] | None = None,
+  modify_sprites: list[dict] | None = None,
 ) -> str:
   """Generate NML for a single Define (Action 0)."""
   feature, item_id, props, table = _prepare_define(node, declared_items, cargo_labels)
@@ -415,7 +425,16 @@ def generate_define(
       f"// TODO: Cannot parse Define properties (line {node.line})\n// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
 
-  dispatched = _dispatch_define_feature(feature, item_id, props, declared_items, table, all_nodes, node.line)
+  dispatched = _dispatch_define_feature(
+    feature,
+    item_id,
+    props,
+    declared_items,
+    table,
+    all_nodes,
+    node.line,
+    modify_sprites=modify_sprites,
+  )
   if dispatched is not None:
     return _mark_generator_comments(dispatched)
 
@@ -559,9 +578,9 @@ def generate_define_multiple(
       key_value = _ast.literal_eval(key_node) if key_node is not None else "**"
     except (ValueError, TypeError):
       key_value = key
-    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value == "cargo_table":
-      # cargo_table is a single shared property, not a per-ID list: its
-      # length is unrelated to `count`, so skip the per-ID length check.
+    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value in {"cargo_table", "railtype_table"}:
+      # cargo_table length is unrelated to count; railtype_table length must
+      # equal count.  Both are validated in their handlers below.
       continue
     if len(value_node.elts) != count:
       return _mark_generator_comments(
@@ -596,6 +615,51 @@ def generate_define_multiple(
       from .global_var import _build_cargotable_block
 
       return _build_cargotable_block(entries)
+
+    # GLOBAL_VAR with railtype_table: emit a static railtypetable block.
+    # The labels are the table entries; ModifySprites is mapped with the
+    # shared four-byte entry logic by build_railtype_table_block.
+    railtype_elts: list[_ast.expr] | None = None
+    for key_node, value_node in zip(props_node.keys, props_node.values):
+      if key_node is None:
+        continue
+      try:
+        key = _ast.literal_eval(key_node)
+      except (ValueError, TypeError):
+        key = _ast.unparse(key_node)
+      if key == "railtype_table":
+        if isinstance(value_node, (_ast.List, _ast.Tuple)):
+          railtype_elts = value_node.elts
+        break
+    if railtype_elts is not None:
+      if not (isinstance(first_id, int) and not isinstance(first_id, bool)):
+        return _mark_generator_comments(
+          f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has invalid first_id"
+        )
+      if not (isinstance(count, int) and not isinstance(count, bool)) or count <= 0:
+        return _mark_generator_comments(
+          f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has invalid count"
+        )
+      if len(railtype_elts) != count:
+        return _mark_generator_comments(
+          f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has invalid length"
+        )
+      entries: list[bytes | str] = []
+      for index, elt in enumerate(railtype_elts):
+        try:
+          value = _ast.literal_eval(elt)
+        except (ValueError, TypeError):
+          return _mark_generator_comments(
+            f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has unsupported entry at index {index}"
+          )
+        if not isinstance(value, (bytes, str)) or isinstance(value, bool):
+          return _mark_generator_comments(
+            f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has unsupported entry at index {index}"
+          )
+        entries.append(value)
+      from .global_var_table import build_railtype_table_block
+
+      return build_railtype_table_block(entries, modify_sprites)
 
     # GLOBAL_VAR with basecost: emit a single shared block for all entries.
     basecost_elts: list[_ast.expr] | None = None
