@@ -219,6 +219,7 @@ def _convert_impl(
   input_path: str,
   size_overrides,
   cargo_table_obj: CargoTable | None,
+  line_numbers: bool = False,
 ) -> _ConversionResult:
   """Etap 2: właściwa konwersja.
 
@@ -441,7 +442,16 @@ def _convert_impl(
         house_graphics_emitted=house_graphics_emitted,
       )
       node_chunks[id(node)] = chunk
+    if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout":
+      _paired = True
+    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":
+      _paired = True
+    else:
+      _paired = False
     if chunk:
+      emitted_line = tree_nodes[index].line if (_paired and index < total) else node.line
+      if line_numbers and emitted_line:
+        chunk = f"/// line: {emitted_line}\n{chunk}"
       chunks.append(chunk)
 
     if node.kind in sprite_kinds:
@@ -566,6 +576,7 @@ def convert(
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   size_config=None,
   split_dir: str | Path | None = None,
+  line_numbers: bool = False,
 ) -> None:
   """Konwertuj plik źródłowy na NML.
 
@@ -583,5 +594,5 @@ def convert(
   size_overrides, cargo_table_obj = _prepare_conversion_inputs(
     log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
   )
-  result = _convert_impl(input_path, size_overrides, cargo_table_obj)
+  result = _convert_impl(input_path, size_overrides, cargo_table_obj, line_numbers=line_numbers)
   _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)

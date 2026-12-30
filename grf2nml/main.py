@@ -43,6 +43,12 @@ def main():
     default=None,
     help="opcjonalny katalog do zapisu podzielonego PNML (per-obiekt)",
   )
+  parser.add_argument(
+    "--line-numbers",
+    action="store_true",
+    default=False,
+    help="dodaj komentarze z numerami linii źródłowych przed każdym obiektem",
+  )
   args = parser.parse_args()
 
   setup_logging(log_file=args.log_file, log_level=args.log_level)
@@ -56,6 +62,7 @@ def main():
       cargotable=args.cargotable,
       size_config=args.size_config,
       split_dir=args.split,
+      line_numbers=args.line_numbers,
     )
   except CargoTableError as exc:
     logging.getLogger("grf2nml").error(str(exc))
