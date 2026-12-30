@@ -345,6 +345,14 @@ CONSTANT_CONTEXT_PREFIXES = {
     "water_class": ("WATER_CLASS_",),
 }
 
+# Canonical mapping of climate bit values (0-3) to NML constant names.
+# Used by TRAIN climates_available and HOUSE availability_mask.
+CLIMATE_VALUE_TO_NML: tuple[str, ...] = (
+    "CLIMATE_TEMPERATE",
+    "CLIMATE_ARCTIC",
+    "CLIMATE_TROPIC",
+    "CLIMATE_TOYLAND",
+)
 CONSTANT_CONTEXT_PREFERENCES = {
     ("climate", 2): "CLIMATE_TROPIC",
     ("ground_sprite", 3981): "GROUNDSPRITE_NORMAL",

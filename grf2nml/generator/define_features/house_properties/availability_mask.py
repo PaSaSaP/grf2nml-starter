@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...constants import CLIMATE_VALUE_TO_NML
 from ...property_handlers import get_handler
 from ...property_specs import (
     PropertyContext,
@@ -26,14 +27,9 @@ def _format_house_availability_mask(value: object) -> tuple[str | None, str | No
         if value & mask
     ]
     climates = [
-        name
-        for mask, name in (
-            (0x1000, "CLIMATE_TEMPERATE"),
-            (0x2000, "CLIMATE_ARCTIC"),
-            (0x4000, "CLIMATE_TROPIC"),
-            (0x8000, "CLIMATE_TOYLAND"),
-        )
-        if value & mask
+        CLIMATE_VALUE_TO_NML[i]
+        for i in range(4)
+        if value & (0x1000 << i)
     ]
     if value & 0x0800:
         climates.append("ABOVE_SNOWLINE")

@@ -465,11 +465,11 @@ class ClimatePropertiesTests(unittest.TestCase):
 
     def test_train_climates_available_all(self) -> None:
         output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0x0F})")
-        self.assertIn("climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPICAL, CLIMATE_TOYLAND);", output)
+        self.assertIn("climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, CLIMATE_TOYLAND);", output)
 
     def test_train_climates_available_subset(self) -> None:
         output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0x05})")
-        self.assertIn("climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_TROPICAL);", output)
+        self.assertIn("climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_TROPIC);", output)
 
     def test_house_availability_mask_no_climate(self) -> None:
         output = convert_source(

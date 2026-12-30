@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...constants import CLIMATE_VALUE_TO_NML
 from ...property_specs import (
     BitmaskConfig,
     PropertyContext,
@@ -14,11 +15,8 @@ CLIMATES_AVAILABLE_SPEC = PropertySpec(
     "climates_available",
     "bitmask",
     BitmaskConfig(
-        flags=(
-            (0x01, "CLIMATE_TEMPERATE"),
-            (0x02, "CLIMATE_ARCTIC"),
-            (0x04, "CLIMATE_TROPICAL"),
-            (0x08, "CLIMATE_TOYLAND"),
+        flags=tuple(
+            (1 << i, CLIMATE_VALUE_TO_NML[i]) for i in range(4)
         )
     ),
 )
