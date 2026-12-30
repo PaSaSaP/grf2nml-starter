@@ -58,6 +58,7 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/defines.py` | Define -> item/property | `generate_define()`, `_generate_industry_define()`, `generate_industry_production_callback()`, cargo/type decoding helpers | production |
 | `generator/action3.py` | Action3 -> graphics/callbacks | `generate_action3()`, `_action3_target()`, `_action3_dispatcher()`, callback-context collection (`_collect_switch_callback_contexts`, `_collect_switch_callback_names`, `_collect_object_callback_names`, `_build_object_new_names`) | production |
 | `generator/switches.py` | Switch -> NML switch | `generate_switch()`, comparison-switch optimization, var->64 rewrite, percentage scaling | production |
+| `generator/switch_modify_sprites.py` | ModifySprites -> Switch/RandomSwitch mapping | shared validation/application with separate Switch (11/21/31) and RandomSwitch (7/9/11) layouts; size 2 replace and 0x82 add; TODO notes for rejected entries | production |
 | `generator/random_switches.py` | RandomSwitch -> NML random_switch | `generate_random_switch()` | production |
 | `generator/sprites.py` | Sprites/layouts/ActionA facade | Re-exports `generate_action1()`, `generate_replace_old_sprites()`, `generate_sprite_layout()`, `FileSpriteInfo` from `sprite_action1.py`, `sprite_files.py`, `sprite_layout.py`; preserves `from .sprites import ...` paths | production |
 | `generator/sprite_action1.py` | Action1 spritesets | `generate_action1()`, `_Action1Entry`, `_action1_counts`, Action1 index building | production |
@@ -109,10 +110,11 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_object_naming.py` | Callback-qualified object renaming |
 | `test_production_callbacks.py` | IndustryProductionCallback (versions 0/1/2) |
 | `test_modify_sprites_railtype.py` | `GLOBAL_VAR.railtype_table` and `ModifySprites` four-byte entry handling |
+| `test_modify_sprites_switch.py` | `ModifySprites` before `Switch`/`RandomSwitch`, separate offset layouts, size 2/0x82 replace/add, invalid offset/size TODO, mixed entries, later RandomSwitch groups, branch preservation, optimization bypass |
 | `test_railtype_define.py` | `FEAT_RAILTYPES` Define properties, lists, flags, dates, and `DefineMultiple` |
 | `test_random_switches.py` | RandomSwitch generation |
 | `test_size_overrides.py` | Variable size override config |
-| `test_sprites.py` | Action1 spritesets, sprite layouts, ReplaceOldSprites |
+| `test_sprites.py` | Action1 spritesets, sprite layouts, ReplaceOldSprites, ModifySprites+Switch mapping, and TODO fallback for unsupported next nodes |
 | `test_stubs.py` | Unsupported-kind stubs |
 | `test_switch_store_condition_formatting.py` | Store-condition switch expression |
 | `test_switches.py` | Switch generation, comparison optimization |
@@ -229,10 +231,10 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | Action1 (set_count, sprite_count, first_set, FileSprite helpers) | `generator/sprite_action1.py` `generate_action1()` | `spriteset(name, default_file) { [x,y,w,h,xofs,yofs,flags,file,mask] }` | Implemented for 8bpp ZOOM_NORMAL only; others -> TODO. |
 | SpriteRef (id, is_global, pal, use_recolour, always_transparent, no_transparent) | `generator/sprite_layout.py` `_sprite_ref_output()` | sprite name or `GROUNDSPRITE_*` + `recolour_mode`/`palette`/`always_draw` | Implemented; non-global refs resolved to preceding Action1 spriteset. |
 | Basic/Extended SpriteLayout (ground, building/buildings) | `generator/sprite_layout.py` `generate_sprite_layout()` | `spritelayout name { ground {…} building {…} }` | Implemented; offset/extent only for building; pixel_offset only for childsprite. |
-| ReplaceOldSprites / ModifySprites (offset==3) | `sprites.py` `generate_replace_old_sprites()` + `converter._modify_sprites_replace_pair()` | `replace name(first_sprite, file) { … }` / `alternative_sprites(name, zoom, depth, file) { … }` | Implemented for normal 8bpp base sets; alternative zoom/depth groups attached. A following `PaletteRemap` emits a `recolour_sprite` in the named replace block (palette-only or with base FileSprites, plain `PaletteRemap` included); sprite ID 0 is valid; ModifySprites offset==3 uses `param[0x{num:02X}]` directly (no -1). |
-| Action2 Switch (feature, scope, code, ranges, default) | `generator/switches.py` `generate_switch()` | `switch(FEAT_*, SCOPE, name, expr) { key: return; … }` | Implemented; comparison-switch optimization; var->64 industry rewrite; pct scaling. |
+| ReplaceOldSprites / ModifySprites (offset==3) | `sprites.py` `generate_replace_old_sprites()` + `converter._modify_sprites_replace_pair()` + `switch_modify_sprites.py` | `replace name(first_sprite, file) { … }` / `alternative_sprites(name, zoom, depth, file) { … }` | Implemented for normal 8bpp base sets; alternative zoom/depth groups attached. A following `PaletteRemap` emits a `recolour_sprite` in the named replace block (palette-only or with base FileSprites, plain `PaletteRemap` included); sprite ID 0 is valid; ModifySprites offset==3 uses `param[0x{num:02X}]` directly (no -1). When immediately followed by `Switch`/`RandomSwitch`, entries use the action-specific result layout: Switch offsets `11, 21, 31, ...` with default after all ranges; RandomSwitch offsets `7, 9, 11, 13, ...` with no default. A valid entry must match an existing field and have `size` 2 (replace) or `0x82`/130 (size 2 plus add). Valid entries use `param[...]` or `original + param[...]`; invalid entries are skipped with a TODO and do not shift other mappings. |
+| Action2 Switch (feature, scope, code, ranges, default) | `generator/switches.py` `generate_switch()` | `switch(FEAT_*, SCOPE, name, expr) { key: return; … }` | Implemented; comparison-switch optimization; var->64 industry rewrite; pct scaling. With preceding `ModifySprites`, the switch is generated without comparison optimization/case deduplication, preserves all branches/order, and validates each entry against the actual range/default offsets with `size` 2 or `0x82`/130. |
 | Action2 Ref(target) | `references.py` `resolve_action2_name()` | switch/random_switch name | Resolved by name or unique ref_id; ambiguous refs -> TODO. |
-| RandomSwitch | `generator/random_switches.py` | `random_switch(FEAT_*, SCOPE, name[, bitmask(TRIGGER_*, 0xXX)]) { 1: return; }` | Implemented (groups only, prob "1"). |
+| RandomSwitch | `generator/random_switches.py` | `random_switch(FEAT_*, SCOPE, name[, bitmask(TRIGGER_*, 0xXX)]) { 1: return; }` | Implemented (groups only, prob "1"). With preceding `ModifySprites`, each group result is validated against the actual RandomSwitch offsets (`7, 9, 11, 13, ...`) and `size` 2 or `0x82`/130; invalid entries are skipped with a TODO, no optimization is applied, and group order is preserved. |
 | IndustryProductionCallback (version 0/1/2) | `defines.py` `generate_industry_production_callback()` | `produce(name, [consume], [produce], run_again)` | Implemented; version 2 uses cargo/register pairs. |
 | Action3 (feature, ids, default/maps/wagon_override) | `generator/action3.py` `generate_action3()` | `item(FEAT_*, name, id) { graphics { callback: target; default: target } }` | Implemented via Action2 dispatcher (callback ranges). Maps/wagon_override -> TODO. |
 | Action3 callback return codes | `generator/callback_results.py` | named constants (e.g. `CB_RESULT_LOCATION_ALLOW`) | Implemented when all associated callbacks agree; production bit 7/8 split. |
@@ -348,8 +350,8 @@ The names below refer to the `external_doc/` sources; the runtime copies are ven
 | Constant replacement (`expressions.py`, `constants.py`) | `global_constants.py` |
 | Action3 callbacks (`action3.py`, `callback_results.py`) | `action3_callbacks.py`, `Callbacks.txt`, `GRFSpecs/Callback_*.txt` |
 | Industry defines (`defines.py`) | `Action0__Industries.txt`, `Action0__Industry Tiles.txt`, `CargoDefaultProps.txt`, `IndustryDefaultProps.txt` |
-| Sprites/layouts (`sprites.py`) | `Action1.txt`, `Action2__Sprite Layout.txt`, `ActionA.txt`, `NML_Spriteset.txt`, `NML_Spritelayout.txt` |
-| Switches (`switches.py`) | `Action2.txt`, `NML_Switch.txt` |
+| Sprites/layouts (`sprites.py`) | `Action1.txt`, `Action2__Sprite Layout.txt`, `ActionA.txt`, `NML_Spriteset.txt`, `NML_Spritelayout.txt`; `ModifySprites` switch mapping via `switch_modify_sprites.py` |
+| Switches (`switches.py`) | `Action2.txt`, `NML_Switch.txt`; action-specific offset mapping via `switch_modify_sprites.py` |
 
 ### 5.4 ModifySprites
 
@@ -392,6 +394,8 @@ The entries replace the result fields of the first range, second range, and defa
 - Offset `21` → `param[0x0B]`
 - Offset `31` → `param[0x0C]`
 
+For a following `Switch`, result fields use offsets `11, 21, 31, ...`; the first is the first range and the default follows all ranges. For a following `RandomSwitch`, group fields use offsets `7, 9, 11, 13, ...`; there is no default. The shared mapping logic validates each entry against its action-specific layout: the offset must match an existing field and `size` must be `2` (replace) or `0x82`/130 (size 2 plus add). `size=2` emits `param[num]`; `size=0x82` emits `original + param[num]`. Any other size or offset is skipped with a `// TODO:` comment listing valid offsets and does not shift other entries. With one Switch range plus default, valid offsets are `11` (range) and `21` (default), so `31` is rejected. Range keys and RandomSwitch groups keep source order. Switches with `ModifySprites` skip comparison optimization/case deduplication; RandomSwitch groups are emitted in order without optimization. Entries beyond available fields still produce TODO comments.
+
 2. Replacing fields in a following `ReplaceOldSprites`:
 
 ```python
@@ -404,7 +408,7 @@ ReplaceOldSprites(sets=[(0, 1)])
 
 The replacement is represented using `param[0x0A]` in the generated NML `replace` definition.
 
-**Important:** `ModifySprites` is positional. Preserve the original node order, field order, and serialized layout. Do not remove or reorder fields or branches that are targeted by its offsets.
+**Important:** `ModifySprites` is offset-based and action-specific. Preserve the original node order, field order, and serialized layout, but map each entry to its actual field offset rather than its list position. Use the Switch layout (`11, 21, 31, ...` plus default) or RandomSwitch layout (`7, 9, 11, 13, ...`) separately, and interpret `size` as 2 or 130 (`0x82`). Do not remove or reorder fields or branches that are targeted by its offsets.
 
 ---
 
@@ -431,7 +435,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 1059 tests, 1197 subtests pass (as of this writing; includes `test_split.py`).
+- 1079 tests, 1225 subtests pass (as of this writing; includes `test_split.py` and `test_modify_sprites_switch.py`).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
 - Coverage is strongest for: defines (industry/industry-tile/train/house/railtype), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
 - Weak or absent coverage for: Action3 cargo-specific paths, some Action0 feature defines, end-to-end NML compilation, round-trip fidelity.

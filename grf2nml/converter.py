@@ -427,6 +427,36 @@ def _convert_impl(
         house_graphics_emitted=house_graphics_emitted,
       )
       consumed_node_indices.add(index)
+    # Obsługa pary ModifySprites + Switch/RandomSwitch.
+    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind in {"Switch", "RandomSwitch"}:
+      modify_sprites = _extract_modify_sprites(node)
+      chunk = generate_node(
+        tree_nodes[index],
+        tree_nodes,
+        switch_callback_contexts,
+        declared_items,
+        cargo_labels=cargo_table_obj,
+        action2_nodes_by_name=action2_nodes_by_name,
+        action2_by_ref_id=action2_by_ref_id,
+        size_config=size_overrides,
+        switch_callback_names=switch_callback_names,
+        object_new_names=object_new_names,
+        switch_naming_diagnostics=switch_naming_diagnostics,
+        sprite_index=sprite_index,
+        sorted_sprites=sorted_sprites,
+        label_sprite_map=label_sprite_map,
+        consumed_sprites=consumed_sprites,
+        node_index=index,
+        consumed_node_indices=consumed_node_indices,
+        industry_cargos=industry_cargos,
+        name_to_industry=name_to_industry,
+        production_callback_diagnostics=production_callback_diagnostics,
+        modify_sprites=modify_sprites,
+        house_graphics_data=house_graphics_data,
+        house_graphics_emitted=house_graphics_emitted,
+      )
+      consumed_node_indices.add(node_index)
+      consumed_node_indices.add(index)
     # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":
       consumed_node_indices.add(index - 1)  # 0-based: skip the ModifySprites
@@ -528,6 +558,8 @@ def _convert_impl(
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple":
       _paired = True
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define":
+      _paired = True
+    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind in {"Switch", "RandomSwitch"}:
       _paired = True
     else:
       _paired = False

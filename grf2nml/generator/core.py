@@ -262,6 +262,7 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     callback_names=callback_names,
     acceptance_cargo_ids=acceptance_cargo_ids,
     production_cargo_ids=production_cargo_ids,
+    modify_sprites=s.modify_sprites,
   )
   return _generate_switch_impl(inputs)
 
@@ -270,6 +271,7 @@ def _handle_random_switch(node: Node, ctx: NodeBuildContext) -> str:
   from .random_switches import generate_random_switch
 
   r = ctx.resolution
+  s = ctx.sprite
   # Lazy build action2 maps
   if r.action2_nodes_by_name is None or r.action2_by_ref_id is None:
     if ctx.all_nodes is not None:
@@ -284,6 +286,7 @@ def _handle_random_switch(node: Node, ctx: NodeBuildContext) -> str:
     size_config=ctx.size_overrides,
     switch_callback_names=r.switch_callback_names,
     object_new_names=r.object_new_names,
+    modify_sprites=s.modify_sprites,
   )
 
 

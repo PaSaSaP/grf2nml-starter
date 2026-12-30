@@ -44,3 +44,4 @@ class SwitchInputs:
   callback_names: frozenset[str] | None = None
   acceptance_cargo_ids: list[int] | None = None
   production_cargo_ids: list[int] | None = None
+  modify_sprites: list[dict[str, int]] | None = None

@@ -358,18 +358,33 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
     self.assertIn("TODO", output)
     self.assertIn("ModifySprites", output)
 
-  def test_modify_sprites_without_replace_old_sprites_generates_todo(self) -> None:
-    """Brak bezpośrednio następującego ReplaceOldSprites generuje TODO."""
+  def test_modify_sprites_switch_without_replace_old_sprites_maps_first_range(self) -> None:
+    """ModifySprites przed Switch mapuje gałąź nawet bez ReplaceOldSprites."""
     source = "\n".join(
       [
         "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 3}]",
+        "    [{'num': 17, 'size': 2, 'offset': 11}]",
         ")",
         "Switch(feature=INDUSTRY, ref_id=1, related_scope=False, code='1', ranges={0: 1}, default=1)",
       ]
     )
     output = self._convert(source)
-    self.assertIn("TODO", output)
+    self.assertNotIn("// TODO", output)
+    self.assertIn("0: param[0x11];", output)
+    self.assertIn("return 1;", output)
+
+  def test_modify_sprites_before_action3_generates_todo(self) -> None:
+    """ModifySprites przed niepopartym Action3 bez ReplaceOldSprites generuje TODO."""
+    source = "\n".join(
+      [
+        "ModifySprites(",
+        "    [{'num': 17, 'size': 130, 'offset': 3}]",
+        ")",
+        "Action3(feature=INDUSTRY_TILE, ref_id=1, code='a', ranges={0: 1}, default=1)",
+      ]
+    )
+    output = self._convert(source)
+    self.assertIn("// TODO", output)
     self.assertIn("ModifySprites", output)
 
   def test_unexpected_data_structure_generates_todo(self) -> None:

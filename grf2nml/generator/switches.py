@@ -18,6 +18,7 @@ from .expressions import (
   _split_expression_arguments,
   _split_switch_statements,
 )
+from .switch_modify_sprites import apply_switch_modifications
 from .callback_results import apply_callback_return_codes
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from .references import resolve_action2_name
@@ -686,6 +687,7 @@ def _build_switch_output(
   optimized_default: str | None,
   default_node: ast.AST | None,
   switch_notes: list[str],
+  default_override: str | None = None,
 ) -> str:
   lines: list[str] = []
   if expression_todo:
@@ -711,7 +713,9 @@ def _build_switch_output(
       else:
         lines.append(f"    {optimized_default}")
   else:
-    if default_node is not None:
+    if default_override is not None:
+      return_value = default_override
+    elif default_node is not None:
       return_value = _switch_return_value(
         default_node,
         ctx.action2_nodes_by_name,
@@ -719,6 +723,9 @@ def _build_switch_output(
         ctx.object_new_names,
       )
       return_value = apply_callback_return_codes(return_value, ctx.callback_names, ctx.cargo_labels)
+    else:
+      return_value = None
+    if return_value is not None:
       if return_value.startswith("//"):
         lines.append(f"    {return_value}")
       else:
@@ -743,6 +750,7 @@ def _generate_switch_impl(inputs) -> str:
   callback_names = inputs.callback_names
   object_new_names = resolution.object_new_names if resolution is not None else None
   naming_diagnostics = resolution.switch_naming_diagnostics if resolution is not None else None
+  modify_sprites = inputs.modify_sprites
 
   ctx = _build_switch_context(
     node,
@@ -761,14 +769,19 @@ def _generate_switch_impl(inputs) -> str:
   # Etap 1: przetwarzanie zakresów (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)
 
-  # Etap 2: optymalizacja switcha porównawczego (cmpu/cmps/cmp/ucmp).
-  optimized = _optimize_comparison_switch(
-    code,
-    ast_range_entries,
-    ctx.default_node,
-    ctx.action2_nodes_by_name,
-    ctx.action2_by_ref_id,
-    ctx.object_new_names,
+  # ModifySprites wymaga zachowania wszystkich gałęzi i oryginalnej kolejności;
+  # optymalizacja porównawcza mogłaby usunąć/połączyć pola wskazane przez offsety.
+  optimized = (
+    None
+    if modify_sprites
+    else _optimize_comparison_switch(
+      code,
+      ast_range_entries,
+      ctx.default_node,
+      ctx.action2_nodes_by_name,
+      ctx.action2_by_ref_id,
+      ctx.object_new_names,
+    )
   )
 
   # Etap 3: sformatowanie wyrażenia switcha.
@@ -810,6 +823,26 @@ def _generate_switch_impl(inputs) -> str:
   if optimized is not None and optimized_default is not None:
     optimized_default = _apply_callback_code_to_default(ctx, optimized_default)
 
+  # ModifySprites: preserve every branch and apply entries by their real offsets.
+  if modify_sprites:
+    default_override = _compute_default_return_value(ctx, ctx.default_node, None, None)
+    range_entries, default_override, todo_notes = apply_switch_modifications(
+      range_entries,
+      modify_sprites,
+      default_override,
+    )
+    return _build_switch_output(
+      ctx,
+      expression,
+      expression_todo,
+      range_entries,
+      None,
+      None,
+      ctx.default_node,
+      switch_notes + todo_notes,
+      default_override=default_override,
+    )
+
   # Etap 5: deduplikacja przypadków gdy wszystkie gałęzie zwracają to samo.
   if ctx.default_node is not None and range_entries:
     default_return_value = _compute_default_return_value(ctx, ctx.default_node, optimized, optimized_default)
@@ -843,6 +876,7 @@ def generate_switch(
   naming_diagnostics: dict[str, str] | None = None,
   acceptance_cargo_ids: list[int] | None = None,
   production_cargo_ids: list[int] | None = None,
+  modify_sprites: list[dict[str, int]] | None = None,
 ) -> str:
   """Publiczny wrapper zachowujący dotychczasową sygnaturę."""
   from .inputs import SwitchInputs
@@ -865,5 +899,6 @@ def generate_switch(
     callback_names=callback_names,
     acceptance_cargo_ids=acceptance_cargo_ids,
     production_cargo_ids=production_cargo_ids,
+    modify_sprites=modify_sprites,
   )
   return _generate_switch_impl(inputs)

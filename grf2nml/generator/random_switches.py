@@ -10,6 +10,7 @@ from .comments import _feature
 from .expressions import _format_switch_expression
 from .references import resolve_action2_name
 from .switches import _switch_return_value
+from .switch_modify_sprites import apply_random_switch_modifications
 from .variable_sizes import resolve_size_override_set
 
 
@@ -90,6 +91,7 @@ def generate_random_switch(
   size_config=None,
   switch_callback_names: dict[str, frozenset[str | None]] | None = None,
   object_new_names: dict[str, str] | None = None,
+  modify_sprites: list[dict[str, int]] | None = None,
 ) -> str:
   size_overrides = resolve_size_override_set(size_config)
   action2_tables = size_overrides.action2_tables if size_overrides is not None else None
@@ -138,7 +140,18 @@ def generate_random_switch(
       )
       group_entries.append(("1", return_value))
 
+  todo_notes: list[str] = []
+  if modify_sprites:
+    entries = [(str(index), value) for index, (_, value) in enumerate(group_entries)]
+    modified_entries, _, todo_notes = apply_random_switch_modifications(
+      entries,
+      modify_sprites,
+    )
+    group_entries = [(probability, value) for (probability, _), (_, value) in zip(group_entries, modified_entries)]
+
   lines = [f"random_switch({feature}, {scope}, {switch_name}{trigger_expr}) {{"]
+  for note in todo_notes:
+    lines.append(f"    {note}")
 
   for prob, return_value in group_entries:
     lines.append(f"    {prob}: {return_value}")
