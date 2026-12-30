@@ -30,8 +30,7 @@ def _build_cargotable_block(entries: list[Any]) -> str:
     else:
       text = str(entry)
     lines.append(f"    {_format_nml_text(text)},")
-  if lines[-1].endswith(","):
-    lines[-1] = lines[-1][:-1]
+  lines[-1] = lines[-1].removesuffix(",")
   lines.append("}")
   return "\n".join(lines) + "\n"
 

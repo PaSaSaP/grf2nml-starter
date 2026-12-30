@@ -47,38 +47,28 @@ class ModifySpritesBasecostTests(unittest.TestCase):
     self.assertNotIn("PR_BUILD_VEHICLE_WAGON: 0;", output)
 
   def test_single_modification(self) -> None:
-    output = _convert(
-      _basecost_block("ModifySprites([{'num': 126, 'size': 1, 'offset': 8}])")
-    )
+    output = _convert(_basecost_block("ModifySprites([{'num': 126, 'size': 1, 'offset': 8}])"))
     self.assertIn("PR_BUILD_VEHICLE_TRAIN: param[0x7D];", output)
     self.assertIn("PR_BUILD_VEHICLE_WAGON: 0;", output)
 
   def test_no_modify_sprites_unchanged(self) -> None:
-    output = _convert(
-      "DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost':[0,0]})"
-    )
+    output = _convert("DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost':[0,0]})")
     self.assertIn("PR_BUILD_VEHICLE_TRAIN: 0;", output)
     self.assertIn("PR_BUILD_VEHICLE_WAGON: 0;", output)
     self.assertNotIn("param[", output)
 
   def test_non_matching_offset_keeps_original(self) -> None:
-    output = _convert(
-      _basecost_block("ModifySprites([{'num': 126, 'size': 1, 'offset': 7}])")
-    )
+    output = _convert(_basecost_block("ModifySprites([{'num': 126, 'size': 1, 'offset': 7}])"))
     self.assertIn("PR_BUILD_VEHICLE_TRAIN: 0;", output)
     self.assertIn("PR_BUILD_VEHICLE_WAGON: 0;", output)
 
   def test_invalid_size_keeps_original(self) -> None:
-    output = _convert(
-      _basecost_block("ModifySprites([{'num': 126, 'size': 0, 'offset': 8}])")
-    )
+    output = _convert(_basecost_block("ModifySprites([{'num': 126, 'size': 0, 'offset': 8}])"))
     self.assertIn("PR_BUILD_VEHICLE_TRAIN: 0;", output)
     self.assertIn("PR_BUILD_VEHICLE_WAGON: 0;", output)
 
   def test_size_two_covers_both_entries(self) -> None:
-    output = _convert(
-      _basecost_block("ModifySprites([{'num': 126, 'size': 2, 'offset': 8}])")
-    )
+    output = _convert(_basecost_block("ModifySprites([{'num': 126, 'size': 2, 'offset': 8}])"))
     self.assertIn("PR_BUILD_VEHICLE_TRAIN: param[0x7D];", output)
     self.assertIn("PR_BUILD_VEHICLE_WAGON: param[0x7D];", output)
 
@@ -92,9 +82,7 @@ class ModifySpritesBasecostTests(unittest.TestCase):
     self.assertIn("PR_BUILD_VEHICLE_WAGON: param[0xC7];", output)
 
   def test_only_one_entry_modified(self) -> None:
-    output = _convert(
-      _basecost_block("ModifySprites([{'num': 126, 'size': 1, 'offset': 9}])")
-    )
+    output = _convert(_basecost_block("ModifySprites([{'num': 126, 'size': 1, 'offset': 9}])"))
     self.assertIn("PR_BUILD_VEHICLE_TRAIN: 0;", output)
     self.assertIn("PR_BUILD_VEHICLE_WAGON: param[0x7D];", output)
 

@@ -470,9 +470,7 @@ class GlobalVarBasecostTests(unittest.TestCase):
     self.assertEqual(output.count("basecost {"), 1)
 
   def test_define_multiple_user_example(self) -> None:
-    output = convert_source(
-      "DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost': [0, 0]})"
-    )
+    output = convert_source("DefineMultiple(feature=GLOBAL_VAR, first_id=15, count=2, props={'basecost': [0, 0]})")
     self.assertIn("basecost {\n    PR_BUILD_VEHICLE_TRAIN: 0;\n    PR_BUILD_VEHICLE_WAGON: 0;\n}", output)
     self.assertEqual(output.count("basecost {"), 1)
 
