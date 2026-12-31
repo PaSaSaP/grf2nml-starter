@@ -13,7 +13,7 @@ This document describes the actual, implemented state of the converter — not p
 ```
 grf2nml_starter/                 # repository root / working directory
 ├── main.py                      # CLI entry point; adds root to sys.path, calls grf2nml.main.main
-├── README.md                    # user-facing usage notes (cargotable, size-config, callback return codes)
+├── README.md                    # user-facing project overview, install/run, license
 ├── LICENSE.md
 ├── .gitignore                   # only __pycache__
 ├── scripts/                     # one-off helper scripts (not part of the converter)
@@ -442,7 +442,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 1092 tests, 1239 subtests pass (as of this writing; includes `test_split.py`, `test_action1_generic_layout.py`, and `test_modify_sprites_switch.py`).
+- 1122 tests, 1241 subtests pass (as of this writing; includes `test_split.py`, `test_action1_generic_layout.py`, and `test_modify_sprites_switch.py`).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
 - Coverage is strongest for: defines (industry/industry-tile/train/house/railtype), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
 - Weak or absent coverage for: Action3 cargo-specific paths, some Action0 feature defines, end-to-end NML compilation, round-trip fidelity.

@@ -10,55 +10,17 @@ The goal is to assist with porting existing GRF projects to NML while preserving
 
 Only a limited subset of GRF actions and constructs is currently supported. This is **not a complete 1:1 converter**. The generated code may require manual adjustments and further implementation work.
 
-## Variable sizes
+For detailed technical documentation, supported mappings, architecture, and development conventions, see [PROJECT_GUIDE.md](PROJECT_GUIDE.md).
 
-The generated NML names come from the bundled documentation tables. If an entry's bit width differs from the source, pass an optional config file that overrides only the `size` field for named variables:
+## Installation
 
-```console
-python -m grf2nml.main input.py -o output.nml --size-config sizes.txt
-```
-
-`--variable-size-config` is an alias. Omitting the flag, or passing an empty config, keeps the previous output byte-for-byte.
-
-The file contains one `name = size` entry per line, where `size` is a positive integer. Whitespace around the name, `=`, and value is ignored; blank lines and `#` comments are allowed. Names must be known NML variables from the Action2 tables; unknown names, zero/negative/non-integer values, and malformed lines are errors that report the line number. An override changes only that variable's size; its id, bit range, shift, and `param_function` are preserved. Overrides are applied through the normal variable recognition/range logic and never mutate the loaded tables. They also work for switches, random switches, and Action3 callback contexts.
-
-The same option is available from the Python API as `convert(..., size_config=...)` with a config path, a `{name: size}` mapping, or a `SizeOverrideSet`.
-
-## Callback return codes
-
-Switches that belong to an Action3 callback chain can return named NML constants instead of numeric values. The generator builds a graph of Action2 switches from all definitions (order independent, cycle-safe), starts at each Action3 dispatcher, and propagates the callback name through `Switch`/`RandomSwitch` references. A switch reachable from several callbacks is replaced only when every callback maps the exact numeric return to the same constant; otherwise the number is kept. Case labels, switch expressions/arguments and non-return expressions are never rewritten.
-
-Mapping is limited to documented callback results (for example `location_check`/`tile_check` 0x400-0x408, production changes 0x00-0x0F, `cargo_subtype_display` 0x400/0x401, animation/foundations/autoslope sentinels, and vehicle attach/articulated/sound sentinels). Production change callbacks additionally split documented bit 7 (suppress the news message) and bit 8 (replace it with a custom message from register 0x100) into `bitmask(7)` / `bitmask(8)` next to the base production constant; other bits are preserved as hex literals when a documented flag is present, while values with only unknown bits stay numeric. A switch shared with a non-production callback is not reinterpreted, so the same numeric value keeps its original form in that context. Other bitmask/flag/cost returns, booleans, strings, cargo IDs and palettes are intentionally not mapped. Per the local documentation, `CB_RESULT_LOCATION_ALLOW` is 0x400, not 12.
-
-## Cargo labels
-
-By default the converter emits numeric cargo IDs, exactly as before. Pass an optional cargotable file to replace those IDs with cargo labels:
+Requires Python 3. No package installation is needed; run from the repository root.
 
 ```console
-python -m grf2nml.main input.py -o output.nml --cargotable cargotable.txt
+python main.py input.py -o output.nml
 ```
 
-`--cargo-table` is accepted as an alias. The flag is optional; omitting it keeps the previous no-argument behavior byte-for-byte.
-
-### cargotable format
-
-The file contains a `cargotable` block with one quoted label per cargo index, starting at index `0`:
-
-```text
-cargotable {
-    "0000",
-    "CERE",
-    "FOOD",
-    "PASS",
-    "TREE",
-    "FOREST",
-    "METAL",
-}
-```
-
-The parser accepts whitespace and newlines, `//` and `/* ... */` comments, trailing commas, any number of entries, UTF-8 (including a BOM), and CRLF line endings. Missing indices, malformed entries, unterminated comments/strings, and content after the closing `}` are errors. A missing or unreadable file also aborts with a non-zero exit status and no output file.
-
-Labels are emitted using the quoting required by the generated NML construct: unquoted for identifiers in positions such as `accepted_cargos` and production callback keys, and quoted for expression parameters such as `produce_cargo(...)`/`accept_cargo(...)`. Non-identifier labels are quoted where a string is accepted. Cargo indices not present in the table keep a numeric value or a `CARGO_0xXX` placeholder and produce a warning; for packed `tile_acceptance_*` values the original numeric value is retained. Version 0/1 production callback placeholders (`CARGO_INPUT_*`) are register placeholders, not cargo IDs, and are not replaced.
+Optional flags: `--cargotable`/`--cargo-table`, `--size-config`/`--variable-size-config`, `--log-file`, `--log-level`. See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) (sections 2.6 and 7.2) for details.
 
 ## License
 
