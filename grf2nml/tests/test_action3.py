@@ -529,12 +529,10 @@ class CallbackDiagnosticTests(unittest.TestCase):
 
   def test_train_0x2D_conflict_lists_colour_mapping_names(self) -> None:
     output = convert_source(self._train_action3_source(0x2D))
-    self.assertIn(
-      "// TODO: No unique NML callback name for FEAT_TRAINS callback ID 0x2D: "
-      "callback in FEAT_TRAINS maps to multiple NML names "
-      "(colour_mapping, purchase_colour_mapping)",
-      output,
-    )
+    # callback 0x2D maps uniquely to colour_mapping after purchase_colour_mapping was disabled
+    self.assertIn("colour_mapping: return 1;", output)
+    self.assertNotIn("purchase_colour_mapping", output)
+    self.assertNotIn("maps to multiple NML names", output)
     self.assertNotIn("callback is not defined for feature FEAT_TRAINS", output)
 
   def test_train_0x36_conflict_lists_all_vehicle_names(self) -> None:

@@ -34,7 +34,9 @@ general_vehicle_cbs = {
   "cargo_subtype_text": {"type": "cb", "num": 0x19, "flag_bit": 5},
   "additional_text": {"type": "cb", "num": 0x23, "purchase": 2},
   "colour_mapping": {"type": "cb", "num": 0x2D, "flag_bit": 6, "purchase": "purchase_colour_mapping"},
-  "purchase_colour_mapping": {"type": "cb", "num": 0x2D, "flag_bit": 6, "purchase": 2},
+  # "purchase_colour_mapping": {"type": "cb", "num": 0x2D, "flag_bit": 6, "purchase": 2},
+  # Disabled: NML colour_mapping also handles purchase when purchase_colour_mapping
+  # is not set separately, so a separate purchase_colour_mapping callback entry is not needed.
   "start_stop": {"type": "cb", "num": 0x31},
   "every_32_days": {"type": "cb", "num": 0x32},
   "sound_effect": {"type": "cb", "num": 0x33, "flag_bit": 7},
