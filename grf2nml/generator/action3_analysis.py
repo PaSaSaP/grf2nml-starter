@@ -8,6 +8,7 @@ from .comments import normalize_feature_name
 from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext, resolve_context_names
 from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK_RESOLVER
+from .train_change_properties import is_change_properties_subdispatcher, change_property_callback_name
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import switch_range_bounds
 from ..project_logging import get_logger
@@ -433,6 +434,38 @@ def plan_callback_name_seeds(
         continue
       low, high = bounds
       for callback_id in range(low, high + 1):
+        if feat_feature == "FEAT_TRAINS" and callback_id == 0x36:
+          master_names = set()
+          for kn, _ in callback_ranges:
+            other_id = ast_integer(kn)
+            if other_id is None or other_id == 0x36:
+              continue
+            if feat_feature == "FEAT_TRAINS" and other_id == 0x10:
+              master_names.add("visual_effect_and_powered")
+              master_names.add("effect_spawn_model_and_powered")
+              continue
+            nm = callback_name_for_feature(feat_feature, other_id)
+            if nm is not None:
+              master_names.add(nm)
+          switch_node = nodes_by_name.get(target_node.id) if isinstance(target_node, ast.Name) else None
+          code_node = None
+          ranges_node = None
+          if switch_node is not None:
+            sw_args = NodeArguments(switch_node).raw
+            code_node = sw_args.get("code")
+            ranges_node = sw_args.get("ranges")
+          if is_change_properties_subdispatcher(code_node) and isinstance(ranges_node, ast.Dict):
+            for k, v in zip(ranges_node.keys, ranges_node.values):
+              prop_id = ast_integer(k)
+              cb_name = change_property_callback_name(prop_id)
+              if cb_name is None:
+                continue
+              if cb_name in master_names:
+                continue
+              resolved = resolve_reference_name(v, nodes_by_name, nodes_by_ref_id)
+              if resolved is not None:
+                candidates.append((v, CallbackUsage(source="action3", callback_id=0x36, name=cb_name, feat_feature=feat_feature, weak=False)))
+            continue
         if feat_feature == "FEAT_TRAINS" and callback_id == 0x10:
           has_create_effect = any(
             0xA0 in range(switch_range_bounds(kn)[0], switch_range_bounds(kn)[1] + 1)

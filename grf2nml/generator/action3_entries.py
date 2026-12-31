@@ -16,6 +16,10 @@ from .action3_analysis import (
   callback_name_resolution_diagnostic,
 )
 from .ast_helpers import ast_integer
+from .train_change_properties import (
+  is_change_properties_subdispatcher,
+  change_property_callback_name,
+)
 from .callback_results import apply_callback_return_codes
 
 
@@ -111,7 +115,47 @@ def build_action3_entries(
         )
         continue
 
-      # TRAIN visual effect callback (0x10): choose property name based on
+      # TRAIN change vehicle properties (0x36): direct target may be a
+      # subdispatcher keyed by getbits(extra_callback_info1, 0, 8).
+      if feat_feature == "FEAT_TRAINS" and callback_id == 0x36:
+        master_names = set()
+        for kn, _ in callback_ranges:
+          other_id = ast_integer(kn)
+          if other_id is None or other_id == 0x36:
+            continue
+          if feat_feature == "FEAT_TRAINS" and other_id == 0x10:
+            master_names.add("visual_effect_and_powered")
+            master_names.add("effect_spawn_model_and_powered")
+            continue
+          nm = None
+          nm = callback_name_for_feature(feat_feature, other_id)
+          if nm is not None:
+            master_names.add(nm)
+        switch_node = None
+        if isinstance(target_node, ast.Name) and target_node.id in nodes_by_name:
+          switch_node = nodes_by_name[target_node.id]
+        code_node = None
+        ranges_node = None
+        if switch_node is not None:
+          sw_args = NodeArguments(switch_node).raw
+          code_node = sw_args.get("code")
+          ranges_node = sw_args.get("ranges")
+        if is_change_properties_subdispatcher(code_node) and isinstance(ranges_node, ast.Dict):
+          for k, v in zip(ranges_node.keys, ranges_node.values):
+            prop_id = ast_integer(k)
+            cb_name = change_property_callback_name(prop_id)
+            if cb_name is None:
+              entries.append(("__comment__", f"// TODO: Unsupported property {prop_id} for callback 0x36"))
+              continue
+            if cb_name in master_names:
+              target_id = v.id if isinstance(v, ast.Name) else ast.unparse(v)
+              entries.append(("__comment__", f"/// TODO: Duplicate callback {cb_name} from 0x36 property dispatcher targeting {target_id}; master dispatcher entry takes precedence."))
+              continue
+            tgt = action3_target(v, nodes_by_name, action2_by_ref_id, object_new_names)
+            entries.append((cb_name, tgt))
+          continue
+        # fall through to default TODO handling
+
       # whether create_effect (0x160) is defined for this vehicle. The
       # target stays a switch reference or return value, like other callbacks.
       if feat_feature == "FEAT_TRAINS" and callback_id == 0x10:
