@@ -6,7 +6,7 @@ import re
 from ..parser import Node, NodeArguments
 from .node_args import RandomSwitchArgs
 from .callback_results import apply_callback_return_codes
-from .callback_resolver import SwitchCallbackContext
+from .callback_resolver import SwitchCallbackContext, resolve_context_names
 from .loader import CALLBACK_RESOLVER
 from .comments import normalize_feature_name
 from .expressions import format_switch_expression
@@ -130,8 +130,7 @@ def generate_random_switch(
   _raw_ctx = switch_callback_names.get(node.name) if switch_callback_names and node.name else None
   callback_names = None
   if _raw_ctx is not None:
-    _resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in _raw_ctx.usages}
-    _resolved.discard(None)
+    _resolved = resolve_context_names(_raw_ctx.usages)
     if _resolved and None not in _resolved:
       callback_names = frozenset(_resolved)
   if isinstance(groups_node, ast.List):

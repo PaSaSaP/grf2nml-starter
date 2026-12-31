@@ -6,7 +6,7 @@ import re
 from .ast_helpers import ast_integer
 from .comments import normalize_feature_name
 from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
-from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext
+from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext, resolve_context_names
 from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK_RESOLVER
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import switch_range_bounds
@@ -487,7 +487,7 @@ def plan_callback_name_seeds(
       if context_name is None:
         continue
       candidates.append(
-        (value_node, CallbackUsage(source="maps", callback_id=None, name=context_name, feat_feature=feat_feature))
+        (value_node, CallbackUsage(source="maps", callback_id=None, name=context_name, feat_feature=feat_feature, weak=True))
       )
 
   # Single loop: resolve the target name once and record every seed.
@@ -600,8 +600,7 @@ def _collect_switch_naming_diagnostics_uncached(
       continue
     ctx = switch_callback_contexts.get(name)
     usages = ctx.usages if ctx is not None else frozenset()
-    resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in usages}
-    resolved.discard(None)
+    resolved = resolve_context_names(usages)
     contexts = usages
     non_none = resolved
     if not contexts:
@@ -774,8 +773,7 @@ def build_object_new_names(
   node_by_name = {n.name: n for n in all_nodes if n.name is not None}
   new_names: dict[str, str] = {}
   for name, ctx in object_callback_contexts.items():
-    resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in ctx.usages}
-    resolved.discard(None)
+    resolved = resolve_context_names(ctx.usages)
     if len(resolved) != 1:
       continue
     callback_name = resolved.pop()

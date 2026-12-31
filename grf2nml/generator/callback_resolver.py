@@ -35,6 +35,7 @@ class CallbackUsage:
   ``callback_id`` jest None dla użyć niezwiązanych z konkretnym callbackiem
   (np. graphics default, mapy kontekstowe), wtedy nazwa pochodzi z ``name``.
   ``feature`` określa feature Action3, w którym użycie wystąpiło.
+  ``weak`` oznacza kontekst cargo-related pochodzący z map Action3.
   """
 
   source: str
@@ -42,6 +43,7 @@ class CallbackUsage:
   resolution_context: CallbackResolutionContext | None = None
   feat_feature: str = ""
   name: str | None = None
+  weak: bool = False
 
   def resolved_name(self, resolver: CallbackResolver) -> str | None:
     if self.callback_id is not None and self.feat_feature:
@@ -112,3 +114,20 @@ class CallbackResolver:
           return "visual_effect_and_powered"
 
     return None
+
+
+def resolve_context_names(usages) -> set[str]:
+  """Resolve callback names from usages, applying the master/weak rule.
+
+  Master (strong) contexts take precedence over weak (cargo-related, from
+  Action3 maps).  When at least one master usage exists, weak usages are
+  ignored.  Conflict is detected by the caller based on the size of the
+  returned set.
+  """
+  master = [u for u in usages if not getattr(u, "weak", False)]
+  chosen = master if master else [u for u in usages if getattr(u, "weak", False)]
+  from .loader import CALLBACK_RESOLVER
+
+  resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in chosen}
+  resolved.discard(None)
+  return resolved

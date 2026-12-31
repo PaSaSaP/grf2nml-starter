@@ -6,7 +6,7 @@ from .action3 import (
   collect_switch_naming_diagnostics,
   generate_action3,
 )
-from .callback_resolver import SwitchCallbackContext
+from .callback_resolver import SwitchCallbackContext, resolve_context_names
 from .loader import CALLBACK_RESOLVER
 from .action79 import (
   build_label_sprite_map,
@@ -230,7 +230,7 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
   if r.switch_callback_names and node.name:
     raw_ctx = r.switch_callback_names.get(node.name)
     if raw_ctx is not None:
-      resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in raw_ctx.usages}
+      resolved = resolve_context_names(raw_ctx.usages)
       if None not in resolved and resolved:
         callback_names = frozenset(resolved)
 
