@@ -279,3 +279,18 @@ def resolve_cargo_label(
   if table is None:
     return fallback, False
   return table.format(cargo_id, quoted=quoted, fallback=fallback)
+
+
+def format_cargo_label(
+  cargo_id: int,
+  cargo_labels: CargoTable | Mapping[int, str] | None = None,
+) -> str:
+  """Zwróć etykietę NML dla indeksu cargo.
+
+  Gdy ``cargo_labels`` jest podane i zawiera ``cargo_id``, zwraca przypisaną
+  nazwę. W przeciwnym razie zwraca fallback ``CARGO_0xNN``.
+  """
+  fallback = f"CARGO_0x{cargo_id:02X}"
+  if cargo_labels is None:
+    return fallback
+  return resolve_cargo_label(cargo_labels, cargo_id, quoted=False, fallback=fallback)[0]

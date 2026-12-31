@@ -239,7 +239,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | Action2 Ref(target) | `references.py` `resolve_action2_name()` | switch/random_switch name | Resolved by name or unique ref_id; ambiguous refs -> TODO. |
 | RandomSwitch | `generator/random_switches.py` | `random_switch(FEAT_*, SCOPE, name[, bitmask(TRIGGER_*, 0xXX)]) { 1: return; }` | Implemented (groups only, prob "1"). With preceding `ModifySprites`, each group result is validated against the actual RandomSwitch offsets (`7, 9, 11, 13, ...`) and `size` 2 or `0x82`/130; invalid entries are skipped with a TODO, no optimization is applied, and group order is preserved. |
 | IndustryProductionCallback (version 0/1/2) | `defines.py` `generate_industry_production_callback()` | `produce(name, [consume], [produce], run_again)` | Implemented; version 2 uses cargo/register pairs. |
-| Action3 (feature, ids, default/maps/wagon_override) | `generator/action3.py` `generate_action3()` | `item(FEAT_*, name, id) { graphics { callback: target; default: target } }` | Implemented via Action2 dispatcher (callback ranges). Maps/wagon_override -> TODO. |
+| Action3 (feature, ids, default/maps/wagon_override) | `generator/action3.py` `generate_action3()` | `item(FEAT_*, name, id) { graphics { callback: target; default: target } }` | Implemented via Action2 dispatcher (callback ranges). Cargo/purchase Action3 maps (`maps` kwarg) are generated for TRAIN/ROADVEHS/SHIP/AIRCRAFT/STATIONS/ROADSTOPS/HOUSES/INDUSTRYTILES/AIRPORTS/OBJECTS. Special keys emit as `0xFF` (purchase) and `0xFE` (cargo waiting); cargo cids resolve via cargotable with `CARGO_0xNN` fallback. FEAT_INDUSTRIES maps and `wagon_override` still emit TODO. |
 | Action3 callback return codes | `generator/callback_results.py` | named constants (e.g. `CB_RESULT_LOCATION_ALLOW`) | Implemented when all associated callbacks agree; production bit 7/8 split. |
 | Var() / var[] expressions | `generator/variables.py`, `expressions.py` | NML variable name or `var[0xXX, shift=, and=]` / `getbits(name, rel, width)` | Implemented via VA2 + Action2 tables vendored in `grf2nml/generator/data/`. |
 | Persistent storage (var 0x7C), temp storage (0x7D), GRF param (0x7F) | `variables.py` | `LOAD_PERM(0xXX)`, `LOAD_TEMP(0xXX)`, `param[0xXX]` | Implemented when register/shift/mask are constants. |
@@ -275,7 +275,7 @@ The generator prefers Action2 table entries over VA2 entries; VA2 entries produc
 
 ### 3.5 What is NOT mapped (no mechanism exists)
 
-- Cargo-specific Action3 maps (`maps` kwarg) -> TODO.
+- Action3 `maps` for FEAT_INDUSTRIES -> TODO (other cargo/purchase features are implemented).
 - Action3 `wagon_override` -> TODO.
 - Action2 `groups` (beyond ref resolution) in switches.
 - Action5 coast sprites, Action8/9/10/11/12/13/14, ActionB-F.

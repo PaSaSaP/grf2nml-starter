@@ -7,7 +7,7 @@ import json
 import logging
 from typing import Mapping
 
-from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
+from ..cargotable import CargoTable, _coerce_cargo_table, format_cargo_label, resolve_cargo_label
 from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _format_register_address
 from .bitmask import _format_bitmask, _decode_random_sounds
 from .comments import _mark_generator_comments, _feature
@@ -110,10 +110,7 @@ def _cargo_nml_label(
   *,
   quoted: bool = False,
 ) -> str:
-  fallback = f"CARGO_0x{cargo_id:02X}"
-  if cargo_labels is None:
-    return fallback
-  return resolve_cargo_label(cargo_labels, cargo_id, quoted=quoted, fallback=fallback)[0]
+  return format_cargo_label(cargo_id, cargo_labels)
 
 
 def _format_cargo_factor(value: int, divisor: int) -> str:

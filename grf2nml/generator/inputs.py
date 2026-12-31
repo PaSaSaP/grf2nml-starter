@@ -26,6 +26,7 @@ class Action3Inputs:
   resolution: ResolutionContext | None = None
   mutation: MutationContext | None = None
   only_item_id: int | None = None
+  cargo_labels: Any = None
 
 
 @dataclass

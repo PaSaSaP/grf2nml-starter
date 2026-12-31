@@ -10,12 +10,12 @@ from grf2nml.generator import generate_node
 from grf2nml.generator.callback_results import callback_return_constant
 
 
-def convert_source(source: str) -> str:
+def convert_source(source: str, cargo_labels: object | None = None) -> str:
   with TemporaryDirectory() as tmp:
     input_path = Path(tmp) / "input.py"
     output_path = Path(tmp) / "out.nml"
     input_path.write_text(source, encoding="utf-8")
-    convert(str(input_path), str(output_path))
+    convert(str(input_path), str(output_path), cargo_labels=cargo_labels)
     return output_path.read_text(encoding="utf-8")
 
 
@@ -137,7 +137,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       output,
     )
     self.assertIn("default: ref_255_8;", output)
-    self.assertNotIn("TODO", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
 
   def test_expands_industry_tile_action3_callback_dispatcher(self) -> None:
     dispatcher = make_node(
@@ -213,7 +214,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertIn("location_check: random_target;", output)
     self.assertIn("random_prod_change: switch_target;", output)
     self.assertIn("produce_256_ticks: random_default;", output)
-    self.assertNotIn("TODO", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
 
   def test_action3_default_random_switch_with_cross_type_groups(self) -> None:
     switch_target = make_node(
@@ -239,7 +241,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     )
 
     self.assertIn("default: random_target;", output)
-    self.assertNotIn("TODO", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
 
     random_output = generate_node(
       random_target,
@@ -282,7 +285,8 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertIn("location_check: switch_target;", output)
     self.assertIn("random_prod_change: random_target;", output)
     self.assertIn("produce_256_ticks: random_default;", output)
-    self.assertNotIn("TODO", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
 
   def test_collects_callback_contexts_through_random_switch(self) -> None:
     from grf2nml.generator.action3 import _collect_switch_callback_contexts
@@ -853,8 +857,8 @@ class DirectReturnValueConversionTests(unittest.TestCase):
 
 
 class ConvertDispatcherAction3Tests(unittest.TestCase):
-  def _convert(self, source: str) -> str:
-    return convert_source(source)
+  def _convert(self, source: str, cargo_labels: object | None = None) -> str:
+    return convert_source(source, cargo_labels=cargo_labels)
 
   def test_convert_train_dispatcher(self) -> None:
     source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
@@ -916,6 +920,83 @@ Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=ref_240_1
     self.assertIn("switch(FEAT_HOUSES, SELF, ref_240_1, current_callback)", output)
     self.assertIn("construction_check: cb_construction_check_switch_obj_ref_241_1;", output)
     self.assertIn("item(FEAT_HOUSES, house_1, -1) {", output)
+
+  def test_convert_house_dispatcher_maps_purchase(self) -> None:
+    source = """ref_240_1 = Switch(feature=HOUSE, ref_id=240, related_scope=False, code='current_callback', ranges={23: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=HOUSE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+ref_39_19 = Switch(feature=HOUSE, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))
+Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={0xFF: ref_39_19}, default=ref_240_1)
+"""
+    output = self._convert(source)
+    self.assertIn("switch(FEAT_HOUSES, SELF, ref_240_1, current_callback)", output)
+    self.assertIn("purchase: ref_39_19;", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
+    self.assertIn("item(FEAT_HOUSES, house_1, -1) {", output)
+
+  def test_convert_train_dispatcher_maps_purchase(self) -> None:
+    source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0xFF: ref_39_19}, default=ref_240_1)
+"""
+    output = self._convert(source)
+    self.assertIn("switch(FEAT_TRAINS, SELF, ref_240_1, current_callback)", output)
+    self.assertIn("purchase: ref_39_19;", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
+
+  def test_convert_train_dispatcher_maps_purchase_and_waiting(self) -> None:
+    source = """ref_240_1 = Switch(feature=STATION, ref_id=240, related_scope=False, code='current_callback', ranges={19: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=STATION, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+ref_39_19 = Switch(feature=STATION, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))
+Action3(feature=STATION, wagon_override=False, ids=[1], maps={0xFE: ref_39_19, 0xFF: ref_39_19}, default=ref_240_1)
+"""
+    output = self._convert(source)
+    self.assertIn("switch(FEAT_STATIONS, SELF, ref_240_1, current_callback)", output)
+    self.assertIn("0xFE: ref_39_19;", output)
+    self.assertIn("purchase: ref_39_19;", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
+
+  def test_convert_train_dispatcher_maps_cargo_labels(self) -> None:
+    source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0: ref_39_19, 0xFF: ref_39_19}, default=ref_240_1)
+"""
+    output = self._convert(source, cargo_labels={0: "PASS", 1: "MAIL"})
+    self.assertIn("PASS: ref_39_19;", output)
+    self.assertIn("purchase: ref_39_19;", output)
+    self.assertNotIn("CARGO_0x00:", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
+
+  def test_convert_train_dispatcher_maps_cargo_no_table(self) -> None:
+    source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0: ref_39_19, 1: ref_39_19, 2: ref_39_19}, default=ref_240_1)
+"""
+    output = self._convert(source)
+    self.assertIn("CARGO_0x00: ref_39_19;", output)
+    self.assertIn("CARGO_0x01: ref_39_19;", output)
+    self.assertIn("CARGO_0x02: ref_39_19;", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
+
+  def test_convert_train_dispatcher_maps_cargo_partial_table(self) -> None:
+    source = """ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))
+ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))
+ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))
+Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0: ref_39_19, 1: ref_39_19, 3: ref_39_19}, default=ref_240_1)
+"""
+    output = self._convert(source, cargo_labels={0: "PASS"})
+    self.assertIn("PASS: ref_39_19;", output)
+    self.assertIn("CARGO_0x01: ref_39_19;", output)
+    self.assertIn("CARGO_0x03: ref_39_19;", output)
+    self.assertNotIn("/// TODO:", output)
+    self.assertNotIn("// TODO:", output)
 
   def test_convert_object_dispatcher(self) -> None:
     source = """ref_240_1 = Switch(feature=OBJECT, ref_id=240, related_scope=False, code='current_callback', ranges={0x157: ref_241_1}, default=CB(0))

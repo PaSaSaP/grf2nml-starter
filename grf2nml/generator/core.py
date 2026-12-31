@@ -195,6 +195,7 @@ def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
     declared_items=declared,
     resolution=r,
     mutation=m,
+    cargo_labels=ctx.cargo_labels,
   )
   return _generate_action3_impl(inputs)
 
