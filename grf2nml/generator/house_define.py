@@ -6,16 +6,16 @@ from typing import Callable, Mapping
 
 from .property_specs import PropertyContext
 
-from ..cargotable import CargoTable, _coerce_cargo_table
+from ..cargotable import CargoTable, coerce_cargo_table
 from .define_features.house_registry import HOUSE_REGISTRY
 from .define_features.house_properties.availability_mask import (
-  _emit_availability_mask,
+  emit_availability_mask,
 )
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import DefineMultipleArgs
 from ..generator.action3 import (
-  _feature,
+  normalize_feature_name,
 )
 
 from .define_features.house_data import (
@@ -29,7 +29,7 @@ from .define_features.house_data import (
 logger = get_logger("defines")
 
 
-def _build_house_slave_map(
+def build_house_slave_map(
   all_nodes: list[Node],
 ) -> dict[int, tuple[int, str]]:
   """Map FEAT_HOUSES slave item IDs to (master ID, graphics slot).
@@ -45,7 +45,7 @@ def _build_house_slave_map(
     if node.kind != "DefineMultiple":
       continue
     args: DefineMultipleArgs = NodeArguments(node).normalized
-    if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+    if normalize_feature_name(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
       continue
     first_id = args.get("first_id")
     count = args.get("count")
@@ -102,7 +102,7 @@ def _build_house_slave_map(
   return slaves
 
 
-def _build_house_header(
+def build_house_header(
   item_id: object,
   substitute_value: object,
   declared_items: set[tuple[str, str]] | None,
@@ -132,7 +132,7 @@ def _build_house_header(
   return header, size_todo_line
 
 
-def _emit_standard_house_property(
+def emit_standard_house_property(
   lines: list[str], source_name: str, value: object, property_context: PropertyContext
 ) -> None:
   target_name = _STANDARD_HOUSE_PROPERTIES.get(source_name)
@@ -151,7 +151,7 @@ def _emit_standard_house_property(
     lines.append(f"        // TODO: Cannot decode {source_name}: {value!r}")
 
 
-def _emit_house_properties(
+def emit_house_properties(
   lines: list[str],
   prop_values: dict[str, object],
   group_lines: Mapping[str, list[str]],
@@ -172,17 +172,17 @@ def _emit_house_properties(
         lines.extend(group_lines.get(group_key, ()))
         emitted.add(group_key)
       continue
-    _emit_standard_house_property(lines, source_name, value, property_context)
+    emit_standard_house_property(lines, source_name, value, property_context)
 
 
-def _generate_house_define(
+def generate_house_define(
   item_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
   prop_values = dict(props)
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
 
@@ -238,7 +238,7 @@ def _generate_house_define(
 
   def build_availability_mask() -> list[str]:
     out: list[str] = []
-    _emit_availability_mask(out, prop_values.get("availability_mask"))
+    emit_availability_mask(out, prop_values.get("availability_mask"))
     return out
 
   group_specs: list[tuple[str, tuple[str, ...], Callable[[], list[str]]]] = [
@@ -276,7 +276,7 @@ def _generate_house_define(
   )
 
   substitute_value = prop_values.get("substitute")
-  header, size_todo_line = _build_house_header(item_id, substitute_value, declared_items)
+  header, size_todo_line = build_house_header(item_id, substitute_value, declared_items)
 
   lines = [header, "    property {"] + ([size_todo_line] if size_todo_line is not None else [])
 
@@ -288,7 +288,7 @@ def _generate_house_define(
     else:
       lines.append(f"        // TODO: Cannot decode substitute: {value!r}")
 
-  _emit_house_properties(lines, prop_values, group_lines, source_to_groups, suppressed_sources, property_context)
+  emit_house_properties(lines, prop_values, group_lines, source_to_groups, suppressed_sources, property_context)
 
   lines.extend(["    }", "}"])
   return "\n".join(lines)

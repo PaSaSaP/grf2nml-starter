@@ -6,15 +6,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .comments import _mark_generator_comments
+from .comments import mark_generator_comments
 from ..project_logging import get_logger
-from .ast_helpers import _integer_expression
+from .ast_helpers import integer_expression
 from .sprite_files import (
   FileSpriteInfo,
-  _file_sprite_info,
-  _image_file_paths,
-  _sprite_helpers,
-  _keyword_values,
+  file_sprite_info,
+  image_file_paths,
+  sprite_helpers,
+  keyword_values,
 )
 
 logger = get_logger("sprites")
@@ -25,7 +25,7 @@ VEHICLE_FEATURES = frozenset({"TRAIN", "RV", "ROADV", "SHIP", "AIRCRAFT"})
 @dataclass(frozen=True)
 class _Action1Entry:
   node: object
-  feature: str | None
+  feat_feature: str | None
   line: int
   first_set: int
   set_count: int
@@ -36,14 +36,14 @@ class _Action1Entry:
 @dataclass(frozen=True)
 class _Action1SetEntry:
   node: object
-  feature: str | None
+  feat_feature: str | None
   line: int
   set_id: int
   spriteset_name: str | None
   complete: bool
 
 
-def _action1_counts(node):
+def action1_counts(node):
   from ..parser import NodeArguments
   from .node_args import Action1Args
 
@@ -62,22 +62,22 @@ def _action1_counts(node):
   return set_count, sprite_count
 
 
-def _is_vehicle_feature(feature: str | None) -> bool:
-  return feature in VEHICLE_FEATURES
+def is_vehicle_feature(feat_feature: str | None) -> bool:
+  return feat_feature in VEHICLE_FEATURES
 
 
 def _action1_feature(node) -> str | None:
-  feature_node = _keyword_values(node.call).get("feature")
+  feature_node = keyword_values(node.call).get("feature")
   return ast.unparse(feature_node) if feature_node is not None else None
 
 
 def _action1_first_set(node) -> int | None:
-  first_set_node = _keyword_values(node.call).get("first_set")
+  first_set_node = keyword_values(node.call).get("first_set")
   if first_set_node is None:
     return 0
   if isinstance(first_set_node, ast.Constant) and first_set_node.value is None:
     return 0
-  first_set = _integer_expression(first_set_node)
+  first_set = integer_expression(first_set_node)
   if first_set is None or first_set < 0:
     return None
   return first_set
@@ -89,12 +89,12 @@ def _action1_file_sprites(
   image_paths=None,
 ) -> tuple[list[FileSpriteInfo], list[str]]:
   if image_paths is None:
-    image_paths = _image_file_paths(all_nodes)
-  file_nodes = [helper for helper in _sprite_helpers(node, all_nodes) if helper.kind == "FileSprite"]
+    image_paths = image_file_paths(all_nodes)
+  file_nodes = [helper for helper in sprite_helpers(node, all_nodes) if helper.kind == "FileSprite"]
   sprites = []
   warnings = []
   for helper in file_nodes:
-    sprite, helper_warnings = _file_sprite_info(helper, image_paths)
+    sprite, helper_warnings = file_sprite_info(helper, image_paths)
     warnings.extend(helper_warnings)
     if sprite is None:
       continue
@@ -106,7 +106,7 @@ def _action1_file_sprites(
 
 
 def _action1_set_spriteset_name(first_sprite_filename: str, set_id: int, set_count: int) -> str:
-  base_name = _spriteset_name(first_sprite_filename)
+  base_name = spriteset_name(first_sprite_filename)
   if set_count == 1:
     return base_name
   stem = base_name.removesuffix("_sprites")
@@ -118,14 +118,14 @@ def _action1_set_entries(
   all_nodes,
   image_paths=None,
 ) -> list[_Action1SetEntry]:
-  counts = _action1_counts(node)
+  counts = action1_counts(node)
   if counts is None:
     return []
   set_count, sprite_count = counts
   first_set = _action1_first_set(node)
   if first_set is None:
     return []
-  feature = _action1_feature(node)
+  feat_feature = _action1_feature(node)
   sprites, _ = _action1_file_sprites(node, all_nodes, image_paths)
   complete = len(sprites) == set_count * sprite_count
   entries = []
@@ -138,7 +138,7 @@ def _action1_set_entries(
     entries.append(
       _Action1SetEntry(
         node=node,
-        feature=feature,
+        feat_feature=feat_feature,
         line=node.line,
         set_id=set_id,
         spriteset_name=spriteset_name,
@@ -148,10 +148,10 @@ def _action1_set_entries(
   return entries
 
 
-def _build_action1_set_index(all_nodes, before_index=None) -> list[_Action1SetEntry]:
+def build_action1_set_index(all_nodes, before_index=None) -> list[_Action1SetEntry]:
   if before_index is None:
     before_index = len(all_nodes)
-  image_paths = _image_file_paths(all_nodes)
+  image_paths = image_file_paths(all_nodes)
   entries = []
   for position, node in enumerate(all_nodes[:before_index]):
     if node.kind != "Action1":
@@ -160,43 +160,43 @@ def _build_action1_set_index(all_nodes, before_index=None) -> list[_Action1SetEn
   return entries
 
 
-def _resolve_action1_set_ids(
+def resolve_action1_set_ids(
   set_ids: list[int],
-  feature: str | None,
+  feat_feature: str | None,
   entries: list[_Action1SetEntry],
 ) -> tuple[list[str] | None, str | None]:
   resolved = []
   for set_id in set_ids:
-    matches = [entry for entry in entries if entry.feature == feature and entry.set_id == set_id]
+    matches = [entry for entry in entries if entry.feat_feature == feat_feature and entry.set_id == set_id]
     if not matches:
-      return None, f"Cannot resolve Action1 set {set_id} for feature {feature}."
+      return None, f"Cannot resolve Action1 set {set_id} for feature {feat_feature}."
     entry = max(matches, key=lambda candidate: candidate.line)
     if not entry.complete or entry.spriteset_name is None:
-      return None, f"Action1 set {set_id} for feature {feature} is incomplete."
+      return None, f"Action1 set {set_id} for feature {feat_feature} is incomplete."
     resolved.append(entry.spriteset_name)
   return resolved, None
 
 
-def _spriteset_name(filename):
+def spriteset_name(filename):
   name = re.sub(r"\W", "_", Path(filename).stem)
   if not name or name[0].isdigit():
     name = f"_{name}"
   return f"{name}_sprites"
 
 
-def _action1_spriteset_name(node, all_nodes, image_paths=None):
+def action1_spriteset_name(node, all_nodes, image_paths=None):
   if image_paths is None:
-    image_paths = _image_file_paths(all_nodes)
-  for helper in _sprite_helpers(node, all_nodes):
+    image_paths = image_file_paths(all_nodes)
+  for helper in sprite_helpers(node, all_nodes):
     if helper.kind != "FileSprite":
       continue
-    sprite, _ = _file_sprite_info(helper, image_paths)
+    sprite, _ = file_sprite_info(helper, image_paths)
     if sprite is not None:
-      return _spriteset_name(sprite.filename)
+      return spriteset_name(sprite.filename)
   return None
 
 
-def _build_action1_index(all_nodes, image_paths):
+def build_action1_index(all_nodes, image_paths):
   """Buduje wstępnie obliczony indeks węzłów Action1.
 
   Unika wielokrotnego skanowania all_nodes, wywoływania _keyword_values
@@ -206,10 +206,10 @@ def _build_action1_index(all_nodes, image_paths):
   for node in all_nodes:
     if node.kind != "Action1":
       continue
-    arguments = _keyword_values(node.call)
+    arguments = keyword_values(node.call)
     candidate_feature = arguments.get("feature")
-    feature = ast.unparse(candidate_feature) if candidate_feature is not None else None
-    counts = _action1_counts(node)
+    feat_feature = ast.unparse(candidate_feature) if candidate_feature is not None else None
+    counts = action1_counts(node)
     if counts is None:
       continue
     set_count, sprite_count = counts
@@ -217,14 +217,14 @@ def _build_action1_index(all_nodes, image_paths):
     if first_set_node is None or isinstance(first_set_node, ast.Constant) and first_set_node.value is None:
       first_set = 0
     else:
-      first_set = _integer_expression(first_set_node)
+      first_set = integer_expression(first_set_node)
       if first_set is None:
         continue
-    spriteset_name = _action1_spriteset_name(node, all_nodes, image_paths)
+    spriteset_name = action1_spriteset_name(node, all_nodes, image_paths)
     entries.append(
       _Action1Entry(
         node=node,
-        feature=feature,
+        feat_feature=feat_feature,
         line=node.line,
         first_set=first_set,
         set_count=set_count,
@@ -235,9 +235,9 @@ def _build_action1_index(all_nodes, image_paths):
   return entries
 
 
-def _action1_sprite_reference(
+def action1_sprite_reference(
   sprite_id,
-  feature,
+  feat_feature,
   layout,
   all_nodes,
   action1_index=None,
@@ -247,7 +247,7 @@ def _action1_sprite_reference(
     for entry in action1_index:
       if entry.line >= layout.line:
         continue
-      if feature is not None and entry.feature != feature:
+      if feat_feature is not None and entry.feat_feature != feat_feature:
         continue
       if entry.first_set <= sprite_id < entry.first_set + entry.set_count:
         matches.append((entry.line, entry.node, entry.first_set, entry.sprite_count))
@@ -255,11 +255,11 @@ def _action1_sprite_reference(
     for candidate in all_nodes:
       if candidate.kind != "Action1" or candidate.line >= layout.line:
         continue
-      arguments = _keyword_values(candidate.call)
+      arguments = keyword_values(candidate.call)
       candidate_feature = arguments.get("feature")
-      if feature is not None and (candidate_feature is None or ast.unparse(candidate_feature) != feature):
+      if feat_feature is not None and (candidate_feature is None or ast.unparse(candidate_feature) != feat_feature):
         continue
-      counts = _action1_counts(candidate)
+      counts = action1_counts(candidate)
       if counts is None:
         continue
       set_count, sprite_count = counts
@@ -267,14 +267,14 @@ def _action1_sprite_reference(
       if first_set_node is None or isinstance(first_set_node, ast.Constant) and first_set_node.value is None:
         first_set = 0
       else:
-        first_set = _integer_expression(first_set_node)
+        first_set = integer_expression(first_set_node)
         if first_set is None:
           continue
       if first_set <= sprite_id < first_set + set_count:
         matches.append((candidate.line, candidate, first_set, sprite_count))
 
   if not matches:
-    feature_label = f" for {feature}" if feature is not None else ""
+    feature_label = f" for {feat_feature}" if feat_feature is not None else ""
     return None, (
       f"Cannot resolve non-global SpriteRef id {sprite_id}{feature_label} to a preceding Action1 spriteset."
     )
@@ -286,7 +286,7 @@ def _action1_sprite_reference(
       None,
     )
   else:
-    spriteset_name = _action1_spriteset_name(action1, all_nodes)
+    spriteset_name = action1_spriteset_name(action1, all_nodes)
   if spriteset_name is None:
     return None, f"Action1 spriteset containing id {sprite_id} has no usable FileSprite."
 
@@ -302,7 +302,7 @@ def _action1_sprite_reference(
   return f"{spriteset_name}({index_expression})", None
 
 
-def _render_spriteset_sprite(
+def render_spriteset_sprite(
   sprite,
   default_filename,
   x_width,
@@ -345,7 +345,7 @@ def _render_spriteset_block(
   for sprite in sprites:
     lines.append(
       "    "
-      + _render_spriteset_sprite(
+      + render_spriteset_sprite(
         sprite,
         default_filename,
         x_width,
@@ -357,21 +357,21 @@ def _render_spriteset_block(
 
 
 def generate_action1(node, all_nodes):
-  counts = _action1_counts(node)
+  counts = action1_counts(node)
   if counts is None:
     from .comments import generate_stub
 
     return generate_stub(node)
   set_count, sprite_count = counts
 
-  helpers = _sprite_helpers(node, all_nodes)
+  helpers = sprite_helpers(node, all_nodes)
   file_sprite_nodes = [helper for helper in helpers if helper.kind == "FileSprite"]
 
   if not file_sprite_nodes:
     return "/// TODO: Action1 has no associated FileSprite entries"
 
   lines = []
-  image_paths = _image_file_paths(all_nodes)
+  image_paths = image_file_paths(all_nodes)
   sprites = []
   logger.debug(
     "Action1 %s: processing %d FileSprite helpers",
@@ -379,7 +379,7 @@ def generate_action1(node, all_nodes):
     len(file_sprite_nodes),
   )
   for helper in file_sprite_nodes:
-    sprite, warnings = _file_sprite_info(helper, image_paths)
+    sprite, warnings = file_sprite_info(helper, image_paths)
     lines.extend(f"/// TODO: {warning}" for warning in warnings)
     if sprite is None:
       continue
@@ -398,14 +398,14 @@ def generate_action1(node, all_nodes):
       f"/// TODO: Action1 declares {expected_count} sprites, but {len(sprites)} usable FileSprite entries were found."
     )
 
-  feature = _action1_feature(node)
+  feat_feature = _action1_feature(node)
   first_set = _action1_first_set(node)
-  if _is_vehicle_feature(feature) and set_count > 1:
+  if is_vehicle_feature(feat_feature) and set_count > 1:
     if first_set is None:
       lines.append("/// TODO: Action1 has an invalid first_set; cannot split vehicle sets.")
-      return _mark_generator_comments("\n".join(lines))
+      return mark_generator_comments("\n".join(lines))
     if len(sprites) != expected_count:
-      return _mark_generator_comments("\n".join(lines))
+      return mark_generator_comments("\n".join(lines))
     x_width = max(len(sprite.coordinates[0]) for sprite in sprites)
     offset_width = max(max(len(sprite.xofs), len(sprite.yofs)) for sprite in sprites)
     for set_index in range(set_count):
@@ -413,14 +413,14 @@ def generate_action1(node, all_nodes):
       set_id = first_set + set_index
       name = _action1_set_spriteset_name(set_sprites[0].filename, set_id, set_count)
       lines.extend(_render_spriteset_block(name, set_sprites, x_width, offset_width))
-    return _mark_generator_comments("\n".join(lines))
+    return mark_generator_comments("\n".join(lines))
 
   if not sprites:
     return "\n".join(lines)
 
   filenames = {sprite.filename for sprite in sprites}
   default_filename = next(iter(filenames)) if len(filenames) == 1 else None
-  name = _spriteset_name(sprites[0].filename)
+  name = spriteset_name(sprites[0].filename)
   parameters = [name]
   if default_filename is not None:
     parameters.append(json.dumps(default_filename))
@@ -431,7 +431,7 @@ def generate_action1(node, all_nodes):
   for sprite in sprites:
     lines.append(
       "    "
-      + _render_spriteset_sprite(
+      + render_spriteset_sprite(
         sprite,
         default_filename,
         x_width,
@@ -439,16 +439,16 @@ def generate_action1(node, all_nodes):
       )
     )
   lines.append("}")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
-def _sprite_helper_is_consumed(node, all_nodes):
+def sprite_helper_is_consumed(node, all_nodes):
   for candidate in all_nodes:
     if candidate.kind not in {"Action1", "ReplaceOldSprites"} or candidate.line >= node.line:
       continue
-    if candidate.kind == "Action1" and _action1_counts(candidate) is None:
+    if candidate.kind == "Action1" and action1_counts(candidate) is None:
       continue
-    helpers = _sprite_helpers(candidate, all_nodes)
+    helpers = sprite_helpers(candidate, all_nodes)
     if any(helper is node for helper in helpers):
       return True
   return False

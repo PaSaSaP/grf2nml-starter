@@ -595,7 +595,7 @@ def _generate_callback_switch(
   range_key: int = 1,
   return_value: int = 1024,
 ) -> str:
-  from grf2nml.generator.action3 import _collect_switch_callback_contexts
+  from grf2nml.generator.action3 import collect_switch_callback_contexts
 
   target = "ref_254_3"
   range_items = ", ".join(f"{callback_id}: {target}" for callback_id in callback_ids)
@@ -609,7 +609,7 @@ def _generate_callback_switch(
   )
   action3 = make_node(f"Action3(feature={feature}, wagon_override=False, ids=[1], maps={{}}, default=dispatcher)")
   all_nodes = [dispatcher, switch, action3]
-  contexts = _collect_switch_callback_contexts(all_nodes)
+  contexts = collect_switch_callback_contexts(all_nodes)
   return generate_node(switch, all_nodes, contexts)
 
 

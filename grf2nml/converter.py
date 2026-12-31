@@ -9,13 +9,13 @@ from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
 from .project_logging import get_logger, Progress, setup_logging
-from .parser import Node, _literal, parse_file, ParseError, NodeArguments
+from .parser import Node, literal, parse_file, ParseError, NodeArguments
 from .generator import (
-  _collect_object_callback_names,
-  _collect_switch_callback_contexts,
-  _collect_switch_callback_names,
-  _collect_switch_naming_diagnostics,
-  _build_object_new_names,
+  collect_object_callback_names,
+  collect_switch_callback_contexts,
+  collect_switch_callback_names,
+  collect_switch_naming_diagnostics,
+  build_object_new_names,
   build_label_sprite_map,
   build_sprite_index,
   generate_node,
@@ -23,14 +23,14 @@ from .generator import (
   sorted_sprite_numbers,
 )
 from .generator.action3 import (
-  _action3_dispatcher,
-  _build_house_graphics_data,
-  _feature,
-  _is_current_callback_expression,
+  action3_dispatcher,
+  build_house_graphics_data,
+  normalize_feature_name,
+  is_current_callback_expression,
 )
 from .generator.node_args import DefineArgs
-from .generator.ast_helpers import _ast_integer
-from .generator.defines import _decode_industry_cargos
+from .generator.ast_helpers import ast_integer
+from .generator.defines import decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
 from .generator.sprites import generate_replace_old_sprites
 from .generator.sprite_recolour import following_palette_remap_indices
@@ -44,7 +44,7 @@ def _extract_modify_sprites(node: Node) -> list[dict] | None:
   """Returns the ModifySprites dictionary list from the first positional argument."""
   modify_args = []
   for arg in node.call.args:
-    value = _literal(arg)
+    value = literal(arg)
     if value is None:
       value = ast.unparse(arg)
     modify_args.append(value)
@@ -64,7 +64,7 @@ def _modify_sprites_replace_pair(modify_node, replace_node, all_nodes: list) -> 
   # ModifySprites ma argument pozycyjny (listę słowników), nie keyword
   modify_args = []
   for arg in modify_node.call.args:
-    value = _literal(arg)
+    value = literal(arg)
     if value is None:
       value = ast.unparse(arg)
     modify_args.append(value)
@@ -129,14 +129,14 @@ def _resolve_cargo_table(
 from .callback_graph import (
   _NodeAnalysis,
   _CallbackGraphStats,
-  _build_callback_graph,
-  _combine_callback_analysis,
-  _find_cycle_in_scc,
-  _detect_cycle_problems,
-  _analyze_callback_graph,
-  _build_production_callback_links,
-  _explore_produce_256_ticks,
-  _follow_produce_256_ticks_path,
+  build_callback_graph,
+  combine_callback_analysis,
+  find_cycle_in_scc,
+  detect_cycle_problems,
+  analyze_callback_graph,
+  build_production_callback_links,
+  explore_produce_256_ticks,
+  follow_produce_256_ticks_path,
 )
 
 
@@ -257,11 +257,11 @@ def _convert_impl(
 
   # Etap 2: zbieranie kontekstów callbacków Action3 (postęp w action3.py)
   logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
-  switch_callback_contexts = _collect_switch_callback_contexts(tree_nodes)
-  switch_callback_names = _collect_switch_callback_names(tree_nodes, cargo_table_obj)
-  object_callback_names = _collect_object_callback_names(tree_nodes, cargo_table_obj)
-  object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
-  switch_naming_diagnostics = _collect_switch_naming_diagnostics(tree_nodes, switch_callback_names, object_new_names)
+  switch_callback_contexts = collect_switch_callback_contexts(tree_nodes)
+  switch_callback_names = collect_switch_callback_names(tree_nodes, cargo_table_obj)
+  object_callback_names = collect_object_callback_names(tree_nodes, cargo_table_obj)
+  object_new_names = build_object_new_names(tree_nodes, object_callback_names)
+  switch_naming_diagnostics = collect_switch_naming_diagnostics(tree_nodes, switch_callback_names, object_new_names)
   logger.debug(
     "Rozwiązano %d kontekstów switch dla callbacków",
     len(switch_callback_contexts),
@@ -275,7 +275,7 @@ def _convert_impl(
     len(object_new_names),
   )
   action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
-  house_graphics_data = _build_house_graphics_data(
+  house_graphics_data = build_house_graphics_data(
     tree_nodes,
     action2_nodes_by_name,
     action2_by_ref_id,
@@ -293,7 +293,7 @@ def _convert_impl(
     if node.kind != "Define":
       continue
     args: DefineArgs = NodeArguments(node).normalized
-    if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
+    if normalize_feature_name(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
       continue
     industry_id = args.get("id")
     if not isinstance(industry_id, int) or isinstance(industry_id, bool):
@@ -320,11 +320,11 @@ def _convert_impl(
     production_value = prop_values.get("production_cargo")
     acceptance_value = prop_values.get("acceptance_cargo")
     if production_value is not None:
-      decoded = _decode_industry_cargos(production_value, 2, 2)
+      decoded = decode_industry_cargos(production_value, 2, 2)
       if decoded is not None:
         production_cargo_ids = decoded
     if acceptance_value is not None:
-      decoded = _decode_industry_cargos(acceptance_value, 4, 3)
+      decoded = decode_industry_cargos(acceptance_value, 4, 3)
       if decoded is not None:
         acceptance_cargo_ids = decoded
     new_props = {
@@ -342,7 +342,7 @@ def _convert_impl(
     industry_unresolved,
     name_to_industry,
     callback_ref_ids,
-  ) = _build_production_callback_links(tree_nodes, action2_nodes_by_name, action2_by_ref_id)
+  ) = build_production_callback_links(tree_nodes, action2_nodes_by_name, action2_by_ref_id)
 
   production_callback_diagnostics = {
     "callbacks": callback_diagnostics,
@@ -392,7 +392,7 @@ def _convert_impl(
     if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout":
       modify_args = []
       for arg in node.call.args:
-        value = _literal(arg)
+        value = literal(arg)
         if value is None:
           value = ast.unparse(arg)
         modify_args.append(value)

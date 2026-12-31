@@ -9,7 +9,7 @@ from .constants import (
 )
 
 
-def _format_bitmask(
+def format_bitmask(
   value: object,
   named_flags: tuple[tuple[int, str], ...] = (),
   field_name: str = "flags",
@@ -66,7 +66,7 @@ def _format_bitmask(
   return formatted, todo
 
 
-def _decode_random_sounds(value: object) -> list[int] | None:
+def decode_random_sounds(value: object) -> list[int] | None:
   if isinstance(value, bytes):
     return list(value)
   if isinstance(value, (tuple, list)):

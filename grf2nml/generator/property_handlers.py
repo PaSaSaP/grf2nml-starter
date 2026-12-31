@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .bitmask import _format_bitmask
+from .bitmask import format_bitmask
 from .property_specs import (
   PropertyContext,
   BitmaskConfig,
@@ -35,7 +35,7 @@ class BitmaskHandler(BaseHandler):
       return PropertyResult(todo=f"// TODO: Invalid config for {spec.grf_name}")
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
       return PropertyResult(todo=f"// TODO: Cannot decode {spec.grf_name}: {value!r}")
-    result, todo = _format_bitmask(value, cfg.flags, spec.nml_name, nml_bitmask=True)
+    result, todo = format_bitmask(value, cfg.flags, spec.nml_name, nml_bitmask=True)
     if todo is not None:
       return PropertyResult(todo=todo)
     return PropertyResult(value=result if result is not None else "0")

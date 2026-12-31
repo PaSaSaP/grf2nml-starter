@@ -5,12 +5,12 @@ import logging
 import re
 from typing import Mapping
 
-from .ast_helpers import _ast_integer
-from .action3_entries import _build_action3_entries
+from .ast_helpers import ast_integer
+from .action3_entries import build_action3_entries
 from .callback_results import apply_callback_return_codes
-from .comments import _feature, _mark_generator_comments, generate_stub
+from .comments import normalize_feature_name, mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
-from .defines import _build_house_slave_map, _format_item_header
+from .defines import build_house_slave_map, format_item_header
 from ..cargotable import CargoTable, resolve_cargo_label
 from .house_define import (
   DEFAULT_HOUSE_SIZES,
@@ -31,30 +31,30 @@ from .inputs import Action3Inputs
 from .node_context import MutationContext, ResolutionContext
 
 from .action3_analysis import (
-  _action3_dispatcher,
-  _build_object_new_names,
-  _callback_name_for_feature,
-  _callback_name_resolution_diagnostic,
-  _collect_boundary_info,
-  _collect_contexts_by_node,
-  _collect_object_callback_names,
-  _collect_spritelayout_names,
-  _collect_switch_callback_contexts,
-  _collect_switch_callback_names,
-  _collect_switch_naming_diagnostics,
-  _code_from_node,
-  _extract_names_from_ast,
-  _extract_names_from_code,
-  _feature_abbreviation,
-  _is_current_callback_expression,
-  _iter_reference_edges,
-  _object_type_for_node,
-  _parse_eval,
-  _plan_callback_name_seeds,
-  _plan_variable_context_seeds,
-  _ranges_value_nodes,
-  _reference_targets_in_ast,
-  _reference_targets_in_text,
+  action3_dispatcher,
+  build_object_new_names,
+  callback_name_for_feature,
+  callback_name_resolution_diagnostic,
+  collect_boundary_info,
+  collect_contexts_by_node,
+  collect_object_callback_names,
+  collect_spritelayout_names,
+  collect_switch_callback_contexts,
+  collect_switch_callback_names,
+  collect_switch_naming_diagnostics,
+  code_from_node,
+  extract_names_from_ast,
+  extract_names_from_code,
+  feature_abbreviation,
+  is_current_callback_expression,
+  iter_reference_edges,
+  object_type_for_node,
+  parse_eval,
+  plan_callback_name_seeds,
+  plan_variable_context_seeds,
+  ranges_value_nodes,
+  reference_targets_in_ast,
+  reference_targets_in_text,
 )
 
 logger = get_logger("action3")
@@ -86,8 +86,8 @@ _ACTION3_MAP_PURCHASE_FEATURES = (
 )
 
 
-def _action3_map_callback_name(
-  feature: str,
+def action3_map_callback_name(
+  feat_feature: str,
   cid: int,
   cargo_labels: CargoTable | Mapping[int, str] | None,
   *,
@@ -100,21 +100,21 @@ def _action3_map_callback_name(
   in generated identifiers pass an identifier-safe fallback such as
   ``cargo_XX``.
   """
-  if cid == 0xFF and feature in _ACTION3_MAP_PURCHASE_FEATURES:
+  if cid == 0xFF and feat_feature in _ACTION3_MAP_PURCHASE_FEATURES:
     return "purchase"
-  if cid == 0xFE and feature in _ACTION3_MAP_CARGO_WAITING_FEATURES:
+  if cid == 0xFE and feat_feature in _ACTION3_MAP_CARGO_WAITING_FEATURES:
     return f"0x{cid:02X}"
   if fallback is None:
     fallback = f"CARGO_0x{cid:02X}"
-  if feature in _ACTION3_MAP_CARGO_FEATURES and 0 <= cid <= 0xFE:
+  if feat_feature in _ACTION3_MAP_CARGO_FEATURES and 0 <= cid <= 0xFE:
     return resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=fallback)[0]
-  if feature in _ACTION3_MAP_CARGO_WAITING_FEATURES and 0 <= cid <= 0xFD:
+  if feat_feature in _ACTION3_MAP_CARGO_WAITING_FEATURES and 0 <= cid <= 0xFD:
     return resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=fallback)[0]
   return None
 
 
-def _build_action3_map_entries(
-  feature: str,
+def build_action3_map_entries(
+  feat_feature: str,
   maps: ast.Dict,
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
@@ -123,7 +123,7 @@ def _build_action3_map_entries(
 ) -> list[tuple[str, str]]:
   entries: list[tuple[str, str]] = []
   for key_node, value_node in zip(maps.keys, maps.values):
-    cid = _ast_integer(key_node) if isinstance(key_node, ast.AST) else key_node
+    cid = ast_integer(key_node) if isinstance(key_node, ast.AST) else key_node
     if not isinstance(cid, int) or isinstance(cid, bool):
       key_text = ast.unparse(key_node) if isinstance(key_node, ast.AST) else repr(key_node)
       entries.append(
@@ -133,12 +133,12 @@ def _build_action3_map_entries(
         )
       )
       continue
-    callback_name = _action3_map_callback_name(feature, cid, cargo_labels)
+    callback_name = action3_map_callback_name(feat_feature, cid, cargo_labels)
     if callback_name is None:
       entries.append(
         (
           "__comment__",
-          f"// TODO: Unsupported Action3 maps cid 0x{cid:02X} for {feature}",
+          f"// TODO: Unsupported Action3 maps cid 0x{cid:02X} for {feat_feature}",
         )
       )
       continue
@@ -162,7 +162,7 @@ def _build_action3_map_entries(
         )
       )
       continue
-    target = _action3_target(value_node, nodes_by_name, action2_by_ref_id, object_new_names)
+    target = action3_target(value_node, nodes_by_name, action2_by_ref_id, object_new_names)
     if target.startswith("// TODO:"):
       entries.append(("__comment__", target))
       continue
@@ -180,7 +180,7 @@ def _format_action3_map_entries(entries: list[tuple[str, str]]) -> list[str]:
   return lines
 
 
-def _action3_target(
+def action3_target(
   value: ast.AST,
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
@@ -210,7 +210,7 @@ def _action3_target(
 def _generate_feature_action3(
   node: Node,
   args: Action3Args,
-  feature: str,
+  feat_feature: str,
   dispatcher: tuple[
     str,
     list[tuple[ast.AST, ast.AST]],
@@ -226,11 +226,11 @@ def _generate_feature_action3(
 ) -> str:
   ids = args.get("ids", [])
   if not isinstance(ids, (list, tuple)) or not ids:
-    return f"/// TODO: {feature} Action3 has no decodable IDs"
+    return f"/// TODO: {feat_feature} Action3 has no decodable IDs"
 
-  entries = _build_action3_entries(
+  entries = build_action3_entries(
     node,
-    feature,
+    feat_feature,
     nodes_by_name,
     action2_by_ref_id,
     object_new_names,
@@ -242,26 +242,26 @@ def _generate_feature_action3(
   lines = []
   for item_id in ids:
     if not isinstance(item_id, int) or isinstance(item_id, bool):
-      lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
+      lines.append(f"// TODO: Cannot decode {feat_feature} item ID {item_id!r}")
       continue
     if only_id is not None and item_id != only_id:
       continue
 
-    if feature == "FEAT_INDUSTRYTILES":
+    if feat_feature == "FEAT_INDUSTRYTILES":
       item_name = f"industry_tile_{item_id}"
-    elif feature == "FEAT_HOUSES":
+    elif feat_feature == "FEAT_HOUSES":
       item_name = f"house_{item_id}"
     else:
       item_name = f"item_{item_id}"
     lines.extend(
       [
-        _format_item_header(feature, item_name, item_id, declared_items),
+        format_item_header(feat_feature, item_name, item_id, declared_items),
         "    graphics {",
       ]
     )
     lines.extend(_format_action3_map_entries(entries))
     lines.extend(["    }", "}"])
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
 class HouseGraphicsConflictError(ValueError):
@@ -270,16 +270,16 @@ class HouseGraphicsConflictError(ValueError):
 
 def _build_per_id_entries(
   node: Node,
-  feature: str,
+  feat_feature: str,
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
   object_new_names: dict[str, str] | None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> list[tuple[str, str]]:
   """Buduje per-ID wpisy graphics (pary callback/target) dla jednego węzła Action3."""
-  return _build_action3_entries(
+  return build_action3_entries(
     node,
-    feature,
+    feat_feature,
     nodes_by_name,
     action2_by_ref_id,
     object_new_names,
@@ -287,7 +287,7 @@ def _build_per_id_entries(
   )
 
 
-def _build_house_graphics_data(
+def build_house_graphics_data(
   all_nodes: list[Node],
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
@@ -306,7 +306,7 @@ def _build_house_graphics_data(
   The third return value maps every house master ID to its size constant so
   repeated declarations still emit the correct ``item()`` arguments.
   """
-  slave_map = _build_house_slave_map(all_nodes)
+  slave_map = build_house_slave_map(all_nodes)
   master_sizes: dict[int, str] = {}
   entries: dict[int, list[tuple[str, str]]] = {}
 
@@ -314,7 +314,7 @@ def _build_house_graphics_data(
     if node.kind != "Action3":
       continue
     args: Action3Args = NodeArguments(node).normalized
-    if _feature(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+    if normalize_feature_name(args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
       continue
     ids = args.get("ids", [])
     ids = args.get("ids", [])
@@ -349,7 +349,7 @@ def _build_house_graphics_data(
     if node.kind != "DefineMultiple":
       continue
     dm_args = NodeArguments(node).normalized
-    if _feature(dm_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+    if normalize_feature_name(dm_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
       continue
     first_id = dm_args.get("first_id")
     count = dm_args.get("count")
@@ -378,7 +378,7 @@ def _build_house_graphics_data(
     if node.kind != "Define":
       continue
     d_args = NodeArguments(node).normalized
-    if _feature(d_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
+    if normalize_feature_name(d_args.get("feature", "UNKNOWN")) != "FEAT_HOUSES":
       continue
     item_id = d_args.get("id")
     props = d_args.get("props", {})
@@ -461,7 +461,7 @@ def _slave_callback_todos(master_id: int, slave_id: int, slave_entries: list[tup
   return unique
 
 
-def _build_house_master_block(
+def build_house_master_block(
   master_id: int,
   entries: dict[int, list[tuple[str, str]]],
   slave_map: dict[int, tuple[int, str]],
@@ -557,7 +557,7 @@ def _generate_house_action3(
   for master_id in ordered_masters:
     if master_id in emitted_masters:
       continue
-    block = _build_house_master_block(
+    block = build_house_master_block(
       master_id,
       entries,
       slave_map,
@@ -572,25 +572,25 @@ def _generate_house_action3(
 
   if not chunks:
     return ""
-  return _mark_generator_comments("\n".join(chunks))
+  return mark_generator_comments("\n".join(chunks))
 
 
 def _generate_cargo_action3(
   node: Node,
   args: Action3Args,
-  feature: str,
+  feat_feature: str,
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
   declared_items: set[tuple[str, str]] | None = None,
   object_new_names: dict[str, str] | None = None,
   only_id: int | None = None,
 ) -> str:
-  dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+  dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
   if dispatcher is not None:
     return _generate_feature_action3(
       node,
       args,
-      feature,
+      feat_feature,
       dispatcher,
       nodes_by_name,
       action2_by_ref_id,
@@ -601,33 +601,33 @@ def _generate_cargo_action3(
 
   ids = args.get("ids", [])
   if not isinstance(ids, (list, tuple)) or not ids:
-    return f"/// TODO: {feature} Action3 has no decodable IDs"
+    return f"/// TODO: {feat_feature} Action3 has no decodable IDs"
 
   default_node = NodeArguments(node).raw.get("default")
   default_target = (
-    _action3_target(
+    action3_target(
       default_node,
       nodes_by_name,
       action2_by_ref_id,
       object_new_names,
     )
     if default_node is not None
-    else f"// TODO: {feature} Action3 has no default target"
+    else f"// TODO: {feat_feature} Action3 has no default target"
   )
 
   lines: list[str] = []
   for item_id in ids:
     if not isinstance(item_id, int) or isinstance(item_id, bool):
-      lines.append(f"// TODO: Cannot decode {feature} item ID {item_id!r}")
+      lines.append(f"// TODO: Cannot decode {feat_feature} item ID {item_id!r}")
       continue
     if only_id is not None and item_id != only_id:
       continue
-    if declared_items is not None and (feature, str(item_id)) in declared_items:
+    if declared_items is not None and (feat_feature, str(item_id)) in declared_items:
       continue
     item_name = f"cargo_{item_id}"
     lines.extend(
       [
-        _format_item_header(feature, item_name, item_id, declared_items),
+        format_item_header(feat_feature, item_name, item_id, declared_items),
         "    graphics {",
       ]
     )
@@ -640,10 +640,10 @@ def _generate_cargo_action3(
   if not lines:
     return ""
 
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
-def _generate_action3_impl(inputs) -> str:
+def generate_action3_impl(inputs) -> str:
   node = inputs.node
   all_nodes = inputs.all_nodes
   declared_items = inputs.declared_items
@@ -667,10 +667,10 @@ def _generate_action3_impl(inputs) -> str:
     return generate_stub(node)
 
   args: Action3Args = NodeArguments(node).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
-  if feature == "FEAT_HOUSES":
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+  if feat_feature == "FEAT_HOUSES":
     if house_graphics_data is None:
-      house_graphics_data = _build_house_graphics_data(
+      house_graphics_data = build_house_graphics_data(
         all_nodes,
         nodes_by_name,
         action2_by_ref_id,
@@ -687,16 +687,16 @@ def _generate_action3_impl(inputs) -> str:
       house_graphics_emitted,
       master_sizes,
     )
-  if feature == "FEAT_INDUSTRYTILES":
-    dispatcher = _action3_dispatcher(
+  if feat_feature == "FEAT_INDUSTRYTILES":
+    dispatcher = action3_dispatcher(
       node,
-      feature,
+      feat_feature,
       nodes_by_name,
     )
     return _generate_feature_action3(
       node,
       args,
-      feature,
+      feat_feature,
       dispatcher,
       nodes_by_name,
       action2_by_ref_id,
@@ -704,30 +704,30 @@ def _generate_action3_impl(inputs) -> str:
       object_new_names,
       only_id=only_item_id,
     )
-  if feature == "FEAT_CARGOS":
+  if feat_feature == "FEAT_CARGOS":
     return _generate_cargo_action3(
       node,
       args,
-      feature,
+      feat_feature,
       nodes_by_name,
       action2_by_ref_id,
       declared_items,
       object_new_names,
       only_id=only_item_id,
     )
-  if feature not in ACTION3_FEATURE_NAMES.values():
+  if feat_feature not in ACTION3_FEATURE_NAMES.values():
     return generate_stub(node)
 
-  dispatcher = _action3_dispatcher(
+  dispatcher = action3_dispatcher(
     node,
-    feature,
+    feat_feature,
     nodes_by_name,
   )
-  if feature != "FEAT_INDUSTRIES":
+  if feat_feature != "FEAT_INDUSTRIES":
     return _generate_feature_action3(
       node,
       args,
-      feature,
+      feat_feature,
       dispatcher,
       nodes_by_name,
       action2_by_ref_id,
@@ -754,7 +754,7 @@ def _generate_action3_impl(inputs) -> str:
     lines.extend(
       [
         "// This item maps callback bindings from the original Action3.",
-        _format_item_header(
+        format_item_header(
           "FEAT_INDUSTRIES",
           f"industry_{industry_id}",
           industry_id,
@@ -771,18 +771,18 @@ def _generate_action3_impl(inputs) -> str:
     if dispatcher is not None:
       lines.append(f"        // Callback entries expanded from Action2 dispatcher {dispatcher_name}.")
       for key_node, target_node in callback_ranges:
-        callback_id = _ast_integer(key_node)
+        callback_id = ast_integer(key_node)
         if callback_id is None:
           lines.append(f"        // TODO: Unsupported callback range {ast.unparse(key_node)}")
           continue
-        callback_name = _callback_name_for_feature(feature, callback_id)
+        callback_name = callback_name_for_feature(feat_feature, callback_id)
         if callback_name is None:
           lines.append(
             f"        // TODO: No unique NML callback name for industry callback ID 0x{callback_id:X}: "
-            f"{_callback_name_resolution_diagnostic(feature, callback_id)}"
+            f"{callback_name_resolution_diagnostic(feat_feature, callback_id)}"
           )
           continue
-        target = _action3_target(
+        target = action3_target(
           target_node,
           nodes_by_name,
           action2_by_ref_id,
@@ -792,19 +792,19 @@ def _generate_action3_impl(inputs) -> str:
         lines.append(f"        {callback_name}: {target}")
 
       if dispatcher_default is not None:
-        default_target = _action3_target(
+        default_target = action3_target(
           dispatcher_default,
           nodes_by_name,
           action2_by_ref_id,
           object_new_names,
         )
-        if feature == "FEAT_INDUSTRIES" and not any(_ast_integer(key_node) == 0 for key_node, _ in callback_ranges):
+        if feat_feature == "FEAT_INDUSTRIES" and not any(ast_integer(key_node) == 0 for key_node, _ in callback_ranges):
           lines.append(f"        produce_256_ticks: {default_target}")
         else:
           lines.append(f"        default: {default_target}")
     else:
       if default_node is not None:
-        default_target = _action3_target(
+        default_target = action3_target(
           default_node,
           nodes_by_name,
           action2_by_ref_id,
@@ -818,7 +818,7 @@ def _generate_action3_impl(inputs) -> str:
         lines.append("        // TODO: Cannot resolve the Action3 callback dispatcher")
     lines.extend(["    }", "}"])
 
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
 def generate_action3(
@@ -859,4 +859,4 @@ def generate_action3(
     only_item_id=only_item_id,
     cargo_labels=cargo_labels,
   )
-  return _generate_action3_impl(inputs)
+  return generate_action3_impl(inputs)

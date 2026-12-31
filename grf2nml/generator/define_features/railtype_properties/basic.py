@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from ...define_utils import _format_text_id_placeholder, format_entry_string
+from ...define_utils import format_text_id_placeholder, format_entry_string
 from ...property_specs import (
   PropertyContext,
   PropertyResult,
@@ -31,7 +31,7 @@ def _format_railtype_string_id(value: object, property_name: str) -> tuple[str |
   if isinstance(value, int) and not isinstance(value, bool):
     if not 0 <= value <= 0xFFFE:
       return None, f"// TODO: {property_name} string ID out of range: {value!r}"
-    formatted = _format_text_id_placeholder("RAILTYPE", value)
+    formatted = format_text_id_placeholder("RAILTYPE", value)
     if formatted is None:
       return None, f"// TODO: Cannot decode {property_name} string ID: {value!r}"
     return formatted, None

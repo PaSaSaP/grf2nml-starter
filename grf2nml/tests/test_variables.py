@@ -11,9 +11,9 @@ from grf2nml.generator import (
   ACTION2_VARIABLE_TABLES,
   VA2_VARIABLE_TABLES,
   INDUSTRY_VARIABLE_ALIASES,
-  _format_switch_expression,
+  format_switch_expression,
 )
-from grf2nml.generator.variables import _grf_parameter_read
+from grf2nml.generator.variables import grf_parameter_read
 
 
 def make_define(source: str) -> Node:
@@ -409,7 +409,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = _format_switch_expression(expression, feature)
+        formatted, todo = format_switch_expression(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -439,7 +439,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = _format_switch_expression(expression, feature)
+        formatted, todo = format_switch_expression(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -464,7 +464,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
           if entry.get("param_function"):
             continue
 
-          formatted, todo = _format_switch_expression(name, feature)
+          formatted, todo = format_switch_expression(name, feature)
 
           self.assertIsNone(todo)
           if feature == "FEAT_INDUSTRIES" and name in INDUSTRY_VARIABLE_ALIASES:
@@ -654,7 +654,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression, feature=feature):
-        formatted, todo = _format_switch_expression(expression, feature)
+        formatted, todo = format_switch_expression(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -714,7 +714,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression, feature=feature):
-        formatted, todo = _format_switch_expression(expression, feature)
+        formatted, todo = format_switch_expression(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -786,7 +786,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = _format_switch_expression(expression, feature)
+        formatted, todo = format_switch_expression(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -821,7 +821,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression in expressions:
       with self.subTest(expression=expression):
-        formatted, todo = _format_switch_expression(expression, "FEAT_GLOBALVARS")
+        formatted, todo = format_switch_expression(expression, "FEAT_GLOBALVARS")
         self.assertIsNone(todo)
         self.assertTrue(formatted.startswith("var["), formatted)
 
@@ -833,7 +833,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       "FEAT_RAILTYPES",
     ):
       with self.subTest(feature=feature):
-        formatted, todo = _format_switch_expression("var(0x23)", feature)
+        formatted, todo = format_switch_expression("var(0x23)", feature)
         self.assertEqual(formatted, "current_date")
         self.assertIsNone(todo)
 
@@ -872,7 +872,7 @@ class HouseTownAction2VariableTests(unittest.TestCase):
     )
     for expression, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = _format_switch_expression(expression, "FEAT_HOUSES")
+        formatted, todo = format_switch_expression(expression, "FEAT_HOUSES")
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -901,23 +901,23 @@ class HouseTownAction2VariableTests(unittest.TestCase):
     )
     for expression, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = _format_switch_expression(expression, "FEAT_TOWNS")
+        formatted, todo = format_switch_expression(expression, "FEAT_TOWNS")
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
   def test_towns_persistent_storage_is_supported(self) -> None:
-    formatted, todo = _format_switch_expression("var(0x7C, param=(0))", "FEAT_TOWNS")
+    formatted, todo = format_switch_expression("var(0x7C, param=(0))", "FEAT_TOWNS")
     self.assertEqual(formatted, "LOAD_PERM(0x00)")
     self.assertIsNone(todo)
 
   def test_legacy_town_persistent_storage_stays_raw(self) -> None:
-    formatted, todo = _format_switch_expression("var(0x7C, param=(0))", "TOWN")
+    formatted, todo = format_switch_expression("var(0x7C, param=(0))", "TOWN")
     self.assertTrue(formatted.startswith("var[0x7C"))
     self.assertIn("TODO: Persistent Storage", formatted)
     self.assertIsNone(todo)
 
   def test_industry_0x7d_temp_storage_still_works(self) -> None:
-    formatted, todo = _format_switch_expression("var[0x7D, 0, 0xFFFFFFFF, 3]", "FEAT_INDUSTRIES")
+    formatted, todo = format_switch_expression("var[0x7D, 0, 0xFFFFFFFF, 3]", "FEAT_INDUSTRIES")
     self.assertEqual(formatted, "LOAD_TEMP(0x03)")
     self.assertIsNone(todo)
 
@@ -963,18 +963,18 @@ class HouseTownAction2VariableTests(unittest.TestCase):
 
 class GrfParameterMaskFormattingTests(unittest.TestCase):
   def test_full_mask_is_removed(self) -> None:
-    self.assertEqual(_grf_parameter_read(0x7C, 0, 0xFFFFFFFF), "param[0x7C]")
+    self.assertEqual(grf_parameter_read(0x7C, 0, 0xFFFFFFFF), "param[0x7C]")
 
   def test_continuous_mask_uses_getbits(self) -> None:
-    self.assertEqual(_grf_parameter_read(0x7C, 0, 0xFF), "getbits(param[0x7C], 0, 8)")
+    self.assertEqual(grf_parameter_read(0x7C, 0, 0xFF), "getbits(param[0x7C], 0, 8)")
     self.assertEqual(
-      _grf_parameter_read(0x05, 8, 0xFFFF00),
+      grf_parameter_read(0x05, 8, 0xFFFF00),
       "(getbits(param[0x05], 8, 24) & 0xFFFF00)",
     )
 
   def test_noncontinuous_mask_keeps_bitwise_and(self) -> None:
     self.assertEqual(
-      _grf_parameter_read(0x7C, 0, 0x0000FF0F),
+      grf_parameter_read(0x7C, 0, 0x0000FF0F),
       "(getbits(param[0x7C], 0, 16) & 0xFF0F)",
     )
 

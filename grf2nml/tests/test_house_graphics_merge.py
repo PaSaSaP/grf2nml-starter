@@ -7,7 +7,7 @@ import unittest
 from grf2nml.converter import convert
 from grf2nml.generator.action3 import (
   HouseGraphicsConflictError,
-  _build_house_master_block,
+  build_house_master_block,
 )
 
 
@@ -496,7 +496,7 @@ class HouseGraphicsMergeTests(unittest.TestCase):
       HouseGraphicsConflictError,
       r"house 8.*graphics_south.*house 9",
     ):
-      _build_house_master_block(8, entries, slave_map, None)
+      build_house_master_block(8, entries, slave_map, None)
 
   def test_slave_default_only_emits_no_callback_todo(self) -> None:
     source = "\n".join(

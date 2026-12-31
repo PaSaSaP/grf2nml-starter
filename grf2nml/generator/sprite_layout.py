@@ -5,18 +5,18 @@ import json
 import re
 from dataclasses import dataclass
 
-from .comments import _mark_generator_comments, _feature
+from .comments import mark_generator_comments, normalize_feature_name
 from ..parser import Node, NodeArguments
 from .node_args import SpriteLayoutArgs, SpriteSetArgs
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _signed_byte
+from .ast_helpers import integer_expression, expression_value, ast_integer, signed_byte
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
-from .expressions import _format_contextual_constant
-from .sprite_action1 import _action1_sprite_reference, _build_action1_index, _render_spriteset_sprite
+from .expressions import format_contextual_constant
+from .sprite_action1 import action1_sprite_reference, build_action1_index, render_spriteset_sprite
 from .sprite_files import (
   FileSpriteInfo,
-  _file_sprite_info,
-  _image_file_paths,
-  _sprite_helpers,
+  file_sprite_info,
+  image_file_paths,
+  sprite_helpers,
 )
 
 
@@ -38,9 +38,9 @@ def _dict_values(node):
   return result
 
 
-def _sprite_ref_output(
+def sprite_ref_output(
   sprite_node,
-  feature,
+  feat_feature,
   layout,
   all_nodes,
   part_kind,
@@ -61,12 +61,12 @@ def _sprite_ref_output(
   if not (isinstance(is_global_node, ast.Constant) and type(is_global_node.value) is bool):
     return None, [], ["SpriteRef has no decodable is_global flag"]
   is_global = is_global_node.value
-  sprite_id = _integer_expression(id_node)
+  sprite_id = integer_expression(id_node)
   if is_global:
     sprite = (
       GLOBAL_SPRITE_NAMES.get(
         sprite_id,
-        _format_contextual_constant(sprite_id, "ground_sprite", str(sprite_id)),
+        format_contextual_constant(sprite_id, "ground_sprite", str(sprite_id)),
       )
       if sprite_id is not None
       else ast.unparse(id_node)
@@ -74,9 +74,9 @@ def _sprite_ref_output(
   else:
     if sprite_id is None:
       return None, [], [f"Cannot resolve non-global SpriteRef id {ast.unparse(id_node)!r}"]
-    sprite, error = _action1_sprite_reference(
+    sprite, error = action1_sprite_reference(
       sprite_id,
-      feature,
+      feat_feature,
       layout,
       all_nodes,
       action1_index,
@@ -106,11 +106,11 @@ def _sprite_ref_output(
   if use_recolour or always_transparent:
     mode = "RECOLOUR_TRANSPARENT" if always_transparent else "RECOLOUR_REMAP"
     palette_node = fields.get("pal")
-    palette_id = _integer_expression(palette_node) if palette_node is not None else 0
+    palette_id = integer_expression(palette_node) if palette_node is not None else 0
     palette = (
       SPRITE_PALETTE_NAMES.get(
         palette_id,
-        _format_contextual_constant(palette_id, "palette", str(palette_id)),
+        format_contextual_constant(palette_id, "palette", str(palette_id)),
       )
       if palette_id is not None
       else ast.unparse(palette_node)
@@ -138,7 +138,7 @@ def _keyword_values(call):
   return {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg is not None}
 
 
-def _layout_fields(node):
+def layout_fields(node):
   fields = _dict_values(node)
   if fields is not None:
     return fields
@@ -147,7 +147,7 @@ def _layout_fields(node):
   return None
 
 
-def _calculate_extended_layout_fields(node):
+def calculate_extended_layout_fields(node):
   """Oblicza offsety pól modyfikowalnych w ExtendedSpriteLayout.
 
   Przechodzi przez wszystkie buildingi po kolei, wyliczając rzeczywisty
@@ -165,7 +165,7 @@ def _calculate_extended_layout_fields(node):
   buildings_node = arguments.get("buildings")
   if isinstance(buildings_node, (ast.List, ast.Tuple)):
     for building_index, building_node in enumerate(buildings_node.elts):
-      building_fields = _layout_fields(building_node)
+      building_fields = layout_fields(building_node)
       if building_fields is None or "sprite" not in building_fields:
         current_offset += 10
         continue
@@ -227,7 +227,7 @@ def _calculate_extended_layout_fields(node):
   return fields
 
 
-def _modify_field_expression(
+def modify_field_expression(
   field_name,
   modification,
   original_value=None,
@@ -267,7 +267,7 @@ def _modify_field_expression(
   return None
 
 
-def _layout_tuple(node, count):
+def layout_tuple(node, count):
   if not isinstance(node, (ast.Tuple, ast.List)) or len(node.elts) != count:
     return None
   if any(isinstance(value, ast.Constant) and value.value is None for value in node.elts):
@@ -302,7 +302,7 @@ def _render_coordinate_fields(
     if source_name in {"offset", "extent"} and part_kind != "building":
       warnings.append(f"{source_name} is only supported for building sprites (line {layout_line})")
       return False
-    values = _layout_tuple(values_node, len(target_names))
+    values = layout_tuple(values_node, len(target_names))
     if values is None:
       warnings.append(f"Cannot decode {source_name} for {part_kind} sprite (line {layout_line})")
       return False
@@ -310,26 +310,26 @@ def _render_coordinate_fields(
       signed_values = []
       for index, (value_node, value) in enumerate(zip(values_node.elts, values)):
         if index < 2:
-          integer = _integer_expression(value_node)
+          integer = integer_expression(value_node)
           if integer is not None:
-            value = str(_signed_byte(integer))
+            value = str(signed_byte(integer))
         signed_values.append(value)
       values = signed_values
     for target_name, value in zip(target_names, values):
       field_mod = field_mods.get(target_name) if field_mods else None
       override = None
       if field_mod is not None:
-        override = _modify_field_expression(target_name, field_mod, value)
+        override = modify_field_expression(target_name, field_mod, value)
         if override is None:
           warnings.append(f"ModifySprites: unsupported {target_name} modification at line {layout_line}")
       lines.append(f"        {target_name}: {override if override is not None else value};")
   return True
 
 
-def _render_layout_part(
+def render_layout_part(
   part_kind,
   part_node,
-  feature,
+  feat_feature,
   layout,
   all_nodes,
   warnings,
@@ -337,7 +337,7 @@ def _render_layout_part(
   action1_index=None,
   field_mods=None,
 ):
-  fields = _layout_fields(part_node)
+  fields = layout_fields(part_node)
   if fields is None:
     warnings.append(f"Cannot decode {part_kind} sprite definition")
     return None
@@ -346,9 +346,9 @@ def _render_layout_part(
   if sprite_node is None:
     warnings.append(f"{part_kind} sprite definition has no sprite")
     return None
-  sprite, sprite_properties, sprite_warnings = _sprite_ref_output(
+  sprite, sprite_properties, sprite_warnings = sprite_ref_output(
     sprite_node,
-    feature,
+    feat_feature,
     layout,
     all_nodes,
     part_kind,
@@ -362,7 +362,7 @@ def _render_layout_part(
   sprite_mod = field_mods.get("sprite") if field_mods else None
   sprite_override = None
   if sprite_mod is not None:
-    sprite_override = _modify_field_expression("sprite", sprite_mod, sprite)
+    sprite_override = modify_field_expression("sprite", sprite_mod, sprite)
     if sprite_override is None:
       warnings.append(f"ModifySprites: unsupported sprite modification at line {layout.line}")
 
@@ -386,8 +386,8 @@ def _render_layout_part(
   return lines
 
 
-def _is_empty_basic_building(part_node):
-  fields = _layout_fields(part_node)
+def is_empty_basic_building(part_node):
+  fields = layout_fields(part_node)
   if fields is None or "sprite" not in fields:
     return False
   sprite_node = fields["sprite"]
@@ -396,7 +396,7 @@ def _is_empty_basic_building(part_node):
   ):
     return False
   sprite_fields = _keyword_values(sprite_node)
-  sprite_id = _integer_expression(sprite_fields.get("id", ast.Constant(None)))
+  sprite_id = integer_expression(sprite_fields.get("id", ast.Constant(None)))
   is_global = sprite_fields.get("is_global")
   return sprite_id == 0 and isinstance(is_global, ast.Constant) and is_global.value is True
 
@@ -409,7 +409,7 @@ def generate_sprite_layout(
 ):
   arguments = _keyword_values(node.call)
   feature_node = arguments.get("feature")
-  feature = ast.unparse(feature_node) if feature_node is not None else None
+  feat_feature = ast.unparse(feature_node) if feature_node is not None else None
   if node.name is not None:
     layout_name = node.name
   else:
@@ -424,8 +424,8 @@ def generate_sprite_layout(
     layout_name = object_new_names[node.name]
 
   warnings = []
-  image_paths = _image_file_paths(all_nodes)
-  action1_index = _build_action1_index(all_nodes, image_paths)
+  image_paths = image_file_paths(all_nodes)
+  action1_index = build_action1_index(all_nodes, image_paths)
   ground_node = arguments.get("ground")
   if ground_node is None:
     return f"/// TODO: Sprite layout {layout_name} has no ground sprite"
@@ -435,13 +435,13 @@ def generate_sprite_layout(
   unmatched_offsets = []
 
   if node.kind == "ExtendedSpriteLayout" and modify_sprites:
-    layout_fields = _calculate_extended_layout_fields(node)
+    fields = calculate_extended_layout_fields(node)
     for mod in modify_sprites:
       offset = mod.get("offset")
       if not isinstance(offset, int) or isinstance(offset, bool):
         continue
       matching_field = None
-      for field in layout_fields:
+      for field in fields:
         if field.byte_offset == offset:
           matching_field = field
           break
@@ -458,10 +458,10 @@ def generate_sprite_layout(
       f"ModifySprites: offset {offset} does not match any field in ExtendedSpriteLayout (line {node.line})"
     )
 
-  ground = _render_layout_part(
+  ground = render_layout_part(
     "ground",
     ground_node,
-    feature,
+    feat_feature,
     node,
     all_nodes,
     warnings,
@@ -478,12 +478,12 @@ def generate_sprite_layout(
     if (
       building_node is not None
       and not (isinstance(building_node, ast.Constant) and building_node.value is None)
-      and not _is_empty_basic_building(building_node)
+      and not is_empty_basic_building(building_node)
     ):
-      building = _render_layout_part(
+      building = render_layout_part(
         "building",
         building_node,
-        feature,
+        feat_feature,
         node,
         all_nodes,
         warnings,
@@ -497,16 +497,16 @@ def generate_sprite_layout(
     if isinstance(buildings_node, (ast.List, ast.Tuple)):
       building_list = list(buildings_node.elts)
       for building_index, building_node in enumerate(building_list):
-        fields = _layout_fields(building_node)
+        fields = layout_fields(building_node)
         if fields is None:
           warnings.append(f"Cannot decode extended building sprite (line {node.line})")
           continue
         part_kind = "childsprite" if "pixel_offset" in fields else "building"
         mods = building_mods.get(building_index)
-        building = _render_layout_part(
+        building = render_layout_part(
           part_kind,
           building_node,
-          feature,
+          feat_feature,
           node,
           all_nodes,
           warnings,
@@ -535,10 +535,10 @@ def generate_sprite_layout(
   for part in parts:
     lines.extend(part)
   lines.append("}")
-  return _mark_generator_comments("\n".join([*(f"/// TODO: {warning}" for warning in warnings), *lines]))
+  return mark_generator_comments("\n".join([*(f"/// TODO: {warning}" for warning in warnings), *lines]))
 
 
-def _build_spriteset_index(
+def build_spriteset_index(
   all_nodes,
   before_index=None,
 ):
@@ -552,21 +552,21 @@ def _build_spriteset_index(
     before_index = len(all_nodes)
 
   index = {}
-  image_paths = _image_file_paths(all_nodes)
+  image_paths = image_file_paths(all_nodes)
   for position, node in enumerate(all_nodes[:before_index]):
     if node.kind != "SpriteSet":
       continue
     args: SpriteSetArgs = NodeArguments(node).normalized
     feature_node = args.get("feature", "UNKNOWN")
-    feature = _feature(feature_node) if feature_node is not None else "UNKNOWN"
+    feat_feature = normalize_feature_name(feature_node) if feature_node is not None else "UNKNOWN"
     count = args.get("count", 0)
-    key = (feature, count)
+    key = (feat_feature, count)
     index[key] = []
-    helpers = _sprite_helpers(node, all_nodes)
+    helpers = sprite_helpers(node, all_nodes)
     for helper in helpers:
       if helper.kind != "FileSprite":
         continue
-      sprite, _ = _file_sprite_info(helper, image_paths)
+      sprite, _ = file_sprite_info(helper, image_paths)
       if sprite is not None:
         index[key].append(sprite)
   return index
@@ -581,10 +581,10 @@ def generate_spriteset_for_layout(
   poprzedniej definicji SpriteSet dla tego samego feature."""
   args: SpriteLayoutArgs = NodeArguments(node).normalized
   feature_node = args.get("feature")
-  feature = _feature(feature_node) if feature_node is not None else None
+  feat_feature = normalize_feature_name(feature_node) if feature_node is not None else None
   ref_id = args.get("ref_id", 0)
 
-  if feature is None:
+  if feat_feature is None:
     return "// TODO: GenericSpriteLayout has no decodable feature"
 
   if position is None:
@@ -593,19 +593,19 @@ def generate_spriteset_for_layout(
     except ValueError:
       position = len(all_nodes)
 
-  index = _build_spriteset_index(all_nodes, before_index=position)
+  index = build_spriteset_index(all_nodes, before_index=position)
 
   matching_key = None
   for key in index:
-    if key[0] == feature:
+    if key[0] == feat_feature:
       matching_key = key
 
   if matching_key is None:
-    return f"/// TODO: No preceding SpriteSet for feature {feature}"
+    return f"/// TODO: No preceding SpriteSet for feature {feat_feature}"
 
   sprites = index[matching_key]
   if not sprites:
-    return f"/// TODO: SpriteSet for feature {feature} has no FileSprite entries"
+    return f"/// TODO: SpriteSet for feature {feat_feature} has no FileSprite entries"
 
   filenames = {sprite.filename for sprite in sprites}
   default_filename = next(iter(filenames)) if len(filenames) == 1 else None
@@ -620,7 +620,7 @@ def generate_spriteset_for_layout(
   for sprite in sprites:
     lines.append(
       "    "
-      + _render_spriteset_sprite(
+      + render_spriteset_sprite(
         sprite,
         default_filename,
         x_width,
@@ -628,4 +628,4 @@ def generate_spriteset_for_layout(
       )
     )
   lines.append("}")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))

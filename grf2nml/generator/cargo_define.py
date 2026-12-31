@@ -7,10 +7,10 @@ import json
 import logging
 from typing import Mapping
 
-from ..cargotable import CargoTable, _coerce_cargo_table, format_cargo_label, resolve_cargo_label
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _format_register_address
-from .bitmask import _format_bitmask, _decode_random_sounds
-from .comments import _mark_generator_comments, _feature
+from ..cargotable import CargoTable, coerce_cargo_table, format_cargo_label, resolve_cargo_label
+from .ast_helpers import integer_expression, expression_value, ast_integer, format_register_address
+from .bitmask import format_bitmask, decode_random_sounds
+from .comments import mark_generator_comments, normalize_feature_name
 from .constants import (
   BITMASK_PROPERTIES,
   CARGO_ACCEPTANCE_PROPERTIES,
@@ -31,7 +31,7 @@ from .constants import (
   INDUSTRY_TILE_SPECIAL_FLAGS,
   LAND_SHAPE_FLAGS,
 )
-from .expressions import _format_contextual_constant, _global_constant_name
+from .expressions import format_contextual_constant, global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
@@ -42,14 +42,14 @@ from .defines_compute import (
   _GRM_OP_NAMES,
   _PATCH_VAR_NAMES,
   _PATCH_VAR_NML,
-  _format_cp_source_nml,
-  _format_cp_value_int,
-  _format_grfid,
-  _generate_cp_grm,
-  _generate_cp_other_grf,
-  _generate_cp_patch_var,
-  _generate_cp_special_access,
-  _get_cp_data_bytes,
+  format_cp_source_nml,
+  format_cp_value_int,
+  format_grfid,
+  generate_cp_grm,
+  generate_cp_other_grf,
+  generate_cp_patch_var,
+  generate_cp_special_access,
+  get_cp_data_bytes,
   generate_compute_parameters,
 )
 
@@ -84,7 +84,7 @@ _NUMERIC_CARGO_PROPERTIES = frozenset(
 )
 
 
-def _format_cargo_id(
+def format_cargo_id(
   cargo_id: object,
   cargo_labels: CargoTable | None,
   *,
@@ -104,7 +104,7 @@ def _format_cargo_id(
   return text
 
 
-def _cargo_nml_label(
+def cargo_nml_label(
   cargo_id: int,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   *,
@@ -113,22 +113,22 @@ def _cargo_nml_label(
   return format_cargo_label(cargo_id, cargo_labels)
 
 
-def _format_cargo_factor(value: int, divisor: int) -> str:
+def format_cargo_factor(value: int, divisor: int) -> str:
   result = value / divisor
   if result == int(result):
     return str(int(result))
   return f"{result:.4f}".rstrip("0").rstrip(".")
 
 
-def _format_price_factor(base_price: int) -> str:
-  return _format_cargo_factor(base_price * 25500, 1048576)
+def format_price_factor(base_price: int) -> str:
+  return format_cargo_factor(base_price * 25500, 1048576)
 
 
-def _format_cargo_weight(weight: int) -> str:
-  return _format_cargo_factor(weight, 16)
+def format_cargo_weight(weight: int) -> str:
+  return format_cargo_factor(weight, 16)
 
 
-def _format_cargo_classes(value: object) -> tuple[str | None, str | None]:
+def format_cargo_classes(value: object) -> tuple[str | None, str | None]:
   if not isinstance(value, int) or isinstance(value, bool):
     return None, f"// TODO: Cannot decode cargo_classes: {value!r}"
   flags = []
@@ -152,25 +152,25 @@ def _format_cargo_classes(value: object) -> tuple[str | None, str | None]:
   return f"bitmask({formatted})", todo
 
 
-def _format_town_growth_effect(value: object) -> str | None:
+def format_town_growth_effect(value: object) -> str | None:
   if not isinstance(value, int) or isinstance(value, bool):
     return None
   return CARGO_TOWN_GROWTH_EFFECTS.get(value)
 
 
-def _format_town_production_effect(value: object) -> str | None:
+def format_town_production_effect(value: object) -> str | None:
   if not isinstance(value, int) or isinstance(value, bool):
     return None
   return CARGO_TOWN_PRODUCTION_EFFECTS.get(value)
 
 
-def _find_cargo_action3(cargo_id: int, all_nodes: list[Node]) -> tuple[str | None, str | None]:
+def find_cargo_action3(cargo_id: int, all_nodes: list[Node]) -> tuple[str | None, str | None]:
   """Find an Action3 node for FEAT_CARGOS that references this cargo ID.
 
   Returns (default_target, error) where default_target is the resolved
   Action2 target name or None.
   """
-  from .action3 import _action3_target
+  from .action3 import action3_target
   from .references import build_action2_maps
 
   action2_nodes_by_name, action2_by_ref_id = build_action2_maps(all_nodes)
@@ -180,8 +180,8 @@ def _find_cargo_action3(cargo_id: int, all_nodes: list[Node]) -> tuple[str | Non
     if candidate.kind != "Action3":
       continue
     args = NodeArguments(candidate).normalized
-    feature = _feature(args.get("feature", "UNKNOWN"))
-    if feature != "FEAT_CARGOS":
+    feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+    if feat_feature != "FEAT_CARGOS":
       continue
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)) or cargo_id not in ids:
@@ -189,14 +189,14 @@ def _find_cargo_action3(cargo_id: int, all_nodes: list[Node]) -> tuple[str | Non
     default_node = NodeArguments(candidate).raw.get("default")
     if default_node is None:
       return None, "// TODO: Cargo Action3 has no default target"
-    target = _action3_target(default_node, nodes_by_name, action2_by_ref_id)
+    target = action3_target(default_node, nodes_by_name, action2_by_ref_id)
     if target.startswith("// TODO:"):
       return None, target
     return target, None
   return None, None
 
 
-def _prepare_cargo_sprite(
+def prepare_cargo_sprite(
   props: list[tuple[str, object]],
 ) -> tuple[str | None, object | None]:
   """Znajduje pierwszy proprietà sprite/icon_sprite i jego wartość."""
@@ -210,7 +210,7 @@ def _prepare_cargo_sprite(
   return sprite_source, sprite_value
 
 
-def _prepare_cargo_action3(
+def prepare_cargo_action3(
   cargo_id: object,
   sprite_value: object | None,
   all_nodes: list[Node] | None,
@@ -219,11 +219,11 @@ def _prepare_cargo_action3(
   is_new_cargo_sprite = isinstance(sprite_value, int) and not isinstance(sprite_value, bool) and sprite_value == 0xFFFF
   if not is_new_cargo_sprite or all_nodes is None:
     return None, None
-  cargo_id_int = _ast_integer(cargo_id) if not isinstance(cargo_id, int) else cargo_id
-  return _find_cargo_action3(cargo_id_int, all_nodes)
+  cargo_id_int = ast_integer(cargo_id) if not isinstance(cargo_id, int) else cargo_id
+  return find_cargo_action3(cargo_id_int, all_nodes)
 
 
-def _emit_cargo_sprite_property(
+def emit_cargo_sprite_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -248,7 +248,7 @@ def _emit_cargo_sprite_property(
   return True
 
 
-def _emit_cargo_label_property(
+def emit_cargo_label_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -268,7 +268,7 @@ def _emit_cargo_label_property(
   return True
 
 
-def _emit_cargo_weight(
+def emit_cargo_weight(
   lines: list[str],
   source_name: str,
   value: object,
@@ -280,13 +280,13 @@ def _emit_cargo_weight(
   if source_name != "weight":
     return False
   if isinstance(value, int) and not isinstance(value, bool):
-    lines.append(f"        weight: {_format_cargo_weight(value)};")
+    lines.append(f"        weight: {format_cargo_weight(value)};")
   else:
     lines.append(f"        // TODO: Cannot decode weight: {value!r}")
   return True
 
 
-def _emit_cargo_base_price(
+def emit_cargo_base_price(
   lines: list[str],
   source_name: str,
   value: object,
@@ -298,13 +298,13 @@ def _emit_cargo_base_price(
   if source_name != "base_price":
     return False
   if isinstance(value, int) and not isinstance(value, bool):
-    lines.append(f"        price_factor: {_format_price_factor(value)};")
+    lines.append(f"        price_factor: {format_price_factor(value)};")
   else:
     lines.append(f"        // TODO: Cannot decode base_price: {value!r}")
   return True
 
 
-def _emit_cargo_cargo_classes(
+def emit_cargo_cargo_classes(
   lines: list[str],
   source_name: str,
   value: object,
@@ -315,14 +315,14 @@ def _emit_cargo_cargo_classes(
   """
   if source_name != "cargo_classes":
     return False
-  formatted, todo = _format_cargo_classes(value)
+  formatted, todo = format_cargo_classes(value)
   if todo is not None:
     lines.append(f"        {todo}")
   lines.append(f"        cargo_classes: {formatted};")
   return True
 
 
-def _emit_cargo_town_effect(
+def emit_cargo_town_effect(
   lines: list[str],
   source_name: str,
   value: object,
@@ -343,7 +343,7 @@ def _emit_cargo_town_effect(
   return True
 
 
-def _emit_cargo_town_multiplier(
+def emit_cargo_town_multiplier(
   lines: list[str],
   source_name: str,
   value: object,
@@ -356,13 +356,13 @@ def _emit_cargo_town_multiplier(
   if source_name not in {"town_growth_multiplier", "town_production_multiplier"}:
     return False
   if isinstance(value, int) and not isinstance(value, bool):
-    lines.append(f"        {nml_name}: {_format_cargo_factor(value, 256)};")
+    lines.append(f"        {nml_name}: {format_cargo_factor(value, 256)};")
   else:
     lines.append(f"        // TODO: Cannot decode {source_name}: {value!r}")
   return True
 
 
-def _emit_cargo_text_property(
+def emit_cargo_text_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -375,7 +375,7 @@ def _emit_cargo_text_property(
   if source_name not in _TEXT_CARGO_PROPERTIES:
     return False
   if isinstance(value, int) and not isinstance(value, bool):
-    text_constant = _format_contextual_constant(value, "text_string", f"0x{value:04X}")
+    text_constant = format_contextual_constant(value, "text_string", f"0x{value:04X}")
     lines.append(f"        {target_name}: {text_constant};")
   elif isinstance(value, str):
     lines.append(f"        {target_name}: {json.dumps(value)};")
@@ -384,7 +384,7 @@ def _emit_cargo_text_property(
   return True
 
 
-def _emit_cargo_numeric_property(
+def emit_cargo_numeric_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -403,7 +403,7 @@ def _emit_cargo_numeric_property(
   return True
 
 
-def _emit_cargo_default_property(
+def emit_cargo_default_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -420,7 +420,7 @@ def _emit_cargo_default_property(
   return True
 
 
-def _emit_cargo_properties(
+def emit_cargo_properties(
   lines: list[str],
   props: list[tuple[str, object]],
   sprite_value: object | None,
@@ -431,40 +431,40 @@ def _emit_cargo_properties(
   for source_name, value in props:
     target_name = CARGO_PROPERTY_MAP.get(source_name)
 
-    if _emit_cargo_sprite_property(lines, source_name, value, sprite_value, cargo_action3_error):
+    if emit_cargo_sprite_property(lines, source_name, value, sprite_value, cargo_action3_error):
       continue
-    if _emit_cargo_label_property(lines, source_name, value):
+    if emit_cargo_label_property(lines, source_name, value):
       continue
-    if _emit_cargo_weight(lines, source_name, value):
+    if emit_cargo_weight(lines, source_name, value):
       continue
-    if _emit_cargo_base_price(lines, source_name, value):
+    if emit_cargo_base_price(lines, source_name, value):
       continue
-    if _emit_cargo_cargo_classes(lines, source_name, value):
+    if emit_cargo_cargo_classes(lines, source_name, value):
       continue
-    if _emit_cargo_town_effect(
+    if emit_cargo_town_effect(
       lines,
       source_name,
       value,
-      _format_town_growth_effect,
+      format_town_growth_effect,
       "town_growth_effect",
     ):
       continue
-    if _emit_cargo_town_effect(
+    if emit_cargo_town_effect(
       lines,
       source_name,
       value,
-      _format_town_production_effect,
+      format_town_production_effect,
       "town_production_effect",
     ):
       continue
-    if _emit_cargo_town_multiplier(
+    if emit_cargo_town_multiplier(
       lines,
       source_name,
       value,
       "town_growth_multiplier",
     ):
       continue
-    if _emit_cargo_town_multiplier(
+    if emit_cargo_town_multiplier(
       lines,
       source_name,
       value,
@@ -472,29 +472,29 @@ def _emit_cargo_properties(
     ):
       continue
     if source_name in _TEXT_CARGO_PROPERTIES:
-      if _emit_cargo_text_property(lines, source_name, value, target_name):
+      if emit_cargo_text_property(lines, source_name, value, target_name):
         continue
     if source_name in _NUMERIC_CARGO_PROPERTIES:
-      if _emit_cargo_numeric_property(lines, source_name, value, target_name):
+      if emit_cargo_numeric_property(lines, source_name, value, target_name):
         continue
-    if _emit_cargo_default_property(lines, source_name, value, target_name):
+    if emit_cargo_default_property(lines, source_name, value, target_name):
       continue
 
 
-def _build_cargo_definition(
+def build_cargo_definition(
   cargo_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: object = None,
   all_nodes: list[Node] | None = None,
 ) -> str:
-  from .define_core import _format_item_header
+  from .define_core import format_item_header
 
   """Buduje pełną definicję cargo jako ciąg NML."""
   prop_values = dict(props)
 
   lines = [
-    _format_item_header(
+    format_item_header(
       "FEAT_CARGOS",
       f"cargo_{cargo_id}",
       cargo_id,
@@ -503,10 +503,10 @@ def _build_cargo_definition(
     "    property {",
   ]
 
-  sprite_source, sprite_value = _prepare_cargo_sprite(props)
-  cargo_action3_target, cargo_action3_error = _prepare_cargo_action3(cargo_id, sprite_value, all_nodes)
+  sprite_source, sprite_value = prepare_cargo_sprite(props)
+  cargo_action3_target, cargo_action3_error = prepare_cargo_action3(cargo_id, sprite_value, all_nodes)
 
-  _emit_cargo_properties(
+  emit_cargo_properties(
     lines,
     list(prop_values.items()),
     sprite_value,
@@ -523,14 +523,14 @@ def _build_cargo_definition(
     lines.append("    }")
 
   lines.append("}")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
-def _generate_cargo_define(
+def generate_cargo_define(
   cargo_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: object = None,
   all_nodes: list[Node] | None = None,
 ) -> str:
-  return _build_cargo_definition(cargo_id, props, declared_items, cargo_labels, all_nodes)
+  return build_cargo_definition(cargo_id, props, declared_items, cargo_labels, all_nodes)

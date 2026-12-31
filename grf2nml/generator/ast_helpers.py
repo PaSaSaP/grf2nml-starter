@@ -11,15 +11,15 @@ import re
 from ..cargotable import CargoTable, resolve_cargo_label
 
 
-def _ast_integer(value: ast.AST) -> int | None:
+def ast_integer(value: ast.AST) -> int | None:
   if isinstance(value, ast.Constant) and isinstance(value.value, int):
     return value.value
   if isinstance(value, ast.UnaryOp) and isinstance(value.op, ast.USub):
-    operand = _ast_integer(value.operand)
+    operand = ast_integer(value.operand)
     return -operand if operand is not None else None
   if isinstance(value, ast.BinOp):
-    left = _ast_integer(value.left)
-    right = _ast_integer(value.right)
+    left = ast_integer(value.left)
+    right = ast_integer(value.right)
     if left is not None and right is not None:
       if isinstance(value.op, ast.BitOr):
         return left | right
@@ -30,16 +30,16 @@ def _ast_integer(value: ast.AST) -> int | None:
   return None
 
 
-def _integer_expression(node: ast.AST) -> int | None:
+def integer_expression(node: ast.AST) -> int | None:
   if isinstance(node, ast.Constant) and type(node.value) is int:
     return node.value
   if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-    operand = _integer_expression(node.operand)
+    operand = integer_expression(node.operand)
     if operand is not None:
       return operand if isinstance(node.op, ast.UAdd) else -operand
   if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.BitOr, ast.BitAnd, ast.BitXor, ast.LShift, ast.RShift)):
-    left = _integer_expression(node.left)
-    right = _integer_expression(node.right)
+    left = integer_expression(node.left)
+    right = integer_expression(node.right)
     if left is not None and right is not None:
       if isinstance(node.op, ast.BitOr):
         return left | right
@@ -58,18 +58,18 @@ def _integer_expression(node: ast.AST) -> int | None:
   return None
 
 
-def _expression_value(node: ast.AST) -> object:
+def expression_value(node: ast.AST) -> object:
   try:
     return ast.literal_eval(node)
   except (ValueError, TypeError):
     return ast.unparse(node)
 
 
-def _literal_integer(expression: str) -> int | None:
-  return _parse_integer_literal(expression.strip())
+def literal_integer(expression: str) -> int | None:
+  return parse_integer_literal(expression.strip())
 
 
-def _parse_integer_literal(value: str) -> int | None:
+def parse_integer_literal(value: str) -> int | None:
   value = value.strip()
   sign = 1
   if value.startswith(("-", "+")):
@@ -82,7 +82,7 @@ def _parse_integer_literal(value: str) -> int | None:
     return None
 
 
-def _format_register_address(address: str) -> str:
+def format_register_address(address: str) -> str:
   address = address.strip()
   if address.lower().startswith("0x"):
     digits = address[2:]
@@ -97,7 +97,7 @@ def _format_register_address(address: str) -> str:
     return address
 
 
-def _parse_packed_tile_offset(value: int, signed: bool = True) -> tuple[int, int]:
+def parse_packed_tile_offset(value: int, signed: bool = True) -> tuple[int, int]:
   x = value & 0xF
   y = (value >> 4) & 0xF
   if signed:
@@ -106,13 +106,13 @@ def _parse_packed_tile_offset(value: int, signed: bool = True) -> tuple[int, int
   return x, y
 
 
-def _signed_byte(value: int) -> int:
+def signed_byte(value: int) -> int:
   if 0x80 <= value <= 0xFF:
     return value - 0x100
   return value
 
 
-def _find_call_end(expression: str, open_index: int) -> int | None:
+def find_call_end(expression: str, open_index: int) -> int | None:
   depth = 0
   quote = None
   escaped = False
@@ -137,7 +137,7 @@ def _find_call_end(expression: str, open_index: int) -> int | None:
   return None
 
 
-def _matching_delimiter(text: str, open_index: int) -> int | None:
+def matching_delimiter(text: str, open_index: int) -> int | None:
   opening = text[open_index]
   closing = {"(": ")", "[": "]"}.get(opening)
   if closing is None:
@@ -167,7 +167,7 @@ def _matching_delimiter(text: str, open_index: int) -> int | None:
   return None
 
 
-def _split_expression_arguments(text: str) -> list[str]:
+def split_expression_arguments(text: str) -> list[str]:
   arguments = []
   start = 0
   depth = 0
@@ -196,7 +196,7 @@ def _split_expression_arguments(text: str) -> list[str]:
   return arguments
 
 
-def _split_top_level_operator(
+def split_top_level_operator(
   expression: str,
   operator: str,
 ) -> list[str] | None:
@@ -242,50 +242,50 @@ def _split_top_level_operator(
   return parts
 
 
-def _known_expression_bitmask(expression: str) -> int | None:
+def known_expression_bitmask(expression: str) -> int | None:
   expression = expression.strip()
-  while expression.startswith("(") and _matching_delimiter(expression, 0) == len(expression) - 1:
+  while expression.startswith("(") and matching_delimiter(expression, 0) == len(expression) - 1:
     expression = expression[1:-1].strip()
 
-  literal = _literal_integer(expression)
+  literal = literal_integer(expression)
   if literal is not None:
     return literal & 0xFFFFFFFF if literal >= 0 else None
 
-  and_parts = _split_top_level_operator(expression, "&")
+  and_parts = split_top_level_operator(expression, "&")
   if and_parts is not None and len(and_parts) == 2:
     for possible_mask in (and_parts[1], and_parts[0]):
-      mask = _literal_integer(possible_mask)
+      mask = literal_integer(possible_mask)
       if mask is not None and 0 <= mask <= 0xFFFFFFFF:
         return mask
     return None
 
-  shift_parts = _split_top_level_operator(expression, "<<")
+  shift_parts = split_top_level_operator(expression, "<<")
   if shift_parts is not None and len(shift_parts) == 2:
-    shift = _literal_integer(shift_parts[1])
-    value_mask = _known_expression_bitmask(shift_parts[0])
+    shift = literal_integer(shift_parts[1])
+    value_mask = known_expression_bitmask(shift_parts[0])
     if shift is not None and 0 <= shift < 32 and value_mask is not None:
       return (value_mask << shift) & 0xFFFFFFFF
 
   if expression.startswith("getbits("):
     open_index = expression.find("(")
-    if _matching_delimiter(expression, open_index) == len(expression) - 1:
-      arguments = _split_expression_arguments(expression[open_index + 1 : -1])
+    if matching_delimiter(expression, open_index) == len(expression) - 1:
+      arguments = split_expression_arguments(expression[open_index + 1 : -1])
       if len(arguments) == 3:
-        first = _literal_integer(arguments[1])
-        amount = _literal_integer(arguments[2])
+        first = literal_integer(arguments[1])
+        amount = literal_integer(arguments[2])
         if first is not None and amount is not None and 0 <= first < 32 and 0 <= amount <= 32 - first:
           return (1 << amount) - 1
   return None
 
 
-def _decode_action2_parameter(
+def decode_action2_parameter(
   param_function: str,
   value: int,
   cargo_labels: CargoTable | dict[int, str] | None = None,
 ) -> list[str] | None:
   if param_function in {"signed_tile_offset", "unsigned_tile_offset"}:
     signed = param_function == "signed_tile_offset"
-    x, y = _parse_packed_tile_offset(value & 0xFF, signed)
+    x, y = parse_packed_tile_offset(value & 0xFF, signed)
     return [str(x), str(y)]
   if param_function == "signed_byte_parameter":
     value &= 0xFF

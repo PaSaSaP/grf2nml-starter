@@ -29,7 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 CORPUS_DIR = REPO_ROOT / "grf2nml" / "tests" / "corpus"
 BASELINE_PATH = CORPUS_DIR / "baseline.json"
 
-from grf2nml.converter import convert  # noqa: E402
+from grf2nml.converter import convert
 
 
 def sha256_bytes(data: bytes) -> str:

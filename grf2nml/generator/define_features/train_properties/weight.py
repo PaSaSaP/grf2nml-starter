@@ -14,7 +14,7 @@ from ...property_specs import (
 )
 
 
-def _format_train_weight(weight_low: object, weight_high: object) -> tuple[str | None, str | None]:
+def format_train_weight(weight_low: object, weight_high: object) -> tuple[str | None, str | None]:
   if (weight_low is not None and (not isinstance(weight_low, int) or isinstance(weight_low, bool))) or (
     weight_high is not None and (not isinstance(weight_high, int) or isinstance(weight_high, bool))
   ):
@@ -30,7 +30,7 @@ def _format_train_weight(weight_low: object, weight_high: object) -> tuple[str |
 def _adapt_train_weight(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   weight_low = context.values.get("weight_low")
   weight_high = context.values.get("weight_high")
-  formatted, todo = _format_train_weight(weight_low, weight_high)
+  formatted, todo = format_train_weight(weight_low, weight_high)
   return PropertyResult(value=formatted, todo=todo)
 
 

@@ -13,13 +13,13 @@ from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
 from .project_logging import get_logger, Progress, setup_logging
-from .parser import Node, _literal, parse_file, ParseError, NodeArguments
+from .parser import Node, literal, parse_file, ParseError, NodeArguments
 from .generator import (
-  _collect_object_callback_names,
-  _collect_switch_callback_contexts,
-  _collect_switch_callback_names,
-  _collect_switch_naming_diagnostics,
-  _build_object_new_names,
+  collect_object_callback_names,
+  collect_switch_callback_contexts,
+  collect_switch_callback_names,
+  collect_switch_naming_diagnostics,
+  build_object_new_names,
   build_label_sprite_map,
   build_sprite_index,
   generate_node,
@@ -27,13 +27,13 @@ from .generator import (
   sorted_sprite_numbers,
 )
 from .generator.action3 import (
-  _action3_dispatcher,
-  _build_house_graphics_data,
-  _feature,
-  _is_current_callback_expression,
+  action3_dispatcher,
+  build_house_graphics_data,
+  normalize_feature_name,
+  is_current_callback_expression,
 )
-from .generator.ast_helpers import _ast_integer
-from .generator.defines import _decode_industry_cargos
+from .generator.ast_helpers import ast_integer
+from .generator.defines import decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
 from .generator.sprites import generate_replace_old_sprites
 from .generator.variable_sizes import resolve_size_override_set
@@ -57,7 +57,7 @@ def _resolve_target_name(
     and target_node.func.id == "Ref"
     and len(target_node.args) == 1
   ):
-    ref_id = _ast_integer(target_node.args[0])
+    ref_id = ast_integer(target_node.args[0])
     if ref_id is None:
       return None
     matches = action2_by_ref_id.get(ref_id, [])
@@ -83,7 +83,7 @@ class _CallbackGraphStats:
   cycle_nodes: int = 0
 
 
-def _build_callback_graph(
+def build_callback_graph(
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
 ) -> tuple[dict[str, list[str | None]], set[str], set[str]]:
@@ -96,7 +96,7 @@ def _build_callback_graph(
     if node.kind not in ("Switch", "RandomSwitch"):
       continue
     args = NodeArguments(node).normalized
-    is_dispatcher = _is_current_callback_expression(args.get("code"))
+    is_dispatcher = is_current_callback_expression(args.get("code"))
     if is_dispatcher:
       dispatchers.add(name)
 
@@ -110,7 +110,7 @@ def _build_callback_graph(
 
     if is_dispatcher:
       range_zero = next(
-        ((key, value) for key, value in ranges if _ast_integer(key) == 0),
+        ((key, value) for key, value in ranges if ast_integer(key) == 0),
         None,
       )
       chosen = range_zero[1] if range_zero is not None and range_zero[1] is not None else default_node
@@ -138,7 +138,7 @@ def _build_callback_graph(
   return edges, dispatchers, missing_dispatchers
 
 
-def _combine_callback_analysis(
+def combine_callback_analysis(
   node: str,
   analyses: dict[str, _NodeAnalysis],
   edges: dict[str, list[str | None]],
@@ -206,7 +206,7 @@ def _combine_callback_analysis(
   return _NodeAnalysis(callbacks, problems)
 
 
-def _find_cycle_in_scc(
+def find_cycle_in_scc(
   start: str,
   successors: dict[str, list[str]],
   allowed: set[str],
@@ -236,7 +236,7 @@ def _find_cycle_in_scc(
   return None
 
 
-def _detect_cycle_problems(
+def detect_cycle_problems(
   nodes_by_name: dict[str, Node],
   edges: dict[str, list[str | None]],
   switch_set: set[str],
@@ -290,7 +290,7 @@ def _detect_cycle_problems(
           break
       if len(component) == 1 and node not in successors.get(node, []):
         continue
-      cycle_path = _find_cycle_in_scc(component[0], successors, set(component))
+      cycle_path = find_cycle_in_scc(component[0], successors, set(component))
       if cycle_path is None:
         continue
       for member in component:
@@ -298,7 +298,7 @@ def _detect_cycle_problems(
   return problems
 
 
-def _analyze_callback_graph(
+def analyze_callback_graph(
   nodes_by_name: dict[str, Node],
   edges: dict[str, list[str | None]],
   missing_dispatchers: set[str],
@@ -329,7 +329,7 @@ def _analyze_callback_graph(
     if name not in emitted:
       order.append(name)
 
-  cycle_problems = _detect_cycle_problems(nodes_by_name, edges, switch_set)
+  cycle_problems = detect_cycle_problems(nodes_by_name, edges, switch_set)
   analyses: dict[str, _NodeAnalysis] = {
     name: _NodeAnalysis({}, list(cycle_problems.get(name, []))) for name in switch_names
   }
@@ -340,7 +340,7 @@ def _analyze_callback_graph(
     stats.cycle_nodes = len(switch_names) - len(emitted)
 
   for name in order:
-    analyses[name] = _combine_callback_analysis(
+    analyses[name] = combine_callback_analysis(
       name,
       analyses,
       edges,
@@ -366,7 +366,7 @@ def _analyze_callback_graph(
     pops += 1
     if stats is not None:
       stats.worklist_pops = pops
-    updated = _combine_callback_analysis(
+    updated = combine_callback_analysis(
       name,
       analyses,
       edges,
@@ -386,7 +386,7 @@ def _analyze_callback_graph(
   return analyses
 
 
-def _build_production_callback_links(
+def build_production_callback_links(
   tree_nodes: list[Node],
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
@@ -399,8 +399,8 @@ def _build_production_callback_links(
   dict[str, int],
   dict[str, int],
 ]:
-  edges, _dispatchers, missing_dispatchers = _build_callback_graph(nodes_by_name, action2_by_ref_id)
-  analyses = _analyze_callback_graph(nodes_by_name, edges, missing_dispatchers, stats)
+  edges, _dispatchers, missing_dispatchers = build_callback_graph(nodes_by_name, action2_by_ref_id)
+  analyses = analyze_callback_graph(nodes_by_name, edges, missing_dispatchers, stats)
 
   industry_to_callback_paths: dict[int, dict[str, list[str]]] = {}
   callback_to_industry_paths: dict[str, dict[int, list[str]]] = {}
@@ -410,13 +410,13 @@ def _build_production_callback_links(
     if action3_node.kind != "Action3":
       continue
     args = NodeArguments(action3_node).normalized
-    if _feature(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
+    if normalize_feature_name(args.get("feature", "UNKNOWN")) != "FEAT_INDUSTRIES":
       continue
     ids = args.get("ids", [])
     if not isinstance(ids, (list, tuple)):
       continue
 
-    dispatcher = _action3_dispatcher(action3_node, "FEAT_INDUSTRIES", nodes_by_name)
+    dispatcher = action3_dispatcher(action3_node, "FEAT_INDUSTRIES", nodes_by_name)
     if dispatcher is not None:
       start_name: str | None = dispatcher[0]
     else:
@@ -493,7 +493,7 @@ def _build_production_callback_links(
   )
 
 
-def _explore_produce_256_ticks(
+def explore_produce_256_ticks(
   start_node: ast.AST,
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
@@ -503,8 +503,8 @@ def _explore_produce_256_ticks(
   The implementation uses a once-built graph and memoized per-node analyses,
   so it does not enumerate all paths.
   """
-  edges, _dispatchers, missing_dispatchers = _build_callback_graph(nodes_by_name, action2_by_ref_id)
-  analyses = _analyze_callback_graph(nodes_by_name, edges, missing_dispatchers)
+  edges, _dispatchers, missing_dispatchers = build_callback_graph(nodes_by_name, action2_by_ref_id)
+  analyses = analyze_callback_graph(nodes_by_name, edges, missing_dispatchers)
   start_name = _resolve_target_name(start_node, nodes_by_name, action2_by_ref_id)
   if start_name is None:
     return [], [([], "unresolved reference")]
@@ -521,7 +521,7 @@ def _explore_produce_256_ticks(
   return list(analysis.callbacks.items()), analysis.problems
 
 
-def _follow_produce_256_ticks_path(
+def follow_produce_256_ticks_path(
   start_node: ast.AST,
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
@@ -531,5 +531,5 @@ def _follow_produce_256_ticks_path(
   Użyteczne jako prosty helper; pełna diagnostyka opiera się na
   ``_explore_produce_256_ticks``.
   """
-  reachable, _problems = _explore_produce_256_ticks(start_node, nodes_by_name, action2_by_ref_id)
+  reachable, _problems = explore_produce_256_ticks(start_node, nodes_by_name, action2_by_ref_id)
   return reachable[0][0] if reachable else None

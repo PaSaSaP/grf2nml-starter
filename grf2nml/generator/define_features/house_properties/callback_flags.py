@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...bitmask import _format_bitmask
+from ...bitmask import format_bitmask
 from ...constants import HOUSE_CALLBACK_FLAGS
 from ...property_specs import (
   PropertyContext,
@@ -17,10 +17,10 @@ def _format_house_callback_flags(value: object) -> tuple[str | None, str | None]
     return None, f"// TODO: Cannot decode house callback flags: {value!r}"
   if value == 0:
     return "0", None
-  return _format_bitmask(value, HOUSE_CALLBACK_FLAGS, "callback_flags", nml_bitmask=True)
+  return format_bitmask(value, HOUSE_CALLBACK_FLAGS, "callback_flags", nml_bitmask=True)
 
 
-def _adapt_house_callback_flags(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+def adapt_house_callback_flags(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   cb1 = context.values.get("cb_flags1")
   cb2 = context.values.get("cb_flags2")
   callback_value: str | None = None
@@ -41,5 +41,5 @@ CALLBACK_FLAGS_SPEC = PropertySpec(
   "cb_flags1",
   "callback_flags",
   "special",
-  SpecialConfig(formatter=_adapt_house_callback_flags),
+  SpecialConfig(formatter=adapt_house_callback_flags),
 )

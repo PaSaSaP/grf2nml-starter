@@ -1,9 +1,9 @@
 """Rozdyspetchowanie generowania NML dla poszczególnych typów węzłów."""
 
 from .action3 import (
-  _collect_switch_callback_contexts,
-  _collect_switch_callback_names,
-  _collect_switch_naming_diagnostics,
+  collect_switch_callback_contexts,
+  collect_switch_callback_names,
+  collect_switch_naming_diagnostics,
   generate_action3,
 )
 from .callback_resolver import SwitchCallbackContext
@@ -17,7 +17,7 @@ from .action79 import (
 )
 from .comments import generate_comment, generate_stub
 from .defines import (
-  _prior_declared_items,
+  prior_declared_items,
   generate_define,
   generate_define_multiple,
   generate_compute_parameters,
@@ -174,7 +174,7 @@ def _handle_set_description(node: Node) -> str:
 
 
 def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
-  from .action3 import _generate_action3_impl
+  from .action3 import generate_action3_impl
   from .inputs import Action3Inputs
 
   r = ctx.resolution
@@ -182,7 +182,7 @@ def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
   declared = (
     ctx.declared_items
     if ctx.declared_items is not None
-    else (_prior_declared_items(node, ctx.all_nodes) if ctx.all_nodes is not None else None)
+    else (prior_declared_items(node, ctx.all_nodes) if ctx.all_nodes is not None else None)
   )
   # Lazy build action2 maps
   if r.action2_nodes_by_name is None or r.action2_by_ref_id is None:
@@ -199,11 +199,11 @@ def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
     mutation=m,
     cargo_labels=ctx.cargo_labels,
   )
-  return _generate_action3_impl(inputs)
+  return generate_action3_impl(inputs)
 
 
 def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -> str:
-  from .switches import _generate_switch_impl
+  from .switches import generate_switch_impl
   from .inputs import SwitchInputs
 
   r = ctx.resolution
@@ -216,15 +216,15 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     and all_nodes is not None
     and any(candidate.kind == "Action3" for candidate in all_nodes)
   ):
-    r.switch_callback_contexts = _collect_switch_callback_contexts(all_nodes, r.object_new_names)
+    r.switch_callback_contexts = collect_switch_callback_contexts(all_nodes, r.object_new_names)
   if (
     r.switch_callback_names is None
     and all_nodes is not None
     and any(candidate.kind == "Action3" for candidate in all_nodes)
   ):
-    r.switch_callback_names = _collect_switch_callback_names(all_nodes)
+    r.switch_callback_names = collect_switch_callback_names(all_nodes)
   if r.switch_naming_diagnostics is None:
-    r.switch_naming_diagnostics = _collect_switch_naming_diagnostics(
+    r.switch_naming_diagnostics = collect_switch_naming_diagnostics(
       all_nodes, r.switch_callback_names, r.object_new_names
     )
 
@@ -268,7 +268,7 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     production_cargo_ids=production_cargo_ids,
     modify_sprites=s.modify_sprites,
   )
-  return _generate_switch_impl(inputs)
+  return generate_switch_impl(inputs)
 
 
 def _handle_random_switch(node: Node, ctx: NodeBuildContext) -> str:
@@ -366,15 +366,15 @@ def _handle_if(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -> st
     and all_nodes is not None
     and any(candidate.kind == "Action3" for candidate in all_nodes)
   ):
-    r.switch_callback_contexts = _collect_switch_callback_contexts(all_nodes, r.object_new_names)
+    r.switch_callback_contexts = collect_switch_callback_contexts(all_nodes, r.object_new_names)
   if (
     r.switch_callback_names is None
     and all_nodes is not None
     and any(candidate.kind == "Action3" for candidate in all_nodes)
   ):
-    r.switch_callback_names = _collect_switch_callback_names(all_nodes)
+    r.switch_callback_names = collect_switch_callback_names(all_nodes)
   if r.switch_naming_diagnostics is None:
-    r.switch_naming_diagnostics = _collect_switch_naming_diagnostics(
+    r.switch_naming_diagnostics = collect_switch_naming_diagnostics(
       all_nodes, r.switch_callback_names, r.object_new_names
     )
 

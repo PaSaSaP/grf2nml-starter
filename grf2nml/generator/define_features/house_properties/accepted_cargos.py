@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Mapping
 
-from ...cargo_define import _format_cargo_id
+from ...cargo_define import format_cargo_id
 from ....cargotable import CargoTable
 from ...property_specs import (
   PropertyContext,
@@ -46,7 +46,7 @@ def _format_house_tile_acceptance(
     if isinstance(cargo_id, int) and not 0 <= cargo_id <= 0xFF:
       return None, f"// TODO: tile_acceptance cargo out of range: 0x{cargo_id:04X}"
     fallback = f"CARGO_0x{cargo_id:02X}" if isinstance(cargo_id, int) else "CARGO_0x00"
-    label = _format_cargo_id(
+    label = format_cargo_id(
       cargo_id,
       table,
       quoted=False,
@@ -66,7 +66,7 @@ def _format_accepted_cargo_from_ids(
 
   entries: list[str] = []
   for cargo_id, amount_value in zip(ids, amounts):
-    label = _format_cargo_id(
+    label = format_cargo_id(
       cargo_id,
       table,
       quoted=False,

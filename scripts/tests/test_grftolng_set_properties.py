@@ -533,7 +533,7 @@ class TestParseDefineStringsErrors:
 
   def test_strings_not_a_list_raises(self):
     call = self._call("DefineStrings(feature='TRAIN', lang=0, offset=0, strings='nope')")
-    with pytest.raises(ValueError, match="strings must be a list or tuple"):
+    with pytest.raises(TypeError, match="strings must be a list or tuple"):
       parse_define_strings(call)
 
   def test_non_bytes_string_raises(self):

@@ -45,7 +45,7 @@ def _format_house_building_flags(flags: object, extra_flags: object) -> tuple[st
   return f"bitmask({', '.join(parts)})", None
 
 
-def _adapt_house_flags(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+def adapt_house_flags(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   extra_flags = context.values.get("extra_flags")
   building_flags, building_flags_todo = _format_house_building_flags(value, extra_flags)
   return PropertyResult(value=building_flags, todo=building_flags_todo)
@@ -55,5 +55,5 @@ BUILDING_FLAGS_SPEC = PropertySpec(
   "flags",
   "building_flags",
   "special",
-  SpecialConfig(formatter=_adapt_house_flags),
+  SpecialConfig(formatter=adapt_house_flags),
 )

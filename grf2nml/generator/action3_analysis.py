@@ -3,20 +3,20 @@
 import ast
 import re
 
-from .ast_helpers import _ast_integer
-from .comments import _feature
+from .ast_helpers import ast_integer
+from .comments import normalize_feature_name
 from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext
 from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK_RESOLVER
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
-from .switches import _switch_range_bounds
+from .switches import switch_range_bounds
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 
 logger = get_logger("action3")
 
 
-def _is_current_callback_expression(code: object) -> bool:
+def is_current_callback_expression(code: object) -> bool:
   if not isinstance(code, str):
     return False
   try:
@@ -38,8 +38,8 @@ def _is_current_callback_expression(code: object) -> bool:
     and expression.func.id == "getbits"
     and len(expression.args) == 3
     and is_callback_name(expression.args[0])
-    and _ast_integer(expression.args[1]) == 0
-    and _ast_integer(expression.args[2]) == 8
+    and ast_integer(expression.args[1]) == 0
+    and ast_integer(expression.args[2]) == 8
   ):
     return True
   if (
@@ -47,10 +47,10 @@ def _is_current_callback_expression(code: object) -> bool:
     and isinstance(expression.func, ast.Name)
     and expression.func.id == "var"
     and len(expression.args) == 1
-    and _ast_integer(expression.args[0]) == 0x0C
+    and ast_integer(expression.args[0]) == 0x0C
     and all(
-      (keyword.arg == "shift" and _ast_integer(keyword.value) == 0)
-      or (keyword.arg == "and" and _ast_integer(keyword.value) in {0xFF, 0xFFFF})
+      (keyword.arg == "shift" and ast_integer(keyword.value) == 0)
+      or (keyword.arg == "and" and ast_integer(keyword.value) in {0xFF, 0xFFFF})
       for keyword in expression.keywords
     )
   ):
@@ -58,9 +58,9 @@ def _is_current_callback_expression(code: object) -> bool:
   return False
 
 
-def _action3_dispatcher(
+def action3_dispatcher(
   action3: Node,
-  feature: str,
+  feat_feature: str,
   nodes_by_name: dict[str, Node],
 ) -> tuple[str, list[tuple[ast.AST, ast.AST]], ast.AST | None] | None:
   default_node = NodeArguments(action3).raw.get("default")
@@ -70,9 +70,9 @@ def _action3_dispatcher(
   if dispatcher is None or dispatcher.kind != "Switch":
     return None
   dispatcher_args = NodeArguments(dispatcher).normalized
-  if _feature(dispatcher_args.get("feature", "UNKNOWN")) != feature or not _is_current_callback_expression(
-    dispatcher_args.get("code")
-  ):
+  if normalize_feature_name(
+    dispatcher_args.get("feature", "UNKNOWN")
+  ) != feat_feature or not is_current_callback_expression(dispatcher_args.get("code")):
     return None
 
   ranges_node = NodeArguments(dispatcher).raw.get("ranges")
@@ -87,7 +87,7 @@ def _action3_dispatcher(
   return default_node.id, ranges, dispatcher_default
 
 
-def _reference_targets_in_ast(
+def reference_targets_in_ast(
   node: ast.AST,
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
@@ -103,7 +103,7 @@ def _reference_targets_in_ast(
       and child.func.id == "Ref"
       and len(child.args) == 1
     ):
-      ref_id = _ast_integer(child.args[0])
+      ref_id = ast_integer(child.args[0])
       if ref_id is None:
         continue
       matches = nodes_by_ref_id.get(ref_id, [])
@@ -111,38 +111,38 @@ def _reference_targets_in_ast(
         yield matches[0]
 
 
-def _parse_eval(text: str) -> ast.AST | None:
+def parse_eval(text: str) -> ast.AST | None:
   try:
     return ast.parse(text.strip(), mode="eval").body
   except (SyntaxError, ValueError):
     return None
 
 
-def _reference_targets_in_text(
+def reference_targets_in_text(
   text: str,
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
 ):
-  body = _parse_eval(text)
+  body = parse_eval(text)
   if body is None:
     return
-  yield from _reference_targets_in_ast(body, nodes_by_name, nodes_by_ref_id)
+  yield from reference_targets_in_ast(body, nodes_by_name, nodes_by_ref_id)
 
 
-def _ranges_value_nodes(
+def ranges_value_nodes(
   ranges_node: ast.AST | str,
 ) -> list[ast.AST]:
   if isinstance(ranges_node, ast.Dict):
     return list(ranges_node.values)
   if isinstance(ranges_node, str):
-    body = _parse_eval(ranges_node)
+    body = parse_eval(ranges_node)
     if isinstance(body, ast.Dict):
       return list(body.values)
     return [body] if body is not None else []
   return []
 
 
-def _iter_reference_edges(
+def iter_reference_edges(
   node: Node,
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
@@ -157,35 +157,35 @@ def _iter_reference_edges(
 
   ranges_node = args.get("ranges")
   if ranges_node is not None:
-    for value_node in _ranges_value_nodes(ranges_node):
-      yield from _reference_targets_in_ast(value_node, nodes_by_name, nodes_by_ref_id)
+    for value_node in ranges_value_nodes(ranges_node):
+      yield from reference_targets_in_ast(value_node, nodes_by_name, nodes_by_ref_id)
 
   default_node = args.get("default")
   if default_node is not None:
     if isinstance(default_node, str):
-      yield from _reference_targets_in_text(default_node, nodes_by_name, nodes_by_ref_id)
+      yield from reference_targets_in_text(default_node, nodes_by_name, nodes_by_ref_id)
     elif isinstance(default_node, ast.AST):
-      yield from _reference_targets_in_ast(default_node, nodes_by_name, nodes_by_ref_id)
+      yield from reference_targets_in_ast(default_node, nodes_by_name, nodes_by_ref_id)
 
   groups_node = args.get("groups")
   if isinstance(groups_node, ast.List):
     for element in groups_node.elts:
-      yield from _reference_targets_in_ast(element, nodes_by_name, nodes_by_ref_id)
+      yield from reference_targets_in_ast(element, nodes_by_name, nodes_by_ref_id)
   elif isinstance(groups_node, str):
-    body = _parse_eval(groups_node)
+    body = parse_eval(groups_node)
     if isinstance(body, ast.List):
       for element in body.elts:
-        yield from _reference_targets_in_ast(element, nodes_by_name, nodes_by_ref_id)
+        yield from reference_targets_in_ast(element, nodes_by_name, nodes_by_ref_id)
     elif body is not None:
-      yield from _reference_targets_in_ast(body, nodes_by_name, nodes_by_ref_id)
+      yield from reference_targets_in_ast(body, nodes_by_name, nodes_by_ref_id)
 
   if include_code:
-    code = _code_from_node(node)
+    code = code_from_node(node)
     if code:
-      yield from _reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
+      yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
 
 
-def _collect_boundary_info(
+def collect_boundary_info(
   all_nodes: list[Node],
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
@@ -204,11 +204,11 @@ def _collect_boundary_info(
     if node.kind not in {"Switch", "RandomSwitch"}:
       continue
     args = NodeArguments(node).normalized
-    if not _is_current_callback_expression(args.get("code")):
+    if not is_current_callback_expression(args.get("code")):
       continue
     targets: set[str] = set()
     ranges_node = args.get("ranges")
-    for value_node in _ranges_value_nodes(ranges_node):
+    for value_node in ranges_value_nodes(ranges_node):
       target = resolve_reference_name(value_node, nodes_by_name, nodes_by_ref_id)
       if target is not None:
         targets.add(target)
@@ -219,7 +219,7 @@ def _collect_boundary_info(
         if target is not None:
           targets.add(target)
       elif isinstance(default_node, str):
-        parsed = _parse_eval(default_node)
+        parsed = parse_eval(default_node)
         if isinstance(parsed, ast.AST):
           target = resolve_reference_name(parsed, nodes_by_name, nodes_by_ref_id)
           if target is not None:
@@ -231,8 +231,8 @@ def _collect_boundary_info(
     if node.kind != "Action3":
       continue
     args = NodeArguments(node).normalized
-    feature = _feature(args.get("feature", "UNKNOWN"))
-    dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+    feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+    dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
     if dispatcher is None:
       continue
     dispatcher_name = dispatcher[0]
@@ -241,7 +241,7 @@ def _collect_boundary_info(
   return dispatcher_targets, boundaries
 
 
-def _collect_contexts_by_node(
+def collect_contexts_by_node(
   all_nodes: list[Node],
   plan_seeds,
   include_code: bool,
@@ -259,7 +259,7 @@ def _collect_contexts_by_node(
   from extending a context beyond the Action3 boundary.
   """
   nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
-  dispatcher_targets, boundaries = _collect_boundary_info(all_nodes, nodes_by_name, nodes_by_ref_id)
+  dispatcher_targets, boundaries = collect_boundary_info(all_nodes, nodes_by_name, nodes_by_ref_id)
   contexts_by_node: dict[str, list[object]] = {}
 
   def add(node_name: str, context: object) -> None:
@@ -279,7 +279,7 @@ def _collect_contexts_by_node(
       candidate = nodes_by_name.get(current)
       if candidate is None:
         continue
-      for target in _iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code):
+      for target in iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code):
         if target in boundaries and target in dispatcher_targets:
           # Plain (non-callback) dependency into a dispatcher
           # boundary must not carry context into it.
@@ -354,7 +354,7 @@ def _collect_contexts_by_node(
   return contexts_by_node
 
 
-def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
+def callback_name_for_feature(feat_feature: str, callback_id: int) -> str | None:
   """Nazwa NML callbacka dla pary (feature, callback_id).
 
   Przestrzeń nazw callbacków jest izolowana per feature: ten sam identyfikator
@@ -363,35 +363,35 @@ def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
   nazw dla tego samego ID to konflikt — zwracamy None (ambiguitet), zamiast
   dowolnie wybierać jedną nazwę.
   """
-  return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
+  return ACTION3_CALLBACK_NAMES.get(feat_feature, {}).get(callback_id)
 
 
-def _callback_name_resolution_diagnostic(feature: str, callback_id: int) -> str:
+def callback_name_resolution_diagnostic(feat_feature: str, callback_id: int) -> str:
   """Konkretna przyczyna braku jednoznacznej nazwy dla (feature, callback_id).
 
   Zwraca None, gdy nazwa jest jednoznaczna lub callback nie istnieje w feature;
   inaczej opisuje rzeczywisty konflikt (lista nazw NML w konflikcie). Przestrzeń
   nazw jest per feature, więc ten sam ID w innym feature nie tworzy konfliktu.
   """
-  names = ACTION3_CALLBACK_CONFLICTS.get(feature, {}).get(callback_id)
+  names = ACTION3_CALLBACK_CONFLICTS.get(feat_feature, {}).get(callback_id)
   if names:
     return (
-      f"callback in {feature} maps to multiple NML names "
+      f"callback in {feat_feature} maps to multiple NML names "
       f"({', '.join(names)}), distinguished by var10/flag_bit, so a dispatcher "
       f"range keyed only by the callback ID cannot pick one"
     )
-  return f"callback is not defined for feature {feature}"
+  return f"callback is not defined for feature {feat_feature}"
 
 
-def _plan_callback_name_seeds(
+def plan_callback_name_seeds(
   action3: Node,
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
   cargo_labels: object = None,
 ):
   args = NodeArguments(action3).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
-  dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+  dispatcher = action3_dispatcher(action3, feat_feature, nodes_by_name)
   seeds: list[tuple[str, CallbackUsage]] = []
 
   candidates: list[tuple[ast.AST, CallbackUsage]] = []
@@ -402,28 +402,30 @@ def _plan_callback_name_seeds(
       default_target = resolve_reference_name(dispatcher_default, nodes_by_name, nodes_by_ref_id)
       if default_target is not None:
         default_name = "default"
-        if feature == "FEAT_INDUSTRIES":
-          has_produce_256_ticks = any(_ast_integer(key_node) == 0 for key_node, _ in callback_ranges)
+        if feat_feature == "FEAT_INDUSTRIES":
+          has_produce_256_ticks = any(ast_integer(key_node) == 0 for key_node, _ in callback_ranges)
           if not has_produce_256_ticks:
             default_name = "produce_256_ticks"
         seeds.append(
           (
             default_target,
-            CallbackUsage(source="default", callback_id=None, name=default_name, feature=feature),
+            CallbackUsage(source="default", callback_id=None, name=default_name, feat_feature=feat_feature),
           )
         )
     for key_node, target_node in callback_ranges:
-      bounds = _switch_range_bounds(key_node)
+      bounds = switch_range_bounds(key_node)
       if bounds is None or bounds[1] - bounds[0] > 0xFFFF:
-        candidates.append((target_node, CallbackUsage(source="action3", callback_id=None, name=None, feature=feature)))
+        candidates.append(
+          (target_node, CallbackUsage(source="action3", callback_id=None, name=None, feat_feature=feat_feature))
+        )
         continue
       low, high = bounds
       for callback_id in range(low, high + 1):
-        if feature == "FEAT_TRAINS" and callback_id == 0x10:
+        if feat_feature == "FEAT_TRAINS" and callback_id == 0x10:
           has_create_effect = any(
-            0xA0 in range(_switch_range_bounds(kn)[0], _switch_range_bounds(kn)[1] + 1)
+            0xA0 in range(switch_range_bounds(kn)[0], switch_range_bounds(kn)[1] + 1)
             for kn, _ in callback_ranges
-            if _switch_range_bounds(kn) is not None
+            if switch_range_bounds(kn) is not None
           )
           candidates.append(
             (
@@ -432,15 +434,15 @@ def _plan_callback_name_seeds(
                 source="action3",
                 callback_id=0x10,
                 resolution_context=CallbackResolutionContext(has_create_effect=has_create_effect),
-                feature=feature,
+                feat_feature=feat_feature,
               ),
             )
           )
-        elif callback_id == 0 and _callback_name_for_feature(feature, 0) is None:
+        elif callback_id == 0 and callback_name_for_feature(feat_feature, 0) is None:
           candidates.append(
             (
               target_node,
-              CallbackUsage(source="action3", callback_id=None, name="default", feature=feature),
+              CallbackUsage(source="action3", callback_id=None, name="default", feat_feature=feat_feature),
             )
           )
         else:
@@ -451,21 +453,21 @@ def _plan_callback_name_seeds(
                 source="action3",
                 callback_id=callback_id,
                 resolution_context=CallbackResolutionContext(),
-                feature=feature,
+                feat_feature=feat_feature,
               ),
             )
           )
 
   raw_maps = NodeArguments(action3).raw.get("maps")
   if isinstance(raw_maps, ast.Dict):
-    from .action3 import _action3_map_callback_name
+    from .action3 import action3_map_callback_name
 
     for key_node, value_node in zip(raw_maps.keys, raw_maps.values):
-      cid = _ast_integer(key_node) if isinstance(key_node, ast.AST) else key_node
+      cid = ast_integer(key_node) if isinstance(key_node, ast.AST) else key_node
       if not isinstance(cid, int) or isinstance(cid, bool):
         continue
-      context_name = _action3_map_callback_name(
-        feature,
+      context_name = action3_map_callback_name(
+        feat_feature,
         cid,
         cargo_labels,
         fallback=f"cargo_{cid:02X}",
@@ -473,7 +475,7 @@ def _plan_callback_name_seeds(
       if context_name is None:
         continue
       candidates.append(
-        (value_node, CallbackUsage(source="maps", callback_id=None, name=context_name, feature=feature))
+        (value_node, CallbackUsage(source="maps", callback_id=None, name=context_name, feat_feature=feat_feature))
       )
 
   # Single loop: resolve the target name once and record every seed.
@@ -481,7 +483,7 @@ def _plan_callback_name_seeds(
     target_name = resolve_reference_name(target_node, nodes_by_name, nodes_by_ref_id)
     if target_name is not None:
       seeds.append((target_name, usage))
-  if dispatcher is None and feature == "FEAT_HOUSES":
+  if dispatcher is None and feat_feature == "FEAT_HOUSES":
     default_node = NodeArguments(action3).raw.get("default")
     if isinstance(default_node, ast.Name):
       default_target = resolve_reference_name(default_node, nodes_by_name, nodes_by_ref_id)
@@ -489,7 +491,7 @@ def _plan_callback_name_seeds(
         seeds.append(
           (
             default_target,
-            CallbackUsage(source="default", callback_id=None, name="default", feature=feature),
+            CallbackUsage(source="default", callback_id=None, name="default", feat_feature=feat_feature),
           )
         )
   elif dispatcher is None:
@@ -501,19 +503,19 @@ def _plan_callback_name_seeds(
   return seeds
 
 
-def _collect_switch_callback_names(
+def collect_switch_callback_names(
   all_nodes: list[Node],
   cargo_labels: object = None,
 ) -> dict[str, SwitchCallbackContext]:
   def plan(action3, nodes_by_name, nodes_by_ref_id):
-    return _plan_callback_name_seeds(action3, nodes_by_name, nodes_by_ref_id, cargo_labels)
+    return plan_callback_name_seeds(action3, nodes_by_name, nodes_by_ref_id, cargo_labels)
 
-  from .action3 import _build_house_graphics_data
+  from .action3 import build_house_graphics_data
 
   nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
-  house_slave_map, house_entries, _ = _build_house_graphics_data(all_nodes, nodes_by_name, nodes_by_ref_id, None)
+  house_slave_map, house_entries, _ = build_house_graphics_data(all_nodes, nodes_by_name, nodes_by_ref_id, None)
 
-  contexts_by_node = _collect_contexts_by_node(
+  contexts_by_node = collect_contexts_by_node(
     all_nodes,
     plan,
     include_code=True,
@@ -530,14 +532,14 @@ def _collect_switch_callback_names(
   return resolved
 
 
-def _plan_variable_context_seeds(
+def plan_variable_context_seeds(
   action3: Node,
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
 ):
   args = NodeArguments(action3).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
-  dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+  dispatcher = action3_dispatcher(action3, feat_feature, nodes_by_name)
   if dispatcher is None:
     return []
   _, callback_ranges, dispatcher_default = dispatcher
@@ -552,12 +554,12 @@ def _plan_variable_context_seeds(
     target_name = resolve_reference_name(target_node, nodes_by_name, nodes_by_ref_id)
     if target_name is None:
       continue
-    bounds = _switch_range_bounds(key_node)
+    bounds = switch_range_bounds(key_node)
     if bounds is None or bounds[1] - bounds[0] > 16:
       seeds.append((target_name, None))
       continue
     low, high = bounds
-    contexts = [CALLBACK_VARIABLE_CONSTANT_CONTEXTS.get((feature, cb_id)) for cb_id in range(low, high + 1)]
+    contexts = [CALLBACK_VARIABLE_CONSTANT_CONTEXTS.get((feat_feature, cb_id)) for cb_id in range(low, high + 1)]
     if contexts and contexts[0] is not None and all(ctx == contexts[0] for ctx in contexts):
       seeds.append((target_name, contexts[0]))
     else:
@@ -566,7 +568,7 @@ def _plan_variable_context_seeds(
   return seeds
 
 
-def _collect_switch_naming_diagnostics(
+def collect_switch_naming_diagnostics(
   all_nodes: list[Node],
   switch_callback_contexts: dict[str, SwitchCallbackContext] | None,
   object_new_names: dict[str, str] | None,
@@ -601,24 +603,24 @@ def _collect_switch_naming_diagnostics(
   return diagnostics
 
 
-def _collect_switch_callback_contexts(
+def collect_switch_callback_contexts(
   all_nodes: list[Node],
   object_new_names: dict[str, str] | None = None,
 ) -> dict[str, dict[str, str]]:
   def plan(action3, nodes_by_name, nodes_by_ref_id):
-    return _plan_variable_context_seeds(action3, nodes_by_name, nodes_by_ref_id)
+    return plan_variable_context_seeds(action3, nodes_by_name, nodes_by_ref_id)
 
   # Build house graphics data locally to avoid circular import at module
   # level.  object_new_names=None is sufficient: we only need target names
   # for context propagation, not renamed names.
-  from .action3 import _build_house_graphics_data
+  from .action3 import build_house_graphics_data
 
   nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
-  house_slave_map, house_entries, _ = _build_house_graphics_data(
+  house_slave_map, house_entries, _ = build_house_graphics_data(
     all_nodes, nodes_by_name, nodes_by_ref_id, object_new_names
   )
 
-  contexts_by_node = _collect_contexts_by_node(
+  contexts_by_node = collect_contexts_by_node(
     all_nodes,
     plan,
     include_code=False,
@@ -641,7 +643,7 @@ def _collect_switch_callback_contexts(
   return resolved
 
 
-def _extract_names_from_ast(node: ast.AST | None) -> set[str]:
+def extract_names_from_ast(node: ast.AST | None) -> set[str]:
   """Extract all ast.Name ids from an AST node."""
   names: set[str] = set()
   if node is None:
@@ -652,7 +654,7 @@ def _extract_names_from_ast(node: ast.AST | None) -> set[str]:
   return names
 
 
-def _extract_names_from_code(code: str | None) -> set[str]:
+def extract_names_from_code(code: str | None) -> set[str]:
   """Extract all ast.Name ids from a switch code expression string."""
   if not code or not isinstance(code, str):
     return set()
@@ -660,10 +662,10 @@ def _extract_names_from_code(code: str | None) -> set[str]:
     tree = ast.parse(code.strip(), mode="eval")
   except (SyntaxError, ValueError):
     return set()
-  return _extract_names_from_ast(tree.body)
+  return extract_names_from_ast(tree.body)
 
 
-def _collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
+def collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
   """Return the set of spritelayout node names."""
   return {
     node.name
@@ -672,7 +674,7 @@ def _collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
   }
 
 
-def _collect_object_callback_names(
+def collect_object_callback_names(
   all_nodes: list[Node],
   cargo_labels: object = None,
 ) -> dict[str, SwitchCallbackContext]:
@@ -684,8 +686,8 @@ def _collect_object_callback_names(
   reference the same spritelayout, all names are collected (ambiguity is
   resolved later by the caller).
   """
-  switch_contexts = _collect_switch_callback_names(all_nodes, cargo_labels)
-  spritelayout_names = _collect_spritelayout_names(all_nodes)
+  switch_contexts = collect_switch_callback_names(all_nodes, cargo_labels)
+  spritelayout_names = collect_spritelayout_names(all_nodes)
 
   names_by_object: dict[str, set[CallbackUsage]] = {}
   for name, ctx in switch_contexts.items():
@@ -704,15 +706,15 @@ def _collect_object_callback_names(
       continue
 
     referenced: set[str] = set()
-    referenced |= _extract_names_from_code(_code_from_node(node))
+    referenced |= extract_names_from_code(code_from_node(node))
     args_node = NodeArguments(node).raw
     ranges_node = args_node.get("ranges")
     if isinstance(ranges_node, ast.Dict):
       for value_node in ranges_node.values:
-        referenced |= _extract_names_from_ast(value_node)
+        referenced |= extract_names_from_ast(value_node)
     default_node = args_node.get("default")
     if default_node is not None:
-      referenced |= _extract_names_from_ast(default_node)
+      referenced |= extract_names_from_ast(default_node)
 
     for ref in referenced & spritelayout_names:
       for usage in callback_usages:
@@ -721,7 +723,7 @@ def _collect_object_callback_names(
   return {name: SwitchCallbackContext(usages=frozenset(usages)) for name, usages in names_by_object.items()}
 
 
-def _code_from_node(node: Node) -> str | None:
+def code_from_node(node: Node) -> str | None:
   """Extract the code string from a Switch or RandomSwitch node."""
   value = NodeArguments(node).raw.get("code")
   if isinstance(value, ast.Constant) and isinstance(value.value, str):
@@ -729,7 +731,7 @@ def _code_from_node(node: Node) -> str | None:
   return None
 
 
-def _object_type_for_node(node: Node) -> str | None:
+def object_type_for_node(node: Node) -> str | None:
   """Return the object type name used in callback-qualified names."""
   if node.kind == "Switch":
     return "switch"
@@ -740,14 +742,14 @@ def _object_type_for_node(node: Node) -> str | None:
   return None
 
 
-def _feature_abbreviation(feature: str) -> str:
+def feature_abbreviation(feat_feature: str) -> str:
   """Return the short feature abbreviation for a feature name."""
   from .constants import FEATURE_ABBREVIATIONS
 
-  return FEATURE_ABBREVIATIONS.get(feature, feature.lower())
+  return FEATURE_ABBREVIATIONS.get(feat_feature, feat_feature.lower())
 
 
-def _build_object_new_names(
+def build_object_new_names(
   all_nodes: list[Node],
   object_callback_contexts: dict[str, SwitchCallbackContext],
 ) -> dict[str, str]:
@@ -768,11 +770,11 @@ def _build_object_new_names(
     node = node_by_name.get(name)
     if node is None:
       continue
-    obj_type = _object_type_for_node(node)
+    obj_type = object_type_for_node(node)
     if obj_type is None:
       continue
     args = NodeArguments(node).normalized
-    feature = _feature(args.get("feature", "UNKNOWN"))
-    abbrev = _feature_abbreviation(feature)
+    feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+    abbrev = feature_abbreviation(feat_feature)
     new_names[name] = f"cb_{callback_name}_{obj_type}_{abbrev}_{name}"
   return new_names

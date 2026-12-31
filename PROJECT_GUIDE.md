@@ -372,22 +372,24 @@ The offsets refer to the serialized layout of the following node. The generator 
 1. Replacing a field in a following `Switch`:
 
 ```python
-ModifySprites([
-    {'num': 10, 'size': 2, 'offset': 11},
-    {'num': 11, 'size': 2, 'offset': 21},
-    {'num': 12, 'size': 2, 'offset': 31},
-])
+ModifySprites(
+  [
+    {"num": 10, "size": 2, "offset": 11},
+    {"num": 11, "size": 2, "offset": 21},
+    {"num": 12, "size": 2, "offset": 31},
+  ]
+)
 
 Switch(
-    feature=TRAIN,
-    ref_id=255,
-    related_scope=False,
-    code='cargo_type_in_veh',
-    ranges={
-        2: CB(0),
-        7: CB(0),
-    },
-    default=CB(0),
+  feature=TRAIN,
+  ref_id=255,
+  related_scope=False,
+  code="cargo_type_in_veh",
+  ranges={
+    2: CB(0),
+    7: CB(0),
+  },
+  default=CB(0),
 )
 ```
 
@@ -402,9 +404,11 @@ For a following `Switch`, the code field uses offset `6`, and result fields use 
 2. Replacing fields in a following `ReplaceOldSprites`:
 
 ```python
-ModifySprites([
-    {'num': 10, 'size': 2, 'offset': 3},
-])
+ModifySprites(
+  [
+    {"num": 10, "size": 2, "offset": 3},
+  ]
+)
 
 ReplaceOldSprites(sets=[(0, 1)])
 ```

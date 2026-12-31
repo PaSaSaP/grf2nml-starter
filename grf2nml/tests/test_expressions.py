@@ -8,7 +8,7 @@ from grf2nml.parser import Node, parse_file
 from grf2nml.generator import (
   generate_switch,
   generate_node,
-  _format_switch_expression,
+  format_switch_expression,
 )
 
 
@@ -71,7 +71,7 @@ class CargoVariableSwitchTests(unittest.TestCase):
       "cargo_labels": self.LABELS,
     }
     params.update(kwargs)
-    return _format_switch_expression(code, "FEAT_INDUSTRIES", **params)
+    return format_switch_expression(code, "FEAT_INDUSTRIES", **params)
 
   def _switch_node(self, code, feature="FEAT_INDUSTRIES"):
     source = f"Switch(feature={feature}, ref_id=112, related_scope=False, code='{code}', ranges={{}}, default=Ref(1))"
@@ -104,7 +104,7 @@ class CargoVariableSwitchTests(unittest.TestCase):
     )
 
   def test_preserves_placeholders_without_ids(self):
-    formatted, _ = _format_switch_expression(
+    formatted, _ = format_switch_expression(
       "waiting_cargo_1 + production_rate_2",
       "FEAT_INDUSTRIES",
       cargo_labels=self.LABELS,
@@ -115,7 +115,7 @@ class CargoVariableSwitchTests(unittest.TestCase):
     )
 
   def test_preserves_out_of_range_positions(self):
-    formatted, _ = _format_switch_expression(
+    formatted, _ = format_switch_expression(
       "waiting_cargo_3 + production_rate_2",
       "FEAT_INDUSTRIES",
       acceptance_cargo_ids=[0x0C, 0x04],  # INPUT_3 out of range (len 2)
@@ -127,7 +127,7 @@ class CargoVariableSwitchTests(unittest.TestCase):
 
   def test_preserves_unlabeled_cargo(self):
     labels = {0x0C: "PASS"}  # 0x04 has no label
-    formatted, _ = _format_switch_expression(
+    formatted, _ = format_switch_expression(
       "waiting_cargo_2",
       "FEAT_INDUSTRIES",
       acceptance_cargo_ids=self.ACCEPTANCE,

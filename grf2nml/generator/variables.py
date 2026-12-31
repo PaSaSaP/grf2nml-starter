@@ -1,27 +1,27 @@
 """Mapowanie zmiennych VA2/Action2 na nazwy NML i formatowanie wywołań var()."""
 
-from ..cargotable import CargoTable, _coerce_cargo_table
+from ..cargotable import CargoTable, coerce_cargo_table
 from .ast_helpers import (
-  _decode_action2_parameter,
-  _format_register_address,
-  _literal_integer,
-  _matching_delimiter,
-  _parse_integer_literal,
-  _split_expression_arguments,
-  _split_top_level_operator,
-  _known_expression_bitmask,
+  decode_action2_parameter,
+  format_register_address,
+  literal_integer,
+  matching_delimiter,
+  parse_integer_literal,
+  split_expression_arguments,
+  split_top_level_operator,
+  known_expression_bitmask,
 )
 from .constants import INDUSTRY_VARIABLE_ALIASES
 from .global_variables import resolve_global_var, resolve_global_var_expression
 from .loader import ACTION2_VARIABLE_TABLES, VA2_VARIABLE_TABLES
 
 
-def _entry_range(entry: dict[str, object]) -> tuple[int, int]:
+def entry_range(entry: dict[str, object]) -> tuple[int, int]:
   start = int(entry.get("start", 0))
   return start, start + int(entry.get("size", 32))
 
 
-def _entry_transform(entry: dict[str, object]) -> tuple[object, object, object, object]:
+def entry_transform(entry: dict[str, object]) -> tuple[object, object, object, object]:
   return (
     entry.get("value_function"),
     entry.get("value_function_args"),
@@ -49,7 +49,7 @@ def _table_has_covering_entry(
   return False
 
 
-def _range_candidates(
+def range_candidates(
   table: dict[str, dict[str, object]],
   variable_id: int,
   start: int,
@@ -59,13 +59,13 @@ def _range_candidates(
   for name, entry in table.items():
     if entry.get("var") != variable_id:
       continue
-    entry_start, entry_end = _entry_range(entry)
+    entry_start, entry_end = entry_range(entry)
     if entry_start <= start and end <= entry_end:
       candidates.append((name, entry))
   return candidates
 
 
-def _preferred_range_candidate(
+def preferred_range_candidate(
   candidates: list[tuple[str, dict[str, object]]],
   start: int,
 ) -> tuple[str, dict[str, object]] | None:
@@ -74,15 +74,15 @@ def _preferred_range_candidate(
   return min(
     candidates,
     key=lambda candidate: (
-      _entry_range(candidate[1])[1] - _entry_range(candidate[1])[0],
+      entry_range(candidate[1])[1] - entry_range(candidate[1])[0],
       candidate[1].get("start", 0) != start,
       candidate[0],
     ),
   )
 
 
-def _variable_basis_comment(
-  feature: str,
+def variable_basis_comment(
+  feat_feature: str,
   variable_id: int,
   start: int,
   end: int,
@@ -90,10 +90,10 @@ def _variable_basis_comment(
 ) -> str:
   table = action2_tables if action2_tables is not None else ACTION2_VARIABLE_TABLES
   names = []
-  for name, entry in VA2_VARIABLE_TABLES.get(feature, {}).items():
+  for name, entry in VA2_VARIABLE_TABLES.get(feat_feature, {}).items():
     if entry.get("var") != variable_id:
       continue
-    entry_start, entry_end = _entry_range(entry)
+    entry_start, entry_end = entry_range(entry)
     if entry_start < end and start < entry_end:
       names.append(
         (
@@ -113,33 +113,33 @@ def _variable_basis_comment(
       )
     )
     source_name = names[0][3]
-    action2_candidates = _range_candidates(
-      table.get(feature, {}),
+    action2_candidates = range_candidates(
+      table.get(feat_feature, {}),
       variable_id,
       start,
       end,
     )
-    action2_candidate = _preferred_range_candidate(action2_candidates, start)
+    action2_candidate = preferred_range_candidate(action2_candidates, start)
     if action2_candidate is not None:
       target_name = str(action2_candidate[1].get("replaced_by") or action2_candidate[0])
       if target_name != source_name:
         return f" /* based on VA2 variable {source_name}; NML variable {target_name} */"
     return f" /* based on VA2 variable {source_name} */"
 
-  action2_candidates = _range_candidates(
-    table.get(feature, {}),
+  action2_candidates = range_candidates(
+    table.get(feat_feature, {}),
     variable_id,
     start,
     end,
   )
-  action2_candidate = _preferred_range_candidate(action2_candidates, start)
+  action2_candidate = preferred_range_candidate(action2_candidates, start)
   if action2_candidate is not None:
     target_name = str(action2_candidate[1].get("replaced_by") or action2_candidate[0])
     return f" /* based on NML variable {target_name} */"
   return ""
 
 
-def _raw_var_expression(
+def raw_var_expression(
   variable: str,
   shift_text: str,
   mask_text: str | None,
@@ -155,15 +155,15 @@ def _raw_var_expression(
   return f"var[{variable}]{comment}"
 
 
-def _persistent_storage_read(
+def persistent_storage_read(
   register: int,
   shift: int,
   mask: int,
 ) -> str | None:
-  return _register_storage_read("LOAD_PERM", register, shift, mask, 0xFF)
+  return register_storage_read("LOAD_PERM", register, shift, mask, 0xFF)
 
 
-def _register_storage_read(
+def register_storage_read(
   loader: str,
   register: int,
   shift: int,
@@ -177,7 +177,7 @@ def _register_storage_read(
   if mask == 0:
     return "0"
 
-  load = f"{loader}({_format_register_address(str(register))})"
+  load = f"{loader}({format_register_address(str(register))})"
   if shift == 0 and mask == 0xFFFFFFFF:
     return load
 
@@ -189,7 +189,7 @@ def _register_storage_read(
   return extracted
 
 
-def _grf_parameter_read(
+def grf_parameter_read(
   parameter: int,
   shift: int,
   mask: int,
@@ -213,27 +213,27 @@ def _grf_parameter_read(
   return extracted
 
 
-def _va2_variable_expression(
+def va2_variable_expression(
   name: str,
-  feature: str,
+  feat_feature: str,
   action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
-  source = VA2_VARIABLE_TABLES.get(feature, {}).get(name)
+  source = VA2_VARIABLE_TABLES.get(feat_feature, {}).get(name)
   if source is None:
     return name
-  start, end = _entry_range(source)
+  start, end = entry_range(source)
   table = action2_tables if action2_tables is not None else ACTION2_VARIABLE_TABLES
-  candidates = _range_candidates(
-    table.get(feature, {}),
+  candidates = range_candidates(
+    table.get(feat_feature, {}),
     int(source["var"]),
     start,
     end,
   )
-  candidate = _preferred_range_candidate(candidates, start)
+  candidate = preferred_range_candidate(candidates, start)
   if candidate is None:
     var_text = f"0x{int(source['var']):X}"
     mask = (1 << int(source["size"])) - 1
-    raw = _raw_var_expression(
+    raw = raw_var_expression(
       var_text,
       str(start),
       f"0x{mask:X}",
@@ -244,10 +244,10 @@ def _va2_variable_expression(
     return raw
 
   target_name, target = candidate
-  target_start, target_end = _entry_range(target)
+  target_start, target_end = entry_range(target)
   exact_range = (target_start, target_end) == (start, end)
   if target.get("param_function") or target.get("replaced_by"):
-    return _raw_var_expression(
+    return raw_var_expression(
       f"0x{int(source['var']):X}",
       str(start),
       f"0x{((1 << int(source['size'])) - 1):X}",
@@ -256,14 +256,14 @@ def _va2_variable_expression(
       f" /* based on VA2 variable {name} */",
     )
 
-  source_transform = _entry_transform(source)
-  target_transform = _entry_transform(target)
+  source_transform = entry_transform(source)
+  target_transform = entry_transform(target)
   if exact_range and source_transform == target_transform:
     return target_name
   if source_transform == (None, None, None, None) and target_transform == (None, None, None, None):
     return f"getbits({target_name}, {start - target_start}, {end - start})"
 
-  return _raw_var_expression(
+  return raw_var_expression(
     f"0x{int(source['var']):X}",
     str(start),
     f"0x{((1 << int(source['size'])) - 1):X}",
@@ -273,12 +273,12 @@ def _va2_variable_expression(
   )
 
 
-def _format_va2_variable_names(
+def format_va2_variable_names(
   expression: str,
-  feature: str,
+  feat_feature: str,
   action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
-  variables = VA2_VARIABLE_TABLES.get(feature, {})
+  variables = VA2_VARIABLE_TABLES.get(feat_feature, {})
   if not variables:
     return expression
 
@@ -327,7 +327,7 @@ def _format_va2_variable_names(
       (
         name_start,
         index,
-        _va2_variable_expression(name, feature, action2_tables),
+        va2_variable_expression(name, feat_feature, action2_tables),
       )
     )
 
@@ -340,16 +340,14 @@ def _parse_value(value: str) -> int | str | None:
   value = value.strip()
   if value.startswith("(") and value.endswith(")"):
     inner = value[1:-1].strip()
-    int_value = _parse_integer_literal(inner)
+    int_value = parse_integer_literal(inner)
     if int_value is not None:
       return int_value
     return inner  # non-literal parenthesized value
-  return _parse_integer_literal(value)
+  return parse_integer_literal(value)
 
 
-def _parse_var_spec(
-  expression: object, default_mask: int = 0xFF
-) -> tuple[int, int, int, int | str | None, bool] | None:
+def parse_var_spec(expression: object, default_mask: int = 0xFF) -> tuple[int, int, int, int | str | None, bool] | None:
   if not isinstance(expression, str):
     return None
   stripped = expression.strip()
@@ -364,7 +362,7 @@ def _parse_var_spec(
   if not inner:
     return None
 
-  arguments = _split_expression_arguments(inner)
+  arguments = split_expression_arguments(inner)
   if not arguments:
     return None
 
@@ -418,7 +416,7 @@ def _param_function_call(
   if not isinstance(param, int):
     return None
   param_function = str(entry["param_function"])
-  decoded = _decode_action2_parameter(param_function, param, cargo_labels)
+  decoded = decode_action2_parameter(param_function, param, cargo_labels)
   if decoded is None:
     return None
   return f"{name}({', '.join(decoded)})"
@@ -430,7 +428,7 @@ def _resolve_storage_or_global(
   mask: int,
   mask_explicit: bool,
   param: int | str | None,
-  feature: str,
+  feat_feature: str,
   variable_table: dict[str, dict[str, object]],
   allow_persistent_storage: bool,
 ) -> tuple[str | None, str | None]:
@@ -442,7 +440,7 @@ def _resolve_storage_or_global(
   """
   storage_table_entry = _table_has_covering_entry(
     variable_id, start, mask, variable_table
-  ) or _table_has_covering_entry(variable_id, start, mask, VA2_VARIABLE_TABLES.get(feature, {}))
+  ) or _table_has_covering_entry(variable_id, start, mask, VA2_VARIABLE_TABLES.get(feat_feature, {}))
 
   storage_error: str | None = None
 
@@ -453,7 +451,7 @@ def _resolve_storage_or_global(
     elif not isinstance(param, int):
       storage_error = "Persistent Storage access requires a constant register number"
     else:
-      result = _persistent_storage_read(param, start, mask)
+      result = persistent_storage_read(param, start, mask)
       if result is not None:
         return result, None
       storage_error = "Persistent Storage access requires register 0..255, shift 0..31, and a 32-bit mask"
@@ -463,7 +461,7 @@ def _resolve_storage_or_global(
     if not isinstance(param, int):
       storage_error = "Temporary Storage access requires a constant register number"
     else:
-      result = _register_storage_read("LOAD_TEMP", param, start, mask, 0x7F)
+      result = register_storage_read("LOAD_TEMP", param, start, mask, 0x7F)
       if result is not None:
         return result, None
       storage_error = "Temporary Storage access requires register 0..127, shift 0..31, and a 32-bit mask"
@@ -473,7 +471,7 @@ def _resolve_storage_or_global(
     if not isinstance(param, int):
       storage_error = "GRF parameter access requires a constant parameter number"
     else:
-      result = _grf_parameter_read(param, start, mask)
+      result = grf_parameter_read(param, start, mask)
       if result is not None:
         return result, None
       storage_error = "GRF parameter access requires parameter 0..255, shift 0..31, and a 32-bit mask"
@@ -484,7 +482,7 @@ def _resolve_storage_or_global(
     mask,
     mask_explicit,
     param,
-    action79=None if feature == "FEAT_GLOBALVARS" else False,
+    action79=None if feat_feature == "FEAT_GLOBALVARS" else False,
   )
   if global_expr is not None:
     return global_expr, None
@@ -495,7 +493,7 @@ def _resolve_storage_or_global(
     mask,
     mask_explicit,
     param,
-    action79=None if feature == "FEAT_GLOBALVARS" else False,
+    action79=None if feat_feature == "FEAT_GLOBALVARS" else False,
   )
   if global_result is not None:
     return global_result, None
@@ -505,13 +503,13 @@ def _resolve_storage_or_global(
 
 def _resolve_bare_variable(
   variable_id: int,
-  feature: str,
+  feat_feature: str,
   variable_table: dict[str, dict[str, object]],
 ) -> str | None:
   """Bare variable bez opcji: używa największego pasującego wpisu."""
   bare_candidates = [
     (name, entry)
-    for name, entry in variable_table.get(feature, {}).items()
+    for name, entry in variable_table.get(feat_feature, {}).items()
     if entry.get("var") == variable_id
     and entry.get("start", 0) == 0
     and not entry.get("param_function")
@@ -529,13 +527,13 @@ def _resolve_bare_variable(
 def _derive_mask_from_param(
   variable_id: int,
   start: int,
-  feature: str,
+  feat_feature: str,
   variable_table: dict[str, dict[str, object]],
 ) -> int | None:
   """Wyprowadza maskę z wpisów parametrów, jeśli nie ma jawnej maski."""
   parameter_entries = [
     entry
-    for entry in variable_table.get(feature, {}).values()
+    for entry in variable_table.get(feat_feature, {}).values()
     if entry.get("var") == variable_id and entry.get("start", 0) == start and entry.get("param_function")
   ]
   if not parameter_entries:
@@ -545,7 +543,7 @@ def _derive_mask_from_param(
 
 def _narrow_named_variable(
   variable_id: int,
-  feature: str,
+  feat_feature: str,
   start: int,
   mask: int,
   width: int,
@@ -564,11 +562,11 @@ def _narrow_named_variable(
 
   narrow_candidates = [
     (name, entry)
-    for name, entry in ACTION2_VARIABLE_TABLES.get(feature, {}).items()
+    for name, entry in ACTION2_VARIABLE_TABLES.get(feat_feature, {}).items()
     if entry.get("var") == variable_id
     and entry.get("start", 0) == start
     and start < query_end
-    and _entry_range(entry)[1] <= query_end
+    and entry_range(entry)[1] <= query_end
     and int(entry.get("size", 32)) <= width
     and not entry.get("param_function")
     and not entry.get("replaced_by")
@@ -600,7 +598,7 @@ def _resolve_action2_candidate(
   param: int | str | None,
   width: int,
   query_end: int,
-  feature: str,
+  feat_feature: str,
   variable_table: dict[str, dict[str, object]],
   table: CargoTable | dict[int, str] | None,
 ) -> tuple[str | None, bool]:
@@ -608,18 +606,18 @@ def _resolve_action2_candidate(
 
   Zwraca (wyrażenie_lub_None, skip_va2_lookup).
   """
-  candidates = _range_candidates(
-    variable_table.get(feature, {}),
+  candidates = range_candidates(
+    variable_table.get(feat_feature, {}),
     variable_id,
     start,
     query_end,
   )
-  candidate = _preferred_range_candidate(candidates, start)
+  candidate = preferred_range_candidate(candidates, start)
   if candidate is None:
     return None, False
 
   name, entry = candidate
-  entry_start, entry_end = _entry_range(entry)
+  entry_start, entry_end = entry_range(entry)
   exact_range = (entry_start, entry_end) == (start, query_end)
   full_mask = mask == (1 << width) - 1
 
@@ -663,14 +661,14 @@ def _resolve_va2_variable(
   start: int,
   mask: int,
   switch_ranges: list[tuple[int, int]] | None,
-  feature: str,
+  feat_feature: str,
 ) -> str | None:
   """Lookup w tabeli VA2."""
-  table = VA2_VARIABLE_TABLES.get(feature, {})
+  table = VA2_VARIABLE_TABLES.get(feat_feature, {})
   for name, entry in table.items():
     if entry.get("var") != variable_id:
       continue
-    entry_start, entry_end = _entry_range(entry)
+    entry_start, entry_end = entry_range(entry)
     if entry_start <= start and start + max(mask.bit_length(), 1) <= entry_end:
       if switch_ranges:
         fits = all(entry_start <= low and high <= entry_end for low, high in switch_ranges)
@@ -692,7 +690,7 @@ def _emit_raw_variable(
   param: int | str | None,
   mask_valid: bool,
   storage_error: str | None,
-  feature: str,
+  feat_feature: str,
   action2_tables: dict[str, dict[str, dict[str, object]]] | None,
 ) -> str:
   """Buduje surowe wyrażenie zmiennej z komentarzem podstawy."""
@@ -704,8 +702,8 @@ def _emit_raw_variable(
     param_text = None
 
   end_for_comment = start + mask.bit_length() if mask_valid and start >= 0 else start + 1
-  comment = _variable_basis_comment(
-    feature,
+  comment = variable_basis_comment(
+    feat_feature,
     variable_id,
     start,
     max(end_for_comment, start + 1),
@@ -715,21 +713,21 @@ def _emit_raw_variable(
     comment = f" /* TODO: {storage_error} */" + comment
   var_text = f"0x{variable_id:X}"
   mask_text = f"0x{mask:X}"
-  return _raw_var_expression(var_text, str(start), mask_text, param_text, True, comment)
+  return raw_var_expression(var_text, str(start), mask_text, param_text, True, comment)
 
 
-def _format_var_inner(
+def format_var_inner(
   inner: str,
-  feature: str,
+  feat_feature: str,
   switch_ranges: list[tuple[int, int]] | None = None,
   default_range_exists: bool = False,
   allow_persistent_storage: bool = True,
   cargo_labels: CargoTable | dict[int, str] | None = None,
   action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   variable_table = action2_tables if action2_tables is not None else ACTION2_VARIABLE_TABLES
-  spec = _parse_var_spec(inner, default_mask=0xFFFFFFFF)
+  spec = parse_var_spec(inner, default_mask=0xFFFFFFFF)
   if spec is None:
     return inner
 
@@ -742,7 +740,7 @@ def _format_var_inner(
     mask,
     mask_explicit,
     param,
-    feature,
+    feat_feature,
     variable_table,
     allow_persistent_storage,
   )
@@ -751,13 +749,13 @@ def _format_var_inner(
 
   # Tier 2: bare variable bez opcji.
   if storage_error is None and not mask_explicit and param is None:
-    bare_result = _resolve_bare_variable(variable_id, feature, variable_table)
+    bare_result = _resolve_bare_variable(variable_id, feat_feature, variable_table)
     if bare_result is not None:
       return bare_result
 
   # Tier 3: wywód maski z parametrów.
   if storage_error is None and not mask_explicit and param is not None:
-    derived_mask = _derive_mask_from_param(variable_id, start, feature, variable_table)
+    derived_mask = _derive_mask_from_param(variable_id, start, feat_feature, variable_table)
     if derived_mask is not None:
       mask = derived_mask
 
@@ -772,7 +770,7 @@ def _format_var_inner(
     # Tier 4a: zwężenie nazwanej zmiennej dla switch ranges.
     narrow_result = _narrow_named_variable(
       variable_id,
-      feature,
+      feat_feature,
       start,
       mask,
       width,
@@ -792,7 +790,7 @@ def _format_var_inner(
       param,
       width,
       query_end,
-      feature,
+      feat_feature,
       variable_table,
       table,
     )
@@ -802,7 +800,7 @@ def _format_var_inner(
 
   # Tier 5: lookup w tabeli VA2.
   if storage_error is None and not skip_va2_lookup:
-    va2_result = _resolve_va2_variable(variable_id, start, mask, switch_ranges, feature)
+    va2_result = _resolve_va2_variable(variable_id, start, mask, switch_ranges, feat_feature)
     if va2_result is not None:
       return va2_result
 
@@ -814,31 +812,31 @@ def _format_var_inner(
     param,
     mask_valid,
     storage_error,
-    feature,
+    feat_feature,
     action2_tables,
   )
 
 
-def _format_var_expression(
+def format_var_expression(
   variable_id: int,
-  feature: str,
+  feat_feature: str,
   shift: int = 0,
   mask: int = 0xFFFFFFFF,
   cargo_labels: CargoTable | dict[int, str] | None = None,
   action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   spec = (variable_id, shift, mask, None)
   inner = f"0x{variable_id:X}, shift={shift}, and=0x{mask:X}"
-  return _format_var_inner(
+  return format_var_inner(
     inner,
-    feature,
+    feat_feature,
     cargo_labels=table,
     action2_tables=action2_tables,
   )
 
 
-def _variable_name_map_between_features(source_feature, target_feature, tables=None):
+def variable_name_map_between_features(source_feature, target_feature, tables=None):
   if tables is None:
     from .loader import ACTION2_VARIABLE_TABLES
 

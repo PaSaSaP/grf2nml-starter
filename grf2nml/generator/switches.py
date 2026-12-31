@@ -4,18 +4,18 @@ import ast
 import re
 from dataclasses import dataclass
 
-from .ast_helpers import _ast_integer
-from .comments import _feature, _mark_generator_comments
+from .ast_helpers import ast_integer
+from .comments import normalize_feature_name, mark_generator_comments
 from .constants import CARGO_ID_CALLBACK_EXTRACTIONS
 from .expressions import (
-  _action2_variable_feature,
-  _constant_context_for_expression,
-  _format_pseudo_operator,
-  _format_switch_expression,
-  _is_store_condition,
-  _global_constant_name,
-  _split_expression_arguments,
-  _split_switch_statements,
+  action2_variable_feature,
+  constant_context_for_expression,
+  format_pseudo_operator,
+  format_switch_expression,
+  is_store_condition,
+  global_constant_name,
+  split_expression_arguments,
+  split_switch_statements,
 )
 from .switch_modify_sprites import (
   SWITCH_CODE_OFFSET,
@@ -29,12 +29,12 @@ from ..cargotable import resolve_cargo_label
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import SwitchArgs
-from .variables import _parse_var_spec
+from .variables import parse_var_spec
 
 logger = get_logger("switches")
 
 
-def _switch_return_value(
+def switch_return_value(
   value: object,
   nodes_by_name: dict[str, Node] | None = None,
   action2_by_ref_id: dict[int, list[str]] | None = None,
@@ -103,12 +103,12 @@ def _is_cargo_id_extraction_expression(code: object, spec: tuple[int, int, int, 
     if (
       isinstance(first_arg, ast.Name)
       and first_arg.id == name
-      and _ast_integer(offset_arg) == start
-      and _ast_integer(width_arg) == mask.bit_length()
+      and ast_integer(offset_arg) == start
+      and ast_integer(width_arg) == mask.bit_length()
     ):
       return True
   # var form: var(0x18, shift=0, and=0xff)
-  parsed = _parse_var_spec(code, default_mask=mask)
+  parsed = parse_var_spec(code, default_mask=mask)
   if parsed is not None:
     parsed_id, parsed_start, parsed_mask, _param, mask_explicit = parsed
     if parsed_id == variable_id and parsed_start == start and parsed_mask == mask and mask_explicit:
@@ -116,89 +116,89 @@ def _is_cargo_id_extraction_expression(code: object, spec: tuple[int, int, int, 
   return False
 
 
-def _cargo_id_extraction_for_callback(callback_name: str | None, feature: str) -> tuple[int, int, int, str] | None:
+def _cargo_id_extraction_for_callback(callback_name: str | None, feat_feature: str) -> tuple[int, int, int, str] | None:
   if not callback_name:
     return None
   entry = CARGO_ID_CALLBACK_EXTRACTIONS.get(callback_name)
   if entry is None:
     return None
   features, variable_id, start, mask, name = entry
-  if feature not in features:
+  if feat_feature not in features:
     return None
   return variable_id, start, mask, name
 
 
 def _cargo_id_extraction_for_callbacks(
-  callback_names: frozenset[str] | None, feature: str
+  callback_names: frozenset[str] | None, feat_feature: str
 ) -> tuple[int, int, int, str] | None:
   if not callback_names:
     return None
   for name in callback_names:
-    spec = _cargo_id_extraction_for_callback(name, feature)
+    spec = _cargo_id_extraction_for_callback(name, feat_feature)
     if spec is not None:
       return spec
   return None
 
 
-def _switch_range_key(value: ast.AST, context: str | None = None) -> str:
+def switch_range_key(value: ast.AST, context: str | None = None) -> str:
   if isinstance(value, ast.Constant) and isinstance(value.value, int):
     number = value.value
-    constant_name = _global_constant_name(number, context)
+    constant_name = global_constant_name(number, context)
     if constant_name is not None:
       return constant_name
     if 0 <= number <= 9:
       return str(number)
     return f"0x{number:X}"
   if isinstance(value, ast.Tuple) and len(value.elts) == 2:
-    start = _switch_range_key(value.elts[0], context)
-    end = _switch_range_key(value.elts[1], context)
+    start = switch_range_key(value.elts[0], context)
+    end = switch_range_key(value.elts[1], context)
     return f"{start} .. {end}"
   return ast.unparse(value)
 
 
-def _switch_range_bounds(value: ast.AST) -> tuple[int, int] | None:
-  integer = _ast_integer(value)
+def switch_range_bounds(value: ast.AST) -> tuple[int, int] | None:
+  integer = ast_integer(value)
   if integer is not None:
     return integer, integer
   if isinstance(value, ast.Tuple) and len(value.elts) == 2:
-    start = _ast_integer(value.elts[0])
-    end = _ast_integer(value.elts[1])
+    start = ast_integer(value.elts[0])
+    end = ast_integer(value.elts[1])
     if start is not None and end is not None:
       return start, end
   return None
 
 
-def _range_key_contains(key_node: ast.AST, result: int) -> bool:
-  integer = _ast_integer(key_node)
+def range_key_contains(key_node: ast.AST, result: int) -> bool:
+  integer = ast_integer(key_node)
   if integer is not None:
     return integer == result
   if isinstance(key_node, ast.Tuple) and len(key_node.elts) == 2:
-    start = _ast_integer(key_node.elts[0])
-    end = _ast_integer(key_node.elts[1])
+    start = ast_integer(key_node.elts[0])
+    end = ast_integer(key_node.elts[1])
     if start is not None and end is not None:
       return start <= result <= end
   return False
 
 
-def _targets_equal(targets: set[str | None]) -> bool:
+def targets_equal(targets: set[str | None]) -> bool:
   return len(targets) == 1
 
 
-def _parse_comparison_call(code: str) -> tuple[str, str, str] | None:
+def parse_comparison_call(code: str) -> tuple[str, str, str] | None:
   expression = code.strip()
   match = re.fullmatch(r"(cmpu|cmps|cmp|ucmp)\s*\((.*)\)", expression, re.DOTALL)
   if not match:
     return None
   operator = match.group(1).lower()
-  arguments = _split_expression_arguments(match.group(2))
+  arguments = split_expression_arguments(match.group(2))
   if len(arguments) != 2:
     return None
-  left = _format_pseudo_operator(arguments[0].strip())
-  right = _format_pseudo_operator(arguments[1].strip())
+  left = format_pseudo_operator(arguments[0].strip())
+  right = format_pseudo_operator(arguments[1].strip())
   return operator, left, right
 
 
-def _optimize_comparison_switch(
+def optimize_comparison_switch(
   code: str,
   range_entries: list[tuple[ast.AST, str]],
   default_node: ast.AST | None,
@@ -206,7 +206,7 @@ def _optimize_comparison_switch(
   action2_by_ref_id: dict[int, list[str]] | None = None,
   object_new_names: dict[str, str] | None = None,
 ) -> tuple[str, list[tuple[str, str]], str | None] | None:
-  parsed = _parse_comparison_call(code)
+  parsed = parse_comparison_call(code)
   if parsed is None:
     return None
   if isinstance(default_node, ast.Constant) and default_node.value is None:
@@ -214,7 +214,7 @@ def _optimize_comparison_switch(
 
   _, left, right = parsed
   default_target = (
-    _switch_return_value(
+    switch_return_value(
       default_node,
       nodes_by_name,
       action2_by_ref_id,
@@ -231,7 +231,7 @@ def _optimize_comparison_switch(
   for result in (0, 1, 2):
     target = default_target
     for key_node, return_value in range_entries:
-      if _range_key_contains(key_node, result):
+      if range_key_contains(key_node, result):
         explicit_results.add(result)
         if not return_value.startswith("//"):
           target = return_value
@@ -263,7 +263,7 @@ def _optimize_comparison_switch(
   for expression, true_results, false_results in candidates:
     true_targets = {result_targets[result] for result in true_results}
     false_targets = {result_targets[result] for result in false_results}
-    if not _targets_equal(true_targets) or not _targets_equal(false_targets):
+    if not targets_equal(true_targets) or not targets_equal(false_targets):
       continue
 
     true_target = next(iter(true_targets))
@@ -288,14 +288,14 @@ def _optimize_comparison_switch(
   return None
 
 
-def _rewrite_industry_var_64_switch(
-  feature: str,
+def rewrite_industry_var_64_switch(
+  feat_feature: str,
   effective_code: object,
   ranges_node: ast.AST | None,
 ) -> tuple[str, list[tuple[int, int]], str | None] | None:
-  if feature != "FEAT_INDUSTRIES" or not isinstance(ranges_node, ast.Dict):
+  if feat_feature != "FEAT_INDUSTRIES" or not isinstance(ranges_node, ast.Dict):
     return None
-  spec = _parse_var_spec(effective_code, default_mask=0xFFFFFFFF)
+  spec = parse_var_spec(effective_code, default_mask=0xFFFFFFFF)
   if spec is None:
     return None
   variable_id, start, mask, param, _mask_explicit = spec
@@ -314,7 +314,7 @@ def _rewrite_industry_var_64_switch(
   for key_node in ranges_node.keys:
     if key_node is None:
       return None
-    bounds = _switch_range_bounds(key_node)
+    bounds = switch_range_bounds(key_node)
     if bounds is None:
       return None
     parsed_ranges.append(bounds)
@@ -342,12 +342,12 @@ def _rewrite_industry_var_64_switch(
   return f"industry_distance({arg_text})", remapped_ranges, None
 
 
-def _is_raw_transported_pct_expression(
-  feature: str,
+def is_raw_transported_pct_expression(
+  feat_feature: str,
   effective_code: object,
   ranges_node: ast.AST | None,
 ) -> bool:
-  if feature != "FEAT_INDUSTRIES" or not isinstance(effective_code, str):
+  if feat_feature != "FEAT_INDUSTRIES" or not isinstance(effective_code, str):
     return False
   stripped = effective_code.strip()
   if stripped in {
@@ -355,7 +355,7 @@ def _is_raw_transported_pct_expression(
     "transported_last_month_pct_2",
   }:
     return True
-  spec = _parse_var_spec(stripped, default_mask=0xFF)
+  spec = parse_var_spec(stripped, default_mask=0xFF)
   if spec is not None:
     variable_id, start, mask, _param, _mask_explicit = spec
     if variable_id in {0x9C, 0x9D, 0x71} and start == 0 and mask in {0xFF, 0xFFFF, 0xFFFFFFFF}:
@@ -366,26 +366,26 @@ def _is_raw_transported_pct_expression(
     for key_node in ranges_node.keys:
       if key_node is None:
         continue
-      bounds = _switch_range_bounds(key_node)
+      bounds = switch_range_bounds(key_node)
       if bounds is not None and bounds[1] > 100:
         return True
   return False
 
 
-def _scale_raw_pct_value(value: int) -> int:
+def scale_raw_pct_value(value: int) -> int:
   clamped = max(0, min(255, value))
   return (clamped * 101) // 256
 
 
-def _format_scaled_pct_key(bounds: tuple[int, int]) -> tuple[str, tuple[int, int]]:
-  low = _scale_raw_pct_value(bounds[0])
-  high = _scale_raw_pct_value(bounds[1])
+def format_scaled_pct_key(bounds: tuple[int, int]) -> tuple[str, tuple[int, int]]:
+  low = scale_raw_pct_value(bounds[0])
+  high = scale_raw_pct_value(bounds[1])
   if low == high:
     return str(low), (low, high)
   return f"{low} .. {high}", (low, high)
 
 
-def _format_range_bounds(bounds: tuple[int, int]) -> str:
+def format_range_bounds(bounds: tuple[int, int]) -> str:
   def format_one(number: int) -> str:
     if 0 <= number <= 9:
       return str(number)
@@ -405,7 +405,7 @@ class _SwitchContext:
   aby generate_switch() mogła koordynować przepływ bez długich list parametrów.
   """
 
-  feature: str
+  feat_feature: str
   scope: str
   switch_name: str
   original_switch_name: str
@@ -452,26 +452,26 @@ def _build_switch_context(
 
   _code_raw = args.get("code", "")
   _switch_args: SwitchArgs = {
-    "feature": _feature(args.get("feature", "UNKNOWN")),
+    "feature": normalize_feature_name(args.get("feature", "UNKNOWN")),
     "related_scope": args.get("related_scope") is True,
     "code": _code_raw if isinstance(_code_raw, str) else str(_code_raw),
   }
-  feature = _switch_args.get("feature", "UNKNOWN")
+  feat_feature = _switch_args.get("feature", "UNKNOWN")
   scope = "PARENT" if _switch_args.get("related_scope", False) else "SELF"
-  cargo_extraction_spec = _cargo_id_extraction_for_callbacks(callback_names, feature)
+  cargo_extraction_spec = _cargo_id_extraction_for_callbacks(callback_names, feat_feature)
   is_cargo_callback = cargo_extraction_spec is not None
-  variable_feature = _action2_variable_feature(feature, scope)
-  expr_acceptance_cargo_ids = acceptance_cargo_ids if feature == "FEAT_INDUSTRIES" else None
-  expr_production_cargo_ids = production_cargo_ids if feature == "FEAT_INDUSTRIES" else None
-  original_switch_name = node.name or f"switch_{feature.lower()}_{node.line}"
+  variable_feature = action2_variable_feature(feat_feature, scope)
+  expr_acceptance_cargo_ids = acceptance_cargo_ids if feat_feature == "FEAT_INDUSTRIES" else None
+  expr_production_cargo_ids = production_cargo_ids if feat_feature == "FEAT_INDUSTRIES" else None
+  original_switch_name = node.name or f"switch_{feat_feature.lower()}_{node.line}"
   switch_name = (
     object_new_names.get(original_switch_name, original_switch_name) if object_new_names else original_switch_name
   )
   code = _switch_args.get("code", "")
-  store_condition = _is_store_condition(code)
+  store_condition = is_store_condition(code)
 
   return _SwitchContext(
-    feature=feature,
+    feat_feature=feat_feature,
     scope=scope,
     switch_name=switch_name,
     original_switch_name=original_switch_name,
@@ -512,12 +512,12 @@ def _process_ranges(
   effective_code = code
   code_statements: list[str] = []
   if isinstance(code, str):
-    code_statements = _split_switch_statements(code.strip())
+    code_statements = split_switch_statements(code.strip())
     if len(code_statements) > 1:
       effective_code = code_statements[-1]
 
   range_values: dict[ast.AST, str] = {}
-  var64_rewrite = _rewrite_industry_var_64_switch(ctx.variable_feature, effective_code, ctx.ranges_node)
+  var64_rewrite = rewrite_industry_var_64_switch(ctx.variable_feature, effective_code, ctx.ranges_node)
   if var64_rewrite is not None:
     replacement_expr, remapped_bounds, var64_note = var64_rewrite
     if len(code_statements) > 1:
@@ -531,8 +531,8 @@ def _process_ranges(
       for bounds, value_node in zip(remapped_bounds, ctx.ranges_node.values):
         range_entries.append(
           (
-            _format_range_bounds(bounds),
-            _switch_return_value(
+            format_range_bounds(bounds),
+            switch_return_value(
               value_node,
               ctx.action2_nodes_by_name,
               ctx.action2_by_ref_id,
@@ -552,20 +552,20 @@ def _process_ranges(
       and isinstance(ctx.ranges_node, ast.Dict)
       and ctx.ranges_node.keys
     ):
-      parsed_ranges = [_switch_range_bounds(key_node) for key_node in ctx.ranges_node.keys if key_node is not None]
+      parsed_ranges = [switch_range_bounds(key_node) for key_node in ctx.ranges_node.keys if key_node is not None]
       if len(parsed_ranges) == len(ctx.ranges_node.keys) and all(bounds is not None for bounds in parsed_ranges):
         switch_ranges = [bounds for bounds in parsed_ranges if bounds is not None]
 
-    code_constant_context = _constant_context_for_expression(
+    code_constant_context = constant_context_for_expression(
       effective_code,
       ctx.variable_feature,
       switch_ranges,
       ctx.callback_variable_contexts,
       ctx.variable_index,
     )
-    scale_pct = _is_raw_transported_pct_expression(ctx.variable_feature, effective_code, ctx.ranges_node)
+    scale_pct = is_raw_transported_pct_expression(ctx.variable_feature, effective_code, ctx.ranges_node)
     if scale_pct:
-      pct_spec = _parse_var_spec(effective_code, default_mask=0xFF)
+      pct_spec = parse_var_spec(effective_code, default_mask=0xFF)
       if pct_spec is not None and pct_spec[0] in {0x9C, 0x9D}:
         replacement_expr = (
           "transported_last_month_pct(CARGO_OUTPUT_1)"
@@ -585,9 +585,9 @@ def _process_ranges(
       for key_node, value_node in zip(ctx.ranges_node.keys, ctx.ranges_node.values):
         if key_node is None:
           continue
-        bounds = _switch_range_bounds(key_node) if scale_pct else None
+        bounds = switch_range_bounds(key_node) if scale_pct else None
         if scale_pct and bounds is not None:
-          key_text, scaled_bounds = _format_scaled_pct_key(bounds)
+          key_text, scaled_bounds = format_scaled_pct_key(bounds)
           if any(not (scaled_bounds[1] < prev[0] or scaled_bounds[0] > prev[1]) for prev in scaled_bounds_seen):
             overlap_note = (
               "// TODO: Overlapping percentage ranges after 0..255 -> 0..100% conversion (adjust boundary manually)."
@@ -596,13 +596,13 @@ def _process_ranges(
               switch_notes.append(overlap_note)
           scaled_bounds_seen.append(scaled_bounds)
         else:
-          key_text = _switch_range_key(key_node, code_constant_context)
+          key_text = switch_range_key(key_node, code_constant_context)
           if (
             ctx.is_cargo_callback
             and ctx.cargo_labels is not None
             and _is_cargo_id_extraction_expression(code, ctx.cargo_extraction_spec)
           ):
-            integer = _ast_integer(key_node)
+            integer = ast_integer(key_node)
             if integer is not None:
               key_text, _replaced = resolve_cargo_label(
                 ctx.cargo_labels,
@@ -610,7 +610,7 @@ def _process_ranges(
                 quoted=False,
                 fallback=key_text,
               )
-        return_value = _switch_return_value(
+        return_value = switch_return_value(
           value_node,
           ctx.action2_nodes_by_name,
           ctx.action2_by_ref_id,
@@ -657,7 +657,7 @@ def _compute_default_return_value(
     return optimized_default
   if default_node is None:
     return None
-  dv = _switch_return_value(
+  dv = switch_return_value(
     default_node,
     ctx.action2_nodes_by_name,
     ctx.action2_by_ref_id,
@@ -705,7 +705,7 @@ def _build_switch_output(
     diagnostic = ctx.naming_diagnostics.get(ctx.original_switch_name)
     if diagnostic:
       lines.append(f"// Switch {ctx.original_switch_name}: no callback name - {diagnostic}")
-  lines.append(f"switch({ctx.feature}, {ctx.scope}, {ctx.switch_name}, {expression}) {{")
+  lines.append(f"switch({ctx.feat_feature}, {ctx.scope}, {ctx.switch_name}, {expression}) {{")
   for note in switch_notes:
     lines.append(f"    {note}")
   for range_key, return_value in range_entries:
@@ -723,7 +723,7 @@ def _build_switch_output(
     if default_override is not None:
       return_value = default_override
     elif default_node is not None:
-      return_value = _switch_return_value(
+      return_value = switch_return_value(
         default_node,
         ctx.action2_nodes_by_name,
         ctx.action2_by_ref_id,
@@ -740,10 +740,10 @@ def _build_switch_output(
     else:
       lines.append("    // TODO: Switch has no default value")
   lines.append("}")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
-def _generate_switch_impl(inputs) -> str:
+def generate_switch_impl(inputs) -> str:
   node = inputs.node
   resolution = inputs.resolution
   cargo_labels = inputs.cargo_labels
@@ -780,7 +780,7 @@ def _generate_switch_impl(inputs) -> str:
     ]
     if code_modifications:
       ctx.code, code_notes = apply_code_modifications(ctx.code, code_modifications)
-      ctx.store_condition = _is_store_condition(ctx.code)
+      ctx.store_condition = is_store_condition(ctx.code)
 
   # Etap 1: przetwarzanie zakresów (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)
@@ -790,7 +790,7 @@ def _generate_switch_impl(inputs) -> str:
   optimized = (
     None
     if modify_sprites
-    else _optimize_comparison_switch(
+    else optimize_comparison_switch(
       code,
       ast_range_entries,
       ctx.default_node,
@@ -805,9 +805,9 @@ def _generate_switch_impl(inputs) -> str:
   optimized_default: str | None = None
   if optimized is not None:
     expression, optimized_range_entries, optimized_default = optimized
-    expression, expression_todo = _format_switch_expression(
+    expression, expression_todo = format_switch_expression(
       expression,
-      ctx.feature,
+      ctx.feat_feature,
       callback_variable_contexts=ctx.callback_variable_contexts,
       cargo_labels=ctx.cargo_labels,
       variable_feature=ctx.variable_feature,
@@ -819,9 +819,9 @@ def _generate_switch_impl(inputs) -> str:
     )
     range_entries = optimized_range_entries or []
   else:
-    expression, expression_todo = _format_switch_expression(
+    expression, expression_todo = format_switch_expression(
       code,
-      ctx.feature,
+      ctx.feat_feature,
       switch_ranges,
       ctx.default_node is not None,
       callback_variable_contexts=ctx.callback_variable_contexts,
@@ -917,4 +917,4 @@ def generate_switch(
     production_cargo_ids=production_cargo_ids,
     modify_sprites=modify_sprites,
   )
-  return _generate_switch_impl(inputs)
+  return generate_switch_impl(inputs)

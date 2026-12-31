@@ -20,7 +20,7 @@ def _format_house_animation_frames(value: object) -> tuple[str | None, str | Non
   return f"[{mode}, {frames}]", None
 
 
-def _adapt_house_animation_frames(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+def adapt_house_animation_frames(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   info, todo = _format_house_animation_frames(value)
   return PropertyResult(value=info, todo=todo)
 
@@ -29,5 +29,5 @@ ANIMATION_FRAMES_SPEC = PropertySpec(
   "animation_frames",
   "animation_info",
   "special",
-  SpecialConfig(formatter=_adapt_house_animation_frames),
+  SpecialConfig(formatter=adapt_house_animation_frames),
 )

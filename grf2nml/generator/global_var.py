@@ -11,8 +11,8 @@ from typing import Any
 
 from ..cargotable import CargoTable
 from .basecost import BASECOST_BASE_OFFSET, BASECOST_ENTRY_SIZE, format_basecost_block
-from .comments import _mark_generator_comments
-from .define_utils import _format_nml_text, format_entry_string
+from .comments import mark_generator_comments
+from .define_utils import format_nml_text, format_entry_string
 from .global_var_table import (
   TableEntry,
   apply_modify_sprites,
@@ -20,7 +20,7 @@ from .global_var_table import (
 )
 
 
-def _build_cargotable_block(entries: list[Any]) -> str:
+def build_cargotable_block(entries: list[Any]) -> str:
   """Builds an NML ``cargotable { ... }`` block from evaluated entries.
 
   String entries (``bytes``/``str``) are formatted per byte with
@@ -33,14 +33,14 @@ def _build_cargotable_block(entries: list[Any]) -> str:
     if isinstance(entry, (bytes, str)):
       text = format_entry_string(entry)
     else:
-      text = _format_nml_text(str(entry))
+      text = format_nml_text(str(entry))
     lines.append(f"    {text},")
   lines[-1] = lines[-1].removesuffix(",")
   lines.append("}")
   return "\n".join(lines) + "\n"
 
 
-def _single_basecost_entry(item_id: Any, props: list[tuple[str, Any]]) -> tuple[int, int] | None:
+def single_basecost_entry(item_id: Any, props: list[tuple[str, Any]]) -> tuple[int, int] | None:
   """Zwraca (indeks, wartość) dla pojedynczego GLOBAL_VAR z `basecost`, jeśli poprawne."""
   if not isinstance(item_id, int) or isinstance(item_id, bool):
     return None
@@ -75,25 +75,25 @@ def generate_global_var_cargo_table(props: list[tuple[str, Any]], node_line: int
       break
 
   if cargo_table_entries is None:
-    return _mark_generator_comments(f"// TODO: DefineMultiple GLOBAL_VAR without cargo_table (line {node_line})")
+    return mark_generator_comments(f"// TODO: DefineMultiple GLOBAL_VAR without cargo_table (line {node_line})")
 
   if not isinstance(cargo_table_entries, (list, tuple)):
-    return _mark_generator_comments(f"// TODO: DefineMultiple cargo_table is not a list (line {node_line})")
+    return mark_generator_comments(f"// TODO: DefineMultiple cargo_table is not a list (line {node_line})")
 
   entries: list[Any] = []
   for index, entry in enumerate(cargo_table_entries):
     try:
       entries.append(_ast.literal_eval(entry))
     except (ValueError, TypeError):
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: DefineMultiple GLOBAL_VAR cargo_table (line {node_line}) has unsupported entry at index {index}"
       )
-  return _build_cargotable_block(entries)
+  return build_cargotable_block(entries)
 
 
 def generate_global_var_basecost_single(item_id: Any, props: list[tuple[str, Any]]) -> str:
   """Emits a basecost block for a single Define(GLOBAL_VAR) definition."""
-  entry = _single_basecost_entry(item_id, props)
+  entry = single_basecost_entry(item_id, props)
   if entry is not None:
     return format_basecost_block([entry])
   return f"// TODO: GLOBAL_VAR basecost (id={item_id}) has unsupported value or index"
@@ -125,26 +125,24 @@ def generate_global_var_basecost_multiple(
   shared mapper also handles ranges spanning multiple entries.
   """
   if not (isinstance(first_id, int) and not isinstance(first_id, bool)):
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid first_id"
     )
   if not (isinstance(count, int) and not isinstance(count, bool)) or count <= 0:
-    return _mark_generator_comments(f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid count")
+    return mark_generator_comments(f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid count")
   if len(basecost_elts) != count:
-    return _mark_generator_comments(
-      f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid length"
-    )
+    return mark_generator_comments(f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has invalid length")
 
   values: list[int] = []
   for index, elt in enumerate(basecost_elts):
     try:
       value = _ast.literal_eval(elt)
     except (ValueError, TypeError):
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has unsupported value at index {index}"
       )
     if not isinstance(value, int) or isinstance(value, bool):
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: DefineMultiple GLOBAL_VAR basecost (line {node.line}) has unsupported value at index {index}"
       )
     values.append(value)
@@ -163,7 +161,7 @@ def generate_global_var_basecost_multiple(
 
 
 def generate_global_var(
-  feature: str,
+  feat_feature: str,
   item_id: Any,
   props: list[tuple[str, Any]],
   table: CargoTable | None,
@@ -177,19 +175,19 @@ def generate_global_var(
   stub for anything else.  ``modify_sprites`` applies to a single
   railtype_table list, whose entries are ordered by the ModifySprites offsets.
   """
-  if feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+  if feat_feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
     return None
 
   for name, value in props:
     if name == "cargo_table" and isinstance(value, (list, tuple)):
-      return _build_cargotable_block(list(value))
+      return build_cargotable_block(list(value))
 
   for name, value in props:
     if name == "railtype_table" and isinstance(value, (list, tuple)):
       return build_railtype_table_block(value, modify_sprites)
 
   if any(name == "basecost" for name, _ in props):
-    entry = _single_basecost_entry(item_id, props)
+    entry = single_basecost_entry(item_id, props)
     if entry is not None:
       if modify_sprites:
         result = apply_modify_sprites(

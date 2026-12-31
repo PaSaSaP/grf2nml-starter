@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from grf2nml.converter import convert
-from grf2nml.generator.action3 import _collect_switch_callback_names
+from grf2nml.generator.action3 import collect_switch_callback_names
 from grf2nml.generator.loader import CALLBACK_RESOLVER
 from grf2nml.parser import parse_file
 
@@ -326,7 +326,7 @@ class CallbackContextCollectorTests(unittest.TestCase):
       source_path = Path(tmp) / "input.py"
       source_path.write_text(source, encoding="utf-8")
       nodes = list(parse_file(str(source_path)))
-    names = _collect_switch_callback_names(nodes)
+    names = collect_switch_callback_names(nodes)
     self.assertEqual(
       {u.resolved_name(CALLBACK_RESOLVER) for u in names["shared"].usages},
       {"location_check", "cargo_subtype_display"},

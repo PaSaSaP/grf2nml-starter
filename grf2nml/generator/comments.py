@@ -5,7 +5,7 @@ import re
 from .constants import FEATURE_NAMES
 
 
-def _comment_text(value) -> str:
+def comment_text(value) -> str:
   if isinstance(value, bytes):
     # GRF comments commonly contain a leading control byte before the text.
     text = value.decode("latin-1")
@@ -17,11 +17,11 @@ def _comment_text(value) -> str:
   return " ".join(text.split()).strip()
 
 
-def _mark_generator_comments(output: str) -> str:
+def mark_generator_comments(output: str) -> str:
   return re.sub(r"(?m)^([ \t]*)//(?!/)", r"\1///", output)
 
 
-def _feature(value) -> str:
+def normalize_feature_name(value) -> str:
   if isinstance(value, str):
     return FEATURE_NAMES.get(value, value)
   return str(value)
@@ -33,7 +33,7 @@ def generate_comment(node) -> str:
   args = get_positional(node)
   if not args:
     return "/// TODO: Comment has no text"
-  return "// " + _comment_text(args[0])
+  return "// " + comment_text(args[0])
 
 
 def generate_stub(node, reason: str | None = None) -> str:
@@ -41,7 +41,7 @@ def generate_stub(node, reason: str | None = None) -> str:
 
   label = node.name or node.kind
   reason_text = f" — {reason}" if reason else ""
-  return _mark_generator_comments(
+  return mark_generator_comments(
     f"// TODO: {node.kind} (line {node.line})"
     + (f", source name: {label}" if node.name else "")
     + reason_text

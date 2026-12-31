@@ -5,10 +5,10 @@ from tempfile import TemporaryDirectory
 
 from grf2nml.converter import convert
 from grf2nml.generator.action3 import (
-  _build_object_new_names,
-  _collect_object_callback_names,
-  _collect_switch_callback_names,
-  _feature_abbreviation,
+  build_object_new_names,
+  collect_object_callback_names,
+  collect_switch_callback_names,
+  feature_abbreviation,
 )
 from grf2nml.generator.constants import FEATURE_ABBREVIATIONS
 from grf2nml.generator.loader import CALLBACK_RESOLVER
@@ -402,9 +402,13 @@ class CollectorDirectTests(unittest.TestCase):
       source_path = Path(tmp) / "input.py"
       source_path.write_text(source, encoding="utf-8")
       nodes = list(parse_file(str(source_path)))
-    names = _collect_object_callback_names(nodes)
+    names = collect_object_callback_names(nodes)
     self.assertEqual(
-      {u.resolved_name(CALLBACK_RESOLVER) for u in names["shared"].usages if u.resolved_name(CALLBACK_RESOLVER) is not None},
+      {
+        u.resolved_name(CALLBACK_RESOLVER)
+        for u in names["shared"].usages
+        if u.resolved_name(CALLBACK_RESOLVER) is not None
+      },
       {"location_check", "cargo_subtype_display"},
     )
 
@@ -425,8 +429,8 @@ class CollectorDirectTests(unittest.TestCase):
       source_path = Path(tmp) / "input.py"
       source_path.write_text(source, encoding="utf-8")
       nodes = list(parse_file(str(source_path)))
-    names = _collect_object_callback_names(nodes)
-    new_names = _build_object_new_names(nodes, names)
+    names = collect_object_callback_names(nodes)
+    new_names = build_object_new_names(nodes, names)
     self.assertNotIn("shared", new_names)
 
 
@@ -728,7 +732,7 @@ def _switch_contexts(source: str) -> dict[str, frozenset]:
     input_path = Path(tmp) / "input.py"
     input_path.write_text(source, encoding="utf-8")
     nodes = list(parse_file(str(input_path)))
-  contexts = _collect_switch_callback_names(nodes)
+  contexts = collect_switch_callback_names(nodes)
   result = {}
   for node in nodes:
     if node.kind == "Switch" and node.name:
@@ -736,9 +740,7 @@ def _switch_contexts(source: str) -> dict[str, frozenset]:
       if ctx is None:
         result[node.name] = frozenset()
       else:
-        result[node.name] = frozenset(
-          u.resolved_name(CALLBACK_RESOLVER) for u in ctx.usages
-        )
+        result[node.name] = frozenset(u.resolved_name(CALLBACK_RESOLVER) for u in ctx.usages)
   return result
 
 

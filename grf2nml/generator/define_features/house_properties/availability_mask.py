@@ -34,12 +34,12 @@ def _format_house_availability_mask(value: object) -> tuple[str | None, str | No
   return f"[{town_part}, {climate_part}]", None
 
 
-def _adapt_house_availability_mask(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+def adapt_house_availability_mask(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   formatted, todo = _format_house_availability_mask(value)
   return PropertyResult(value=formatted, todo=todo)
 
 
-def _emit_availability_mask(lines: list[str], value: object) -> None:
+def emit_availability_mask(lines: list[str], value: object) -> None:
   _res = get_handler("special").format(value, AVAILABILITY_MASK_SPEC, PropertyContext())
   if _res.value is not None:
     lines.append(f"        availability_mask: {_res.value};")
@@ -51,5 +51,5 @@ AVAILABILITY_MASK_SPEC = PropertySpec(
   "availability_mask",
   "availability_mask",
   "special",
-  SpecialConfig(formatter=_adapt_house_availability_mask),
+  SpecialConfig(formatter=adapt_house_availability_mask),
 )

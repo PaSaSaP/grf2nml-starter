@@ -290,7 +290,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertNotIn("// TODO:", output)
 
   def test_collects_callback_contexts_through_random_switch(self) -> None:
-    from grf2nml.generator.action3 import _collect_switch_callback_contexts
+    from grf2nml.generator.action3 import collect_switch_callback_contexts
 
     dispatcher = make_node(
       "dispatcher = Switch(feature=INDUSTRY, ref_id=240, "
@@ -313,7 +313,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       4,
     )
 
-    contexts = _collect_switch_callback_contexts([dispatcher, random_target, switch_target, action3])
+    contexts = collect_switch_callback_contexts([dispatcher, random_target, switch_target, action3])
 
     self.assertIn("switch_target", contexts)
     self.assertEqual(

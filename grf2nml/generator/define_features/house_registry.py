@@ -3,7 +3,7 @@
 from ..define_registry import REGISTRY
 from ..property_specs import DirectConfig, FeatureDefinition, PropertySpec, SpecialConfig
 from ..define_features.house_adapters import (
-  _adapt_house_extra_flags,
+  adapt_house_extra_flags,
 )
 from .house_properties.availability_mask import AVAILABILITY_MASK_SPEC
 from .house_properties.random_colours import RANDOM_COLOURS_SPEC
@@ -20,7 +20,7 @@ try:
   REGISTRY.register(
     "FEAT_HOUSES",
     FeatureDefinition(
-      feature="FEAT_HOUSES",
+      feat_feature="FEAT_HOUSES",
       properties={
         "accepted_cargos": ACCEPTED_CARGO_SPEC,
         "random_colours": RANDOM_COLOURS_SPEC,
@@ -32,7 +32,7 @@ try:
           "extra_flags",
           "extra_flags",
           "special",
-          SpecialConfig(formatter=_adapt_house_extra_flags),
+          SpecialConfig(formatter=adapt_house_extra_flags),
         ),
         "building_flags": BUILDING_FLAGS_SPEC,
         "callback_flags": CALLBACK_FLAGS_SPEC,

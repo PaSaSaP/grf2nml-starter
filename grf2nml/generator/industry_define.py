@@ -7,10 +7,10 @@ import json
 import logging
 from typing import Mapping
 
-from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _format_register_address
-from .bitmask import _format_bitmask, _decode_random_sounds
-from .comments import _mark_generator_comments, _feature
+from ..cargotable import CargoTable, coerce_cargo_table, resolve_cargo_label
+from .ast_helpers import integer_expression, expression_value, ast_integer, format_register_address
+from .bitmask import format_bitmask, decode_random_sounds
+from .comments import mark_generator_comments, normalize_feature_name
 from .constants import (
   BITMASK_PROPERTIES,
   CARGO_ACCEPTANCE_PROPERTIES,
@@ -31,7 +31,7 @@ from .constants import (
   INDUSTRY_TILE_SPECIAL_FLAGS,
   LAND_SHAPE_FLAGS,
 )
-from .expressions import _format_contextual_constant, _global_constant_name
+from .expressions import format_contextual_constant, global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
@@ -42,21 +42,21 @@ from .defines_compute import (
   _GRM_OP_NAMES,
   _PATCH_VAR_NAMES,
   _PATCH_VAR_NML,
-  _format_cp_source_nml,
-  _format_cp_value_int,
-  _format_grfid,
-  _generate_cp_grm,
-  _generate_cp_other_grf,
-  _generate_cp_patch_var,
-  _generate_cp_special_access,
-  _get_cp_data_bytes,
+  format_cp_source_nml,
+  format_cp_value_int,
+  format_grfid,
+  generate_cp_grm,
+  generate_cp_other_grf,
+  generate_cp_patch_var,
+  generate_cp_special_access,
+  get_cp_data_bytes,
   generate_compute_parameters,
 )
 
 logger = get_logger("defines")
 
 
-def _decode_tile_acceptance(value: object) -> list[tuple[object, int]] | None:
+def decode_tile_acceptance(value: object) -> list[tuple[object, int]] | None:
   if isinstance(value, int) and not isinstance(value, bool):
     if not 0 <= value <= 0xFFFF:
       return None
@@ -82,7 +82,7 @@ def _decode_tile_acceptance(value: object) -> list[tuple[object, int]] | None:
   return [(cargo_id, amount)]
 
 
-def _format_animation_info(value: object) -> tuple[str | None, str | None]:
+def format_animation_info(value: object) -> tuple[str | None, str | None]:
   if not isinstance(value, int) or isinstance(value, bool):
     return None, "// TODO: Cannot decode anim_info into animation_info"
   if value == 0xFFFF:
@@ -105,7 +105,7 @@ def _format_animation_info(value: object) -> tuple[str | None, str | None]:
   return f"[{animation_mode}, {frames}]", warning
 
 
-def _decode_industry_cargos(value: object, byte_count: int, cargo_count: int) -> list[int] | None:
+def decode_industry_cargos(value: object, byte_count: int, cargo_count: int) -> list[int] | None:
   if isinstance(value, int) and not isinstance(value, bool):
     if not 0 <= value < 1 << (byte_count * 8):
       return None
@@ -122,34 +122,34 @@ def _decode_industry_cargos(value: object, byte_count: int, cargo_count: int) ->
   return [cargo for cargo in cargos[:cargo_count] if cargo != 0xFF]
 
 
-def _format_industry_text_id(value: object) -> str | None:
-  from .define_utils import _format_text_id_placeholder
+def format_industry_text_id(value: object) -> str | None:
+  from .define_utils import format_text_id_placeholder
 
   if not isinstance(value, int) or isinstance(value, bool):
     return None
   if not 0 <= value <= 0xFFFF or value == 0xFFFF:
     return None
-  text_constant = _global_constant_name(value, "text_string")
+  text_constant = global_constant_name(value, "text_string")
   if text_constant is not None:
     return text_constant
-  return _format_text_id_placeholder("INDUSTRY", value)
+  return format_text_id_placeholder("INDUSTRY", value)
 
 
-def _parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | None:
+def parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | None:
   if not isinstance(value_node, ast.Call):
     return None
   if not isinstance(value_node.func, ast.Attribute):
     return None
   kind = value_node.func.attr
   keyword_values = {
-    keyword.arg: _expression_value(keyword.value) for keyword in value_node.keywords if keyword.arg is not None
+    keyword.arg: expression_value(keyword.value) for keyword in value_node.keywords if keyword.arg is not None
   }
   xofs = keyword_values.get("xofs")
   yofs = keyword_values.get("yofs")
   if not isinstance(xofs, int) or not isinstance(yofs, int):
     return None
-  xofs = _signed_byte(xofs)
-  yofs = _signed_byte(yofs)
+  xofs = signed_byte(xofs)
+  yofs = signed_byte(yofs)
   if kind == "OldTile":
     tile_id = keyword_values.get("id")
     if not isinstance(tile_id, int):
@@ -165,7 +165,7 @@ def _parse_layout_tile(value_node: ast.AST) -> tuple[str, int, int, object] | No
   return None
 
 
-def _parse_layouts(value: ast.AST) -> list[list[tuple[str, int, int, object]]] | None:
+def parse_layouts(value: ast.AST) -> list[list[tuple[str, int, int, object]]] | None:
   if not isinstance(value, ast.List):
     return None
   layouts = []
@@ -174,7 +174,7 @@ def _parse_layouts(value: ast.AST) -> list[list[tuple[str, int, int, object]]] |
       return None
     layout = []
     for tile_node in layout_node.elts:
-      parsed = _parse_layout_tile(tile_node)
+      parsed = parse_layout_tile(tile_node)
       if parsed is None:
         return None
       layout.append(parsed)
@@ -182,13 +182,13 @@ def _parse_layouts(value: ast.AST) -> list[list[tuple[str, int, int, object]]] |
   return layouts
 
 
-def _signed_byte(value: int) -> int:
+def signed_byte(value: int) -> int:
   if 0x80 <= value <= 0xFF:
     return value - 0x100
   return value
 
 
-def _format_industry_layouts(
+def format_industry_layouts(
   industry_id: object,
   layouts: object,
 ) -> tuple[str | None, str | None]:
@@ -216,21 +216,21 @@ def _format_industry_layouts(
   return layouts_property, "\n".join(blocks)
 
 
-def _industry_cargo_types(
+def industry_cargo_types(
   produced_cargos: list[int],
   accepted_cargos: list[int],
   production_multipliers: object,
   input_multipliers: object,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> tuple[list[str], str | None]:
-  from .cargo_define import _format_cargo_id
-  from .define_utils import _format_factor_256
+  from .cargo_define import format_cargo_id
+  from .define_utils import format_factor_256
 
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
 
   def cargo_entry(cargo_id: int, *, quoted: bool) -> str:
-    return _format_cargo_id(
+    return format_cargo_id(
       cargo_id,
       table,
       quoted=quoted,
@@ -267,7 +267,7 @@ def _industry_cargo_types(
       for output_index, output_cargo_id in enumerate(produced_cargos[:2]):
         factor = low if output_index == 0 else high
         if factor:
-          outputs.append(f"produce_cargo({cargo_entry(output_cargo_id, quoted=True)}, {_format_factor_256(factor)})")
+          outputs.append(f"produce_cargo({cargo_entry(output_cargo_id, quoted=True)}, {format_factor_256(factor)})")
       if outputs:
         entries.append(f"accept_cargo({cargo_entry(cargo_id, quoted=True)}, {', '.join(outputs)})")
       else:
@@ -290,7 +290,7 @@ def _industry_cargo_types(
   return entries, warning
 
 
-def _prepare_industry_definition(
+def prepare_industry_definition(
   industry_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
@@ -304,17 +304,17 @@ def _prepare_industry_definition(
   """
   props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
   prop_values = dict(props)
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
 
   layout_blocks = None
   layouts_property = None
   if "layouts" in prop_values:
-    layouts_property, layout_blocks = _format_industry_layouts(industry_id, prop_values["layouts"])
+    layouts_property, layout_blocks = format_industry_layouts(industry_id, prop_values["layouts"])
 
   production_value = prop_values.get("production_cargo")
   acceptance_value = prop_values.get("acceptance_cargo")
-  produced_cargos = (_decode_industry_cargos(production_value, 2, 2) if production_value is not None else []) or []
-  accepted_cargos = (_decode_industry_cargos(acceptance_value, 4, 3) if acceptance_value is not None else []) or []
+  produced_cargos = (decode_industry_cargos(production_value, 2, 2) if production_value is not None else []) or []
+  accepted_cargos = (decode_industry_cargos(acceptance_value, 4, 3) if acceptance_value is not None else []) or []
   production_multipliers = prop_values.get("production_multipliers")
   if production_multipliers is None:
     production_multipliers = prop_values.get("produciton_multipliers")
@@ -323,7 +323,7 @@ def _prepare_industry_definition(
     for source_name in ("input_mult1", "input_mult2", "input_mult3")
     if source_name in prop_values
   }
-  cargo_types, cargo_warning = _industry_cargo_types(
+  cargo_types, cargo_warning = industry_cargo_types(
     produced_cargos,
     accepted_cargos,
     production_multipliers,
@@ -345,7 +345,7 @@ def _prepare_industry_definition(
   }
 
 
-def _emit_industry_layouts(
+def emit_industry_layouts(
   lines: list[str],
   ctx: dict[str, object],
   industry_id: object,
@@ -370,7 +370,7 @@ def _emit_industry_layouts(
   return True
 
 
-def _emit_industry_cargo_list(
+def emit_industry_cargo_list(
   lines: list[str],
   source_name: str,
   value: object,
@@ -383,7 +383,7 @@ def _emit_industry_cargo_list(
   if cargo_property is None:
     return False
   target_name, byte_count, cargo_count = cargo_property
-  cargos = _decode_industry_cargos(value, byte_count, cargo_count)
+  cargos = decode_industry_cargos(value, byte_count, cargo_count)
   if cargos is None:
     lines.append(f"        // TODO: Cannot decode {source_name} cargo list: {value!r}")
   else:
@@ -393,7 +393,7 @@ def _emit_industry_cargo_list(
   return True
 
 
-def _emit_industry_text_property(
+def emit_industry_text_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -405,7 +405,7 @@ def _emit_industry_text_property(
   target_name = INDUSTRY_TEXT_PROPERTIES.get(source_name)
   if target_name is None:
     return False
-  string_value = _format_industry_text_id(value)
+  string_value = format_industry_text_id(value)
   if string_value is None:
     lines.append(f"        // TODO: Cannot create string stub for {source_name}: {value!r}")
   else:
@@ -413,7 +413,7 @@ def _emit_industry_text_property(
   return True
 
 
-def _emit_industry_special_flags(
+def emit_industry_special_flags(
   lines: list[str],
   source_name: str,
   value: object,
@@ -424,7 +424,7 @@ def _emit_industry_special_flags(
   """
   if source_name != "special_flags":
     return False
-  formatted_value, todo = _format_bitmask(
+  formatted_value, todo = format_bitmask(
     value,
     INDUSTRY_SPECIAL_FLAGS,
     source_name,
@@ -436,7 +436,7 @@ def _emit_industry_special_flags(
   return True
 
 
-def _emit_industry_random_sound(
+def emit_industry_random_sound(
   lines: list[str],
   source_name: str,
   value: object,
@@ -447,18 +447,18 @@ def _emit_industry_random_sound(
   """
   if source_name != "random_sound":
     return False
-  sounds = _decode_random_sounds(value)
+  sounds = decode_random_sounds(value)
   if sounds is None:
     lines.append(f"        // TODO: Cannot decode random_sound: {value!r}")
   else:
     formatted_sounds = ", ".join(
-      _format_contextual_constant(sound, "sound_effect", f"0x{sound:02X}") for sound in sounds
+      format_contextual_constant(sound, "sound_effect", f"0x{sound:02X}") for sound in sounds
     )
     lines.append(f"        random_sound_effects: [{formatted_sounds}];")
   return True
 
 
-def _emit_industry_conflicting_indtypes(
+def emit_industry_conflicting_indtypes(
   lines: list[str],
   source_name: str,
   value: object,
@@ -474,7 +474,7 @@ def _emit_industry_conflicting_indtypes(
   ):
     conflicts = [industry for industry in value if industry != 0xFF]
     formatted_conflicts = ", ".join(
-      _format_contextual_constant(industry, "industry_type", f"0x{industry:02X}") for industry in conflicts
+      format_contextual_constant(industry, "industry_type", f"0x{industry:02X}") for industry in conflicts
     )
     lines.append(f"        conflicting_ind_types: [{formatted_conflicts}];")
   else:
@@ -482,7 +482,7 @@ def _emit_industry_conflicting_indtypes(
   return True
 
 
-def _emit_industry_prospecting_chance(
+def emit_industry_prospecting_chance(
   lines: list[str],
   source_name: str,
   value: object,
@@ -502,7 +502,7 @@ def _emit_industry_prospecting_chance(
   return True
 
 
-def _emit_industry_callback_flags(
+def emit_industry_callback_flags(
   lines: list[str],
   source_name: str,
   value: object,
@@ -516,7 +516,7 @@ def _emit_industry_callback_flags(
   """
   if source_name != flag_kind:
     return False
-  formatted_value, todo = _format_bitmask(value, flag_map, source_name)
+  formatted_value, todo = format_bitmask(value, flag_map, source_name)
   if todo is not None:
     lines.append(f"        {todo}")
   lines.append(f"        // {prefix}: {formatted_value}")
@@ -525,7 +525,7 @@ def _emit_industry_callback_flags(
   return True
 
 
-def _emit_industry_legacy_multipliers(
+def emit_industry_legacy_multipliers(
   lines: list[str],
   source_name: str,
   value: object,
@@ -568,7 +568,7 @@ def _emit_industry_legacy_multipliers(
   return False
 
 
-def _emit_industry_production_flags(
+def emit_industry_production_flags(
   lines: list[str],
   source_name: str,
   value: object,
@@ -592,7 +592,7 @@ def _emit_industry_production_flags(
   return True
 
 
-def _emit_industry_fund_cost(
+def emit_industry_fund_cost(
   lines: list[str],
   source_name: str,
   value: object,
@@ -611,7 +611,7 @@ def _emit_industry_fund_cost(
   return True
 
 
-def _emit_industry_default_property(
+def emit_industry_default_property(
   lines: list[str],
   source_name: str,
   value: object,
@@ -630,7 +630,7 @@ def _emit_industry_default_property(
   return True
 
 
-def _emit_industry_properties(
+def emit_industry_properties(
   lines: list[str],
   ctx: dict[str, object],
   props: list[tuple[str, object]],
@@ -653,7 +653,7 @@ def _emit_industry_properties(
 
   for source_name, value in props:
     if source_name == "layouts":
-      _emit_industry_layouts(lines, ctx, None, source_name, value)
+      emit_industry_layouts(lines, ctx, None, source_name, value)
       continue
 
     if source_name in cargo_skip_names:
@@ -667,21 +667,21 @@ def _emit_industry_properties(
         cargo_types_emitted[0] = True
       continue
 
-    if _emit_industry_cargo_list(lines, source_name, value):
+    if emit_industry_cargo_list(lines, source_name, value):
       continue
-    if _emit_industry_text_property(lines, source_name, value):
+    if emit_industry_text_property(lines, source_name, value):
       continue
-    if _emit_industry_special_flags(lines, source_name, value):
+    if emit_industry_special_flags(lines, source_name, value):
       continue
-    if _emit_industry_random_sound(lines, source_name, value):
+    if emit_industry_random_sound(lines, source_name, value):
       continue
-    if _emit_industry_conflicting_indtypes(lines, source_name, value):
+    if emit_industry_conflicting_indtypes(lines, source_name, value):
       continue
-    if _emit_industry_prospecting_chance(lines, source_name, value):
+    if emit_industry_prospecting_chance(lines, source_name, value):
       continue
-    if _emit_industry_callback_flags(lines, source_name, value, "cb_flags", INDUSTRY_CALLBACK_FLAGS):
+    if emit_industry_callback_flags(lines, source_name, value, "cb_flags", INDUSTRY_CALLBACK_FLAGS):
       continue
-    if _emit_industry_callback_flags(
+    if emit_industry_callback_flags(
       lines,
       source_name,
       value,
@@ -690,25 +690,25 @@ def _emit_industry_properties(
       prefix="Legacy extra callback flags",
     ):
       continue
-    if _emit_industry_legacy_multipliers(lines, source_name, value):
+    if emit_industry_legacy_multipliers(lines, source_name, value):
       continue
-    if _emit_industry_production_flags(lines, source_name, value):
+    if emit_industry_production_flags(lines, source_name, value):
       continue
-    if _emit_industry_fund_cost(lines, source_name, value):
+    if emit_industry_fund_cost(lines, source_name, value):
       continue
-    if _emit_industry_default_property(lines, source_name, value):
+    if emit_industry_default_property(lines, source_name, value):
       continue
 
 
-def _generate_industry_define(
+def generate_industry_define(
   industry_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
-  from .define_core import _format_item_header
+  from .define_core import format_item_header
 
-  ctx = _prepare_industry_definition(industry_id, props, declared_items, cargo_labels)
+  ctx = prepare_industry_definition(industry_id, props, declared_items, cargo_labels)
   prop_values = ctx["prop_values"]
   table = ctx["table"]
   layout_blocks = ctx["layout_blocks"]
@@ -726,7 +726,7 @@ def _generate_industry_define(
   )
 
   lines = [
-    _format_item_header(
+    format_item_header(
       "FEAT_INDUSTRIES",
       f"industry_{industry_id}",
       industry_id,
@@ -737,7 +737,7 @@ def _generate_industry_define(
 
   cargo_types_emitted = [not ctx["cargo_types"]]
 
-  _emit_industry_properties(lines, ctx, list(prop_values.items()), cargo_types_emitted)
+  emit_industry_properties(lines, ctx, list(prop_values.items()), cargo_types_emitted)
 
   lines.extend(["    }", "}"])
   item = "\n".join(lines)

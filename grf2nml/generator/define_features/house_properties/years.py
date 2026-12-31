@@ -37,7 +37,7 @@ def _format_house_years_available(prop_a: object, min_year: object, max_year: ob
   return f"[{min_value}, {max_text}]", None
 
 
-def _adapt_house_years_available(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+def adapt_house_years_available(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   years, todo = _format_house_years_available(
     context.values.get("availability_years"),
     context.values.get("min_year"),
@@ -50,5 +50,5 @@ YEARS_AVAILABLE_SPEC = PropertySpec(
   "availability_years",
   "years_available",
   "special",
-  SpecialConfig(formatter=_adapt_house_years_available),
+  SpecialConfig(formatter=adapt_house_years_available),
 )

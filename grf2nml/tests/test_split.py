@@ -799,11 +799,11 @@ class SplitChunkReuseTests(unittest.TestCase):
     from grf2nml.parser import Node, parse_file
     from grf2nml.generator.references import build_action2_maps
     from grf2nml.generator.action3 import (
-      _collect_switch_callback_names,
-      _collect_object_callback_names,
-      _build_object_new_names,
-      _collect_switch_naming_diagnostics,
-      _build_house_graphics_data,
+      collect_switch_callback_names,
+      collect_object_callback_names,
+      build_object_new_names,
+      collect_switch_naming_diagnostics,
+      build_house_graphics_data,
     )
 
     source = "\n".join(
@@ -817,14 +817,12 @@ class SplitChunkReuseTests(unittest.TestCase):
       input_path = Path(tmp) / "input.py"
       input_path.write_text(source, encoding="utf-8")
       tree_nodes = list(parse_file(str(input_path)))
-      switch_callback_names = _collect_switch_callback_names(tree_nodes)
-      object_callback_names = _collect_object_callback_names(tree_nodes)
-      object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
-      switch_naming_diagnostics = _collect_switch_naming_diagnostics(
-        tree_nodes, switch_callback_names, object_new_names
-      )
+      switch_callback_names = collect_switch_callback_names(tree_nodes)
+      object_callback_names = collect_object_callback_names(tree_nodes)
+      object_new_names = build_object_new_names(tree_nodes, object_callback_names)
+      switch_naming_diagnostics = collect_switch_naming_diagnostics(tree_nodes, switch_callback_names, object_new_names)
       action2_nodes_by_name, action2_by_ref_id = build_action2_maps(tree_nodes)
-      house_graphics_data = _build_house_graphics_data(
+      house_graphics_data = build_house_graphics_data(
         tree_nodes, action2_nodes_by_name, action2_by_ref_id, object_new_names
       )
       ctx = split_module.build_split_context(

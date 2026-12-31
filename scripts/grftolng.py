@@ -239,10 +239,7 @@ def decode_grf(data: bytes | bytearray) -> tuple[str, list[str]]:
       if b == 0:
         break
 
-      if utf8_mode and b < 0x20:
-        flush()
-        append_control(b)
-      elif not utf8_mode and b in (0x0D, 0x0E, 0x0F):
+      if utf8_mode and b < 0x20 or not utf8_mode and b in (0x0D, 0x0E, 0x0F):
         flush()
         append_control(b)
       else:
@@ -324,24 +321,24 @@ def parse_define_strings(call: ast.Call) -> tuple[str, int, int, list[bytes] | t
   lang_node = get_value(call, "lang")
   offset_node = get_value(call, "offset")
   strings_node = get_value(call, "strings")
-  feature: str
+  feature_name: str
 
   if isinstance(feature_node, ast.Name):
-    feature = feature_node.id
+    feature_name = feature_node.id
   else:
-    feature = ast.literal_eval(feature_node)
+    feature_name = ast.literal_eval(feature_node)
 
   lang: int = ast.literal_eval(lang_node)
   offset: int = ast.literal_eval(offset_node)
   strings: list[bytes] | tuple[bytes, ...] = ast.literal_eval(strings_node)
 
   if not isinstance(strings, (list, tuple)):
-    raise ValueError("strings must be a list or tuple")
+    raise TypeError("strings must be a list or tuple")
 
   if not all(isinstance(s, bytes) for s in strings):
     raise ValueError("Every string must be bytes")
 
-  return feature, lang, offset, strings
+  return feature_name, lang, offset, strings
 
 
 def _le4_to_int(key: bytes) -> int:
@@ -416,7 +413,7 @@ def parse_set_properties(call: ast.Call) -> list[tuple[int, str, str]]:
   props: dict[bytes, object] = ast.literal_eval(props_node)
 
   if not isinstance(props, dict):
-    raise ValueError("SetProperties props must be a dict")
+    raise TypeError("SetProperties props must be a dict")
 
   para = _find_para(props)
 
@@ -711,7 +708,7 @@ def main() -> None:
 
   try:
     for call in find_define_strings(source):
-      feature, lang, offset, strings = parse_define_strings(call)
+      feature_name, lang, offset, strings = parse_define_strings(call)
       if lang == 0x7F:
         lang = 0x00  # Treat 0x7F as English for compatibility
 
@@ -721,7 +718,7 @@ def main() -> None:
       entries = all_entries.setdefault((lang, path), {})
 
       for i, raw in enumerate(strings):
-        string_id = f"STR_{feature}_{offset + i:04X}"
+        string_id = f"STR_{feature_name}_{offset + i:04X}"
 
         decoded, warnings = decode_grf(raw)
         if "[[CASE_BEGIN]]" in decoded:

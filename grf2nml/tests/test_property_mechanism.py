@@ -18,7 +18,7 @@ from grf2nml.generator.define_registry import DefineRegistry
 
 def test_registry_register_get_has():
   reg = DefineRegistry()
-  fd = FeatureDefinition(feature="HOUSE", properties=())
+  fd = FeatureDefinition(feat_feature="HOUSE", properties=())
   reg.register("HOUSE", fd)
   assert reg.has("HOUSE")
   assert reg.get("HOUSE") is fd

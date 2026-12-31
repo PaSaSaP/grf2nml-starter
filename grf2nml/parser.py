@@ -46,7 +46,7 @@ class NodeArguments:
     if self._normalized is None:
       result: dict[str, Any] = {}
       for key, value in self.raw.items():
-        literal_value = _literal(value)
+        literal_value = literal(value)
         if literal_value is None:
           literal_value = ast.unparse(value)
         result[key] = literal_value
@@ -131,7 +131,7 @@ def _source_segment_from_lines(lines: list[str], node: ast.AST) -> str:
   return "".join(result)
 
 
-def _literal(node: ast.AST) -> Any:
+def literal(node: ast.AST) -> Any:
   """Read literals only. Never execute the decompiler output."""
   try:
     return ast.literal_eval(node)
@@ -268,7 +268,7 @@ def parse_file(path: str) -> Iterator[Node]:
 def get_positional(node: Node) -> list[Any]:
   result = []
   for arg in node.call.args:
-    value = _literal(arg)
+    value = literal(arg)
     if value is None:
       value = ast.unparse(arg)
     result.append(value)

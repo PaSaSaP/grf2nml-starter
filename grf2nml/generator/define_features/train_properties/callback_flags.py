@@ -28,7 +28,7 @@ _CALLBACK_FLAG_MAP = {
 }
 
 
-def _format_train_callback_flags(flags_low: object, flags_high: object) -> tuple[str | None, str | None]:
+def format_train_callback_flags(flags_low: object, flags_high: object) -> tuple[str | None, str | None]:
   if (flags_low is not None and (not isinstance(flags_low, int) or isinstance(flags_low, bool))) or (
     flags_high is not None and (not isinstance(flags_high, int) or isinstance(flags_high, bool))
   ):
@@ -48,7 +48,7 @@ def _format_train_callback_flags(flags_low: object, flags_high: object) -> tuple
 def _adapt_train_callback_flags(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   flags_low = context.values.get("callback_flags")
   flags_high = context.values.get("callback_flags_high")
-  formatted, todo = _format_train_callback_flags(flags_low, flags_high)
+  formatted, todo = format_train_callback_flags(flags_low, flags_high)
   return PropertyResult(value=formatted, todo=todo)
 
 

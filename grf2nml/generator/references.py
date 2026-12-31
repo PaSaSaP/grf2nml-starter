@@ -4,7 +4,7 @@ import ast
 from typing import Mapping
 
 from ..parser import Node, NodeArguments
-from .ast_helpers import _ast_integer
+from .ast_helpers import ast_integer
 
 ACTION2_KINDS = frozenset({"Switch", "RandomSwitch", "GenericSpriteLayout"})
 
@@ -34,7 +34,7 @@ def node_ref_id(node: Node) -> int | None:
   value = NodeArguments(node).raw.get("ref_id")
   if value is None:
     return None
-  return _ast_integer(value)
+  return ast_integer(value)
 
 
 def is_action2_node(node: Node) -> bool:
@@ -47,7 +47,7 @@ def node_action2_ref_id(node: Node) -> int | None:
   value = NodeArguments(node).raw.get("ref_id")
   if value is None:
     return None
-  return _ast_integer(value)
+  return ast_integer(value)
 
 
 def build_action2_maps(
@@ -100,7 +100,7 @@ def resolve_reference_name(
   if (
     isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "Ref" and len(value.args) == 1
   ):
-    ref_id = _ast_integer(value.args[0])
+    ref_id = ast_integer(value.args[0])
     if ref_id is None:
       return None
     matches = nodes_by_ref_id.get(ref_id, [])
@@ -128,7 +128,7 @@ def resolve_action2_name(
   if (
     isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "Ref" and len(value.args) == 1
   ):
-    ref_id = _ast_integer(value.args[0])
+    ref_id = ast_integer(value.args[0])
     if ref_id is None:
       return None
     matches = action2_by_ref_id.get(ref_id, [])

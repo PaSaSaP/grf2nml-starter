@@ -28,7 +28,7 @@ def _days_to_nml_date(offset_from_1920: int) -> str | None:
   return f"date({d.year},{d.month},{d.day})"
 
 
-def _format_train_introduction_date(value: object, is_long: bool = False) -> tuple[str | None, str | None]:
+def format_train_introduction_date(value: object, is_long: bool = False) -> tuple[str | None, str | None]:
   if isinstance(value, bool) or not isinstance(value, int):
     return None, f"// TODO: Cannot decode introduction_date: {value!r}"
   offset = value - _DAYS_1920_FROM_YEAR0 if is_long else value

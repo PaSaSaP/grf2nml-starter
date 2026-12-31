@@ -13,7 +13,7 @@ class CallbackCandidate:
   Nie zawiera informacji o kontekście użycia w konkretnym switchu.
   """
 
-  feature: str
+  feat_feature: str
   callback_id: int
   nml_name: str
   var10: int | None = None
@@ -40,13 +40,13 @@ class CallbackUsage:
   source: str
   callback_id: int | None
   resolution_context: CallbackResolutionContext | None = None
-  feature: str = ""
+  feat_feature: str = ""
   name: str | None = None
 
   def resolved_name(self, resolver: "CallbackResolver") -> str | None:
-    if self.callback_id is not None and self.feature:
+    if self.callback_id is not None and self.feat_feature:
       resolved = resolver.resolve(
-        self.feature,
+        self.feat_feature,
         self.callback_id,
         self.resolution_context or CallbackResolutionContext(),
       )
@@ -75,16 +75,16 @@ class CallbackResolver:
     candidates_by_feature_id: Mapping[str, Mapping[int, tuple[CallbackCandidate, ...]]],
   ):
     self._candidates: dict[str, dict[int, tuple[CallbackCandidate, ...]]] = {
-      feature: dict(cid_map) for feature, cid_map in candidates_by_feature_id.items()
+      feat_feature: dict(cid_map) for feat_feature, cid_map in candidates_by_feature_id.items()
     }
 
-  def candidates(self, feature: str, callback_id: int) -> tuple[CallbackCandidate, ...]:
+  def candidates(self, feat_feature: str, callback_id: int) -> tuple[CallbackCandidate, ...]:
     """Zwraca wszystkich aktywnych kandydatów dla (feature, callback_id)."""
-    return self._candidates.get(feature, {}).get(callback_id, ())
+    return self._candidates.get(feat_feature, {}).get(callback_id, ())
 
   def resolve(
     self,
-    feature: str,
+    feat_feature: str,
     callback_id: int,
     context: CallbackResolutionContext,
   ) -> str | None:
@@ -95,14 +95,14 @@ class CallbackResolver:
     (obecnie tylko TRAINS 0x10 z has_create_effect).
     Brak kandydatów lub brak wystarczających metadanych -> None.
     """
-    cands = self.candidates(feature, callback_id)
+    cands = self.candidates(feat_feature, callback_id)
     if not cands:
       return None
     if len(cands) == 1:
       return cands[0].nml_name
 
     # Wielu kandydatów – spróbuj rozstrzygnąć na podstawie kontekstu.
-    if feature == "FEAT_TRAINS" and callback_id == 0x10:
+    if feat_feature == "FEAT_TRAINS" and callback_id == 0x10:
       if context.has_create_effect:
         for c in cands:
           if c.nml_name == "effect_spawn_model_and_powered":

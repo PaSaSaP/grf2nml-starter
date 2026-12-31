@@ -4,7 +4,7 @@ import ast
 
 import re
 
-from .ast_helpers import _ast_integer
+from .ast_helpers import ast_integer
 from .constants import (
   ACTION2_FEATURE_PARENTS,
   CALLBACK_VARIABLE_CONSTANT_CONTEXTS,
@@ -24,7 +24,7 @@ from .global_variables import resolve_global_var
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 
 
-def _variable_constant_context(
+def variable_constant_context(
   name: str,
   callback_variable_contexts: dict[str, str] | None = None,
 ) -> str | None:
@@ -33,7 +33,7 @@ def _variable_constant_context(
   return VARIABLE_CONSTANT_CONTEXTS.get(name)
 
 
-def _action2_variable_feature(feature: str, scope: str) -> str:
+def action2_variable_feature(feat_feature: str, scope: str) -> str:
   """Return the feature whose variables an Action2 expression reads.
 
   A PARENT-scope switch reads variables of its parent feature, while the
@@ -42,11 +42,11 @@ def _action2_variable_feature(feature: str, scope: str) -> str:
   """
 
   if scope != "PARENT":
-    return feature
-  return ACTION2_FEATURE_PARENTS.get(feature, feature)
+    return feat_feature
+  return ACTION2_FEATURE_PARENTS.get(feat_feature, feat_feature)
 
 
-def _global_constant_name(value: int, context: str | None) -> str | None:
+def global_constant_name(value: int, context: str | None) -> str | None:
   prefixes = CONSTANT_CONTEXT_PREFIXES.get(context or "")
   if not prefixes:
     return None
@@ -66,9 +66,9 @@ def _context_from_target(
   callback_variable_contexts: dict[str, str] | None,
 ) -> str | None:
   if isinstance(target, ast.Name):
-    return _variable_constant_context(target.id, callback_variable_contexts)
+    return variable_constant_context(target.id, callback_variable_contexts)
   if isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id not in {"var", "getbits"}:
-    return _variable_constant_context(target.func.id, callback_variable_contexts)
+    return variable_constant_context(target.func.id, callback_variable_contexts)
   return None
 
 
@@ -78,7 +78,7 @@ def _context_from_var_spec(
   mask: int,
   param: object,
   index: dict[tuple[str, int], list[tuple[str, dict[str, object]]]],
-  feature: str,
+  feat_feature: str,
   callback_variable_contexts: dict[str, str] | None,
   value_ranges: list[tuple[int, int]] | None,
   allow_logical_mask: bool,
@@ -86,7 +86,7 @@ def _context_from_var_spec(
   if mask <= 0 or mask & (mask + 1):
     return None
   end = start + mask.bit_length() - 1
-  for name, entry in index.get((feature, variable_id), []):
+  for name, entry in index.get((feat_feature, variable_id), []):
     entry_start = entry.get("start", 0)
     entry_size = entry.get("size", 8)
     if (
@@ -95,12 +95,12 @@ def _context_from_var_spec(
       and entry_start == start
       and entry_start + entry_size - 1 == end
     ):
-      return _variable_constant_context(name, callback_variable_contexts)
+      return variable_constant_context(name, callback_variable_contexts)
 
   if value_ranges:
     candidates = []
-    for name, entry in index.get((feature, variable_id), []):
-      context = _variable_constant_context(name, callback_variable_contexts)
+    for name, entry in index.get((feat_feature, variable_id), []):
+      context = variable_constant_context(name, callback_variable_contexts)
       entry_start = entry.get("start", 0)
       entry_size = entry.get("size", 8)
       if (
@@ -123,17 +123,17 @@ def _context_from_var_spec(
     mask,
     True,
     param,
-    action79=None if feature == "FEAT_GLOBALVARS" else False,
+    action79=None if feat_feature == "FEAT_GLOBALVARS" else False,
     allow_logical_mask=allow_logical_mask,
   )
   if global_name is not None:
-    return _variable_constant_context(global_name, callback_variable_contexts)
+    return variable_constant_context(global_name, callback_variable_contexts)
   return None
 
 
-def _constant_context_for_expression(
+def constant_context_for_expression(
   code: object,
-  feature: str = "",
+  feat_feature: str = "",
   value_ranges: list[tuple[int, int]] | None = None,
   callback_variable_contexts: dict[str, str] | None = None,
   variable_index: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] | None = None,
@@ -159,8 +159,8 @@ def _constant_context_for_expression(
     and expression.func.id == "getbits"
     and len(expression.args) == 3
   ):
-    start = _ast_integer(expression.args[1])
-    size = _ast_integer(expression.args[2])
+    start = ast_integer(expression.args[1])
+    size = ast_integer(expression.args[2])
     if start != 0 or size is None or size <= 0:
       return None
     context = _context_from_target(expression.args[0], callback_variable_contexts)
@@ -176,11 +176,11 @@ def _constant_context_for_expression(
     elts = expression.slice.elts if isinstance(expression.slice, ast.Tuple) else [expression.slice]
     if not elts:
       return None
-    variable_id = _ast_integer(elts[0])
+    variable_id = ast_integer(elts[0])
     if variable_id is None:
       return None
-    start = _ast_integer(elts[1]) if len(elts) >= 2 else 0
-    mask = _ast_integer(elts[2]) if len(elts) >= 3 else 0xFFFFFFFF
+    start = ast_integer(elts[1]) if len(elts) >= 2 else 0
+    mask = ast_integer(elts[2]) if len(elts) >= 3 else 0xFFFFFFFF
     if start is None or mask is None:
       return None
     param = elts[3] if len(elts) >= 4 else None
@@ -190,7 +190,7 @@ def _constant_context_for_expression(
       mask,
       param,
       index,
-      feature,
+      feat_feature,
       callback_variable_contexts,
       value_ranges,
       allow_logical_mask,
@@ -204,7 +204,7 @@ def _constant_context_for_expression(
   ):
     return None
 
-  variable_id = _ast_integer(expression.args[0])
+  variable_id = ast_integer(expression.args[0])
   if variable_id is None:
     return None
   start = 0
@@ -220,7 +220,7 @@ def _constant_context_for_expression(
     if key == "param":
       param = argument
       continue
-    value = _ast_integer(argument)
+    value = ast_integer(argument)
     if value is None:
       return None
     if key == "shift":
@@ -229,7 +229,7 @@ def _constant_context_for_expression(
       mask = value
   for keyword in expression.keywords:
     if keyword.arg in {"shift", "and", "mask", "msk"}:
-      value = _ast_integer(keyword.value)
+      value = ast_integer(keyword.value)
       if value is None:
         return None
       if keyword.arg == "shift":
@@ -244,7 +244,7 @@ def _constant_context_for_expression(
     mask,
     param,
     index,
-    feature,
+    feat_feature,
     callback_variable_contexts,
     value_ranges,
     allow_logical_mask,

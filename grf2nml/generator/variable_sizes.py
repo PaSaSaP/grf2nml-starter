@@ -94,9 +94,9 @@ def build_action2_tables(
     return ACTION2_VARIABLE_TABLES
 
   merged: dict[str, dict[str, dict[str, object]]] = {}
-  for feature, table in ACTION2_VARIABLE_TABLES.items():
+  for feat_feature, table in ACTION2_VARIABLE_TABLES.items():
     if not any(name in overrides for name in table):
-      merged[feature] = table
+      merged[feat_feature] = table
       continue
     new_table: dict[str, dict[str, object]] = {}
     for name, entry in table.items():
@@ -106,7 +106,7 @@ def build_action2_tables(
         new_table[name] = updated
       else:
         new_table[name] = entry
-    merged[feature] = new_table
+    merged[feat_feature] = new_table
   return merged
 
 
@@ -120,11 +120,11 @@ def build_variable_index(
     va2_tables = VA2_VARIABLE_TABLES
   index: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] = {}
   for source in (va2_tables, action2_tables):
-    for feature, table in source.items():
+    for feat_feature, table in source.items():
       for name, entry in table.items():
         variable_id = entry.get("var")
         if isinstance(variable_id, int):
-          index.setdefault((feature, variable_id), []).append((name, entry))
+          index.setdefault((feat_feature, variable_id), []).append((name, entry))
   return index
 
 

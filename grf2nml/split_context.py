@@ -59,19 +59,19 @@ class SplitContext:
 # ---------------------------------------------------------------------------
 
 
-def _house_owner(master_id: int) -> str:
+def house_owner(master_id: int) -> str:
   return f"house_{master_id}"
 
 
-def _industry_owner(industry_id: int) -> str:
+def industry_owner(industry_id: int) -> str:
   return f"industry_{industry_id}"
 
 
-def _industry_tile_owner(tile_id: int) -> str:
+def industry_tile_owner(tile_id: int) -> str:
   return f"industry_tile_{tile_id}"
 
 
-def _owner_category(owner: str) -> str | None:
+def owner_category(owner: str) -> str | None:
   if owner.startswith("house_"):
     return "house"
   if owner.startswith("industry_tile_"):

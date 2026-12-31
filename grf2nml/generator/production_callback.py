@@ -7,10 +7,10 @@ import json
 import logging
 from typing import Mapping
 
-from ..cargotable import CargoTable, _coerce_cargo_table, resolve_cargo_label
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _format_register_address
-from .bitmask import _format_bitmask, _decode_random_sounds
-from .comments import _mark_generator_comments, _feature
+from ..cargotable import CargoTable, coerce_cargo_table, resolve_cargo_label
+from .ast_helpers import integer_expression, expression_value, ast_integer, format_register_address
+from .bitmask import format_bitmask, decode_random_sounds
+from .comments import mark_generator_comments, normalize_feature_name
 from .constants import (
   BITMASK_PROPERTIES,
   CARGO_ACCEPTANCE_PROPERTIES,
@@ -31,7 +31,7 @@ from .constants import (
   INDUSTRY_TILE_SPECIAL_FLAGS,
   LAND_SHAPE_FLAGS,
 )
-from .expressions import _format_contextual_constant, _global_constant_name
+from .expressions import format_contextual_constant, global_constant_name
 from .loader import GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
@@ -43,21 +43,21 @@ from .defines_compute import (
   _GRM_OP_NAMES,
   _PATCH_VAR_NAMES,
   _PATCH_VAR_NML,
-  _format_cp_source_nml,
-  _format_cp_value_int,
-  _format_grfid,
-  _generate_cp_grm,
-  _generate_cp_other_grf,
-  _generate_cp_patch_var,
-  _generate_cp_special_access,
-  _get_cp_data_bytes,
+  format_cp_source_nml,
+  format_cp_value_int,
+  format_grfid,
+  generate_cp_grm,
+  generate_cp_other_grf,
+  generate_cp_patch_var,
+  generate_cp_special_access,
+  get_cp_data_bytes,
   generate_compute_parameters,
 )
 
 logger = get_logger("defines")
 
 
-def _format_callback_amount(value: object) -> str:
+def format_callback_amount(value: object) -> str:
   if isinstance(value, bool):
     return "1" if value else "0"
   if isinstance(value, int):
@@ -67,24 +67,24 @@ def _format_callback_amount(value: object) -> str:
   return "0"
 
 
-def _format_callback_register_amount(register: object) -> str | None:
+def format_callback_register_amount(register: object) -> str | None:
   if isinstance(register, bool):
     return None
   if isinstance(register, int):
-    return f"LOAD_TEMP({_format_register_address(str(register))})"
+    return f"LOAD_TEMP({format_register_address(str(register))})"
   if isinstance(register, str):
     return register
   return None
 
 
-def _format_callback_register_pair(prefix: str, index: int, register: object) -> str | None:
-  amount = _format_callback_register_amount(register)
+def format_callback_register_pair(prefix: str, index: int, register: object) -> str | None:
+  amount = format_callback_register_amount(register)
   if amount is None:
     return None
   return f"{prefix}_{index}: {amount};"
 
 
-def _format_produce_call(
+def format_produce_call(
   callback_name: str,
   consume_pairs: list[str],
   produce_pairs: list[str],
@@ -98,16 +98,16 @@ def _format_produce_call(
   else:
     lines.append("    [" + " ".join(produce_pairs) + "]")
     lines.append(")")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
-def _format_callback_path(path: object) -> str:
+def format_callback_path(path: object) -> str:
   if isinstance(path, (list, tuple)):
     return "[" + ", ".join(str(part) for part in path) + "]"
   return str(path)
 
 
-def _format_callback_ref(
+def format_callback_ref(
   callback_name: str,
   diagnostics: Mapping[str, object] | None,
 ) -> str:
@@ -120,7 +120,7 @@ def _format_callback_ref(
   return callback_name
 
 
-def _format_callback_linkage_todo(
+def format_callback_linkage_todo(
   callback_name: str,
   diagnostics: Mapping[str, object] | None,
   industry_id: int | None,
@@ -148,8 +148,8 @@ def _format_callback_linkage_todo(
 
   if reason == "shared_callback" and isinstance(industries, Mapping) and industries:
     ids = ", ".join(str(ind) for ind in industries)
-    callback_label = _format_callback_ref(callback_name, diagnostics)
-    details = "; ".join(f"industry {ind} path {_format_callback_path(path)}" for ind, path in industries.items())
+    callback_label = format_callback_ref(callback_name, diagnostics)
+    details = "; ".join(f"industry {ind} path {format_callback_path(path)}" for ind, path in industries.items())
     return (
       f"// TODO: Production callback {callback_label!r} is shared by "
       f"multiple industries ({ids}); Cannot determine which industry's "
@@ -159,10 +159,10 @@ def _format_callback_linkage_todo(
 
   if reason == "unique" and isinstance(industries, Mapping) and industries:
     ind = next(iter(industries))
-    path = _format_callback_path(industries[ind])
+    path = format_callback_path(industries[ind])
     return (
       f"// TODO: Industry {ind} links uniquely to production callback "
-      f"{_format_callback_ref(callback_name, diagnostics)!r} (path {path}), "
+      f"{format_callback_ref(callback_name, diagnostics)!r} (path {path}), "
       f"but the industry has no {cargo_prop} data; cannot map its "
       f"{slot} cargo register."
     )
@@ -173,12 +173,12 @@ def _format_callback_linkage_todo(
     for ind, info in unresolved.items():
       if isinstance(info, (list, tuple)) and len(info) >= 2:
         path, why = info[0], info[1]
-        details.append(f"industry {ind} path {_format_callback_path(path)} ({why})")
+        details.append(f"industry {ind} path {format_callback_path(path)} ({why})")
       else:
         details.append(f"industry {ind}")
     return (
       f"// TODO: Production callback "
-      f"{_format_callback_ref(callback_name, diagnostics)!r} is not "
+      f"{format_callback_ref(callback_name, diagnostics)!r} is not "
       f"linked to any industry; Cannot determine the industry linkage "
       f"for its {slot} cargo ({cargo_prop}). Unresolved industries: "
       + "; ".join(details)
@@ -187,14 +187,14 @@ def _format_callback_linkage_todo(
 
   return (
     f"// TODO: Production callback "
-    f"{_format_callback_ref(callback_name, diagnostics)!r} is not linked "
+    f"{format_callback_ref(callback_name, diagnostics)!r} is not linked "
     f"to any industry; Cannot determine the industry linkage for its "
     f"{slot} cargo ({cargo_prop}). Resolve the industry linkage before "
     f"compiling."
   )
 
 
-def _format_callback_cargo_note(
+def format_callback_cargo_note(
   callback_name: str,
   diagnostics: Mapping[str, object] | None,
   industry_id: int | None,
@@ -202,7 +202,7 @@ def _format_callback_cargo_note(
   cargo_prop: str,
   slot: str,
 ) -> str | None:
-  todo = _format_callback_linkage_todo(callback_name, diagnostics, industry_id, cargo_prop, slot)
+  todo = format_callback_linkage_todo(callback_name, diagnostics, industry_id, cargo_prop, slot)
   if todo is not None:
     return todo
   if industry_present:
@@ -213,7 +213,7 @@ def _format_callback_cargo_note(
   return None
 
 
-def _format_produce_call_with_notes(
+def format_produce_call_with_notes(
   callback_name: str,
   consume_pairs: list[str],
   produce_pairs: list[str],
@@ -225,10 +225,10 @@ def _format_produce_call_with_notes(
   lines.append("    [" + " ".join(consume_pairs) + "]," if consume_pairs else "    [],")
   lines.append("    [" + " ".join(produce_pairs) + "],")
   lines.append(f"    {run_again})")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
-def _build_version0_pairs(
+def build_version0_pairs(
   inputs: object,
   outputs: object,
   do_again: object,
@@ -244,7 +244,7 @@ def _build_version0_pairs(
   w kolejności zdefiniowanej przez acceptance_cargo/production_cargo.
   Kwota 0 oznacza brak konsumpcji/produkcji dla danego slota.
   """
-  from .cargo_define import _format_cargo_id
+  from .cargo_define import format_cargo_id
 
   consume_pairs: list[str] = []
   if isinstance(inputs, (tuple, list)):
@@ -253,7 +253,7 @@ def _build_version0_pairs(
         continue
       if acceptance_cargo_ids and index - 1 < len(acceptance_cargo_ids):
         cargo_id = acceptance_cargo_ids[index - 1]
-        label = _format_cargo_id(
+        label = format_cargo_id(
           cargo_id,
           table,
           quoted=False,
@@ -262,7 +262,7 @@ def _build_version0_pairs(
         )
       else:
         label = f"CARGO_INPUT_{index}"
-      consume_pairs.append(f"{label}: {_format_callback_amount(amount)};")
+      consume_pairs.append(f"{label}: {format_callback_amount(amount)};")
 
   produce_pairs: list[str] = []
   if isinstance(outputs, (tuple, list)):
@@ -271,7 +271,7 @@ def _build_version0_pairs(
         continue
       if production_cargo_ids and index - 1 < len(production_cargo_ids):
         cargo_id = production_cargo_ids[index - 1]
-        label = _format_cargo_id(
+        label = format_cargo_id(
           cargo_id,
           table,
           quoted=False,
@@ -280,7 +280,7 @@ def _build_version0_pairs(
         )
       else:
         label = f"CARGO_OUTPUT_{index}"
-      produce_pairs.append(f"{label}: {_format_callback_amount(amount)};")
+      produce_pairs.append(f"{label}: {format_callback_amount(amount)};")
 
   run_again: str | None = None
   if isinstance(do_again, int) and not isinstance(do_again, bool) and do_again != 0:
@@ -289,7 +289,7 @@ def _build_version0_pairs(
   return consume_pairs, produce_pairs, run_again
 
 
-def _build_version1_pairs(
+def build_version1_pairs(
   inputs: object,
   outputs: object,
   do_again: object,
@@ -317,7 +317,7 @@ def _build_version1_pairs(
         if index - 1 >= len(acceptance_cargo_ids):
           continue
         cargo_id = acceptance_cargo_ids[index - 1]
-        pair = _register_pair_v1(
+        pair = register_pair_v1(
           "CARGO_INPUT",
           index,
           cargo_id,
@@ -328,7 +328,7 @@ def _build_version1_pairs(
         if pair is not None:
           consume_pairs.append(pair)
     else:
-      note = _format_callback_cargo_note(
+      note = format_callback_cargo_note(
         callback_name,
         production_callback_diagnostics,
         industry_id,
@@ -339,7 +339,7 @@ def _build_version1_pairs(
       if note is not None:
         notes.append(note)
       for index, register in enumerate(inputs[:3], start=1):
-        pair = _register_pair_v1(
+        pair = register_pair_v1(
           "CARGO_INPUT",
           index,
           None,
@@ -357,7 +357,7 @@ def _build_version1_pairs(
         if index - 1 >= len(production_cargo_ids):
           continue
         cargo_id = production_cargo_ids[index - 1]
-        pair = _register_pair_v1(
+        pair = register_pair_v1(
           "CARGO_OUTPUT",
           index,
           cargo_id,
@@ -368,7 +368,7 @@ def _build_version1_pairs(
         if pair is not None:
           produce_pairs.append(pair)
     else:
-      note = _format_callback_cargo_note(
+      note = format_callback_cargo_note(
         callback_name,
         production_callback_diagnostics,
         industry_id,
@@ -379,7 +379,7 @@ def _build_version1_pairs(
       if note is not None:
         notes.append(note)
       for index, register in enumerate(outputs[:2], start=1):
-        pair = _register_pair_v1(
+        pair = register_pair_v1(
           "CARGO_OUTPUT",
           index,
           None,
@@ -391,14 +391,14 @@ def _build_version1_pairs(
           produce_pairs.append(pair)
 
   if isinstance(do_again, int) and not isinstance(do_again, bool):
-    run_again = f"LOAD_TEMP({_format_register_address(str(do_again))})"
+    run_again = f"LOAD_TEMP({format_register_address(str(do_again))})"
   else:
-    run_again = _format_callback_amount(do_again)
+    run_again = format_callback_amount(do_again)
 
   return consume_pairs, produce_pairs, run_again, notes
 
 
-def _register_pair_v1(
+def register_pair_v1(
   prefix: str,
   index: int,
   cargo_id: int | None,
@@ -407,13 +407,13 @@ def _register_pair_v1(
   missing: list[int],
 ) -> str | None:
   """Buduje pojedynczą parę dla wersji 1 (cargo_id + rejestr)."""
-  from .cargo_define import _format_cargo_id
+  from .cargo_define import format_cargo_id
 
-  amount = _format_callback_register_amount(register)
+  amount = format_callback_register_amount(register)
   if amount is None:
     return None
   if cargo_id is not None and isinstance(cargo_id, int) and not isinstance(cargo_id, bool):
-    label = _format_cargo_id(
+    label = format_cargo_id(
       cargo_id,
       table,
       quoted=False,
@@ -425,7 +425,7 @@ def _register_pair_v1(
   return f"{label}: {amount};"
 
 
-def _build_version2_lines(
+def build_version2_lines(
   inputs: object,
   outputs: object,
   do_again: object,
@@ -437,7 +437,7 @@ def _build_version2_lines(
 
   Wersja 2 używa par (cargo_id, register) dla inputs i outputs.
   """
-  from .cargo_define import _format_cargo_id
+  from .cargo_define import format_cargo_id
 
   lines: list[str] = []
 
@@ -447,14 +447,14 @@ def _build_version2_lines(
       if isinstance(item, (tuple, list)) and len(item) == 2:
         cargo_id, register = item
         if isinstance(cargo_id, int) and isinstance(register, int):
-          label = _format_cargo_id(
+          label = format_cargo_id(
             cargo_id,
             table,
             quoted=False,
             fallback=f"CARGO_0x{cargo_id:02X}",
             missing=missing,
           )
-          consume_pairs.append(f"{label}: LOAD_TEMP({_format_register_address(str(register))});")
+          consume_pairs.append(f"{label}: LOAD_TEMP({format_register_address(str(register))});")
 
   produce_pairs: list[str] = []
   if isinstance(outputs, (tuple, list)):
@@ -462,14 +462,14 @@ def _build_version2_lines(
       if isinstance(item, (tuple, list)) and len(item) == 2:
         cargo_id, register = item
         if isinstance(cargo_id, int) and isinstance(register, int):
-          label = _format_cargo_id(
+          label = format_cargo_id(
             cargo_id,
             table,
             quoted=False,
             fallback=f"CARGO_0x{cargo_id:02X}",
             missing=missing,
           )
-          produce_pairs.append(f"{label}: LOAD_TEMP({_format_register_address(str(register))});")
+          produce_pairs.append(f"{label}: LOAD_TEMP({format_register_address(str(register))});")
 
   if consume_pairs or produce_pairs:
     if table is None:
@@ -483,7 +483,7 @@ def _build_version2_lines(
     lines.append("    [" + " ".join(consume_pairs) + "],")
     lines.append("    [" + " ".join(produce_pairs) + "]")
     if isinstance(do_again, int):
-      lines.append(f"    , LOAD_TEMP({_format_register_address(str(do_again))}))")
+      lines.append(f"    , LOAD_TEMP({format_register_address(str(do_again))}))")
     else:
       lines.append(")")
   else:
@@ -506,11 +506,11 @@ def generate_industry_production_callback(
   inputs = args.get("inputs", [])
   outputs = args.get("outputs", [])
   do_again = args.get("do_again", 0)
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
 
   if version == 0:
-    consume_pairs, produce_pairs, run_again = _build_version0_pairs(
+    consume_pairs, produce_pairs, run_again = build_version0_pairs(
       inputs,
       outputs,
       do_again,
@@ -520,11 +520,11 @@ def generate_industry_production_callback(
       missing,
     )
     if run_again is not None:
-      return _format_produce_call(callback_name, consume_pairs, produce_pairs, run_again)
-    return _format_produce_call(callback_name, consume_pairs, produce_pairs)
+      return format_produce_call(callback_name, consume_pairs, produce_pairs, run_again)
+    return format_produce_call(callback_name, consume_pairs, produce_pairs)
 
   if version == 1:
-    consume_pairs, produce_pairs, run_again, notes = _build_version1_pairs(
+    consume_pairs, produce_pairs, run_again, notes = build_version1_pairs(
       inputs,
       outputs,
       do_again,
@@ -538,14 +538,14 @@ def generate_industry_production_callback(
       industry_present,
     )
     if notes:
-      return _format_produce_call_with_notes(
+      return format_produce_call_with_notes(
         callback_name,
         consume_pairs,
         produce_pairs,
         run_again,
         notes,
       )
-    return _format_produce_call(
+    return format_produce_call(
       callback_name,
       consume_pairs,
       produce_pairs,
@@ -553,7 +553,7 @@ def generate_industry_production_callback(
     )
 
   if version == 2:
-    lines = _build_version2_lines(
+    lines = build_version2_lines(
       inputs,
       outputs,
       do_again,
@@ -561,8 +561,8 @@ def generate_industry_production_callback(
       table,
       missing,
     )
-    return _mark_generator_comments("\n".join(lines))
+    return mark_generator_comments("\n".join(lines))
 
   lines: list[str] = []
   lines.append(f"// TODO: Unsupported production callback version {version!r}")
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))

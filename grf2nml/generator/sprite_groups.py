@@ -1,11 +1,11 @@
 """GenericSpriteLayout -> vehicle spritegroup generation."""
 
 from ..parser import Node, NodeArguments
-from .comments import _mark_generator_comments
+from .comments import mark_generator_comments
 from .sprite_action1 import (
-  _build_action1_set_index,
-  _is_vehicle_feature,
-  _resolve_action1_set_ids,
+  build_action1_set_index,
+  is_vehicle_feature,
+  resolve_action1_set_ids,
 )
 
 
@@ -32,11 +32,11 @@ def _format_spriteset_list(names: list[str]) -> str:
 
 def generate_generic_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
   args = NodeArguments(node).normalized
-  feature = args.get("feature")
-  if not isinstance(feature, str):
+  feat_feature = args.get("feature")
+  if not isinstance(feat_feature, str):
     return "/// TODO: GenericSpriteLayout has no decodable feature"
-  if not _is_vehicle_feature(feature):
-    return f"/// TODO: GenericSpriteLayout for non-vehicle feature {feature} is not supported"
+  if not is_vehicle_feature(feat_feature):
+    return f"/// TODO: GenericSpriteLayout for non-vehicle feature {feat_feature} is not supported"
 
   ent1 = _parse_set_ids(args.get("ent1"))
   ent2 = _parse_set_ids(args.get("ent2"))
@@ -48,11 +48,11 @@ def generate_generic_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
   except ValueError:
     position = len(all_nodes)
 
-  entries = _build_action1_set_index(all_nodes, before_index=position)
-  loaded, error = _resolve_action1_set_ids(ent1, feature, entries)
+  entries = build_action1_set_index(all_nodes, before_index=position)
+  loaded, error = resolve_action1_set_ids(ent1, feat_feature, entries)
   if error is not None:
     return f"/// TODO: {error}"
-  loading, error = _resolve_action1_set_ids(ent2, feature, entries)
+  loading, error = resolve_action1_set_ids(ent2, feat_feature, entries)
   if error is not None:
     return f"/// TODO: {error}"
 
@@ -68,4 +68,4 @@ def generate_generic_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
     f"  loading: {_format_spriteset_list(loading)};",
     "}",
   ]
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))

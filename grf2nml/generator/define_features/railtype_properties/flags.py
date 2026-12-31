@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...bitmask import _format_bitmask
+from ...bitmask import format_bitmask
 from ...property_specs import (
   EnumConfig,
   PropertyContext,
@@ -41,7 +41,7 @@ def _format_railtype_flags(value: object) -> tuple[str | None, str | None]:
     return None, f"// TODO: Cannot decode railtype_flags: {value!r}"
   if value == 0:
     return "0", None
-  return _format_bitmask(value, RAILTYPE_FLAGS, "railtype_flags", nml_bitmask=True)
+  return format_bitmask(value, RAILTYPE_FLAGS, "railtype_flags", nml_bitmask=True)
 
 
 def _adapt_railtype_flags(

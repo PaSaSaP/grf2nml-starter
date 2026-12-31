@@ -114,7 +114,7 @@ class PropertySpec:
 
 @dataclass(frozen=True)
 class FeatureDefinition:
-  feature: str
+  feat_feature: str
   properties: dict[str, PropertySpec] = field(default_factory=dict)
 
   def get_property(self, property_name: str) -> PropertySpec:
@@ -128,14 +128,14 @@ class DefineRegistry:
   def __init__(self) -> None:
     self._definitions: dict[str, FeatureDefinition] = {}
 
-  def register(self, feature: str, definition: FeatureDefinition) -> None:
-    self._definitions[feature] = definition
+  def register(self, feat_feature: str, definition: FeatureDefinition) -> None:
+    self._definitions[feat_feature] = definition
 
-  def get(self, feature: str) -> FeatureDefinition:
+  def get(self, feat_feature: str) -> FeatureDefinition:
     try:
-      return self._definitions[feature]
+      return self._definitions[feat_feature]
     except KeyError:
-      raise KeyError(f"Unknown feature: {feature}") from None
+      raise KeyError(f"Unknown feature: {feat_feature}") from None
 
-  def has(self, feature: str) -> bool:
-    return feature in self._definitions
+  def has(self, feat_feature: str) -> bool:
+    return feat_feature in self._definitions

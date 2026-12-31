@@ -5,7 +5,7 @@ import unittest
 
 from grf2nml.parser import Node, parse_file
 
-from grf2nml.converter import _explore_produce_256_ticks, convert
+from grf2nml.converter import explore_produce_256_ticks, convert
 from grf2nml.generator import (
   generate_industry_production_callback,
   generate_node,
@@ -1579,7 +1579,7 @@ class Produce256TicksExplorationTests(unittest.TestCase):
     action2_nodes_by_name, action2_by_ref_id = build_action2_maps(nodes)
     action3 = next(node for node in nodes if node.kind == "Action3")
     default = next(keyword.value for keyword in action3.call.keywords if keyword.arg == "default")
-    return _explore_produce_256_ticks(default, action2_nodes_by_name, action2_by_ref_id)
+    return explore_produce_256_ticks(default, action2_nodes_by_name, action2_by_ref_id)
 
   def test_cycle_is_reported_as_problem(self) -> None:
     source = """cb = IndustryProductionCallback(

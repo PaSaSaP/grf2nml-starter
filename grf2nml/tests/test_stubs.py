@@ -168,9 +168,7 @@ class ComputeParametersTests(unittest.TestCase):
 
   def test_numeric_constant_bytes_little_endian_comment(self) -> None:
     """A 4-byte ASCII value keeps byte order and gets the comment."""
-    output = convert_source(
-      "ComputeParameters(target=126, operation=0, source1=255, source2=0, value=b'RAIL')"
-    )
+    output = convert_source("ComputeParameters(target=126, operation=0, source1=255, source2=0, value=b'RAIL')")
     self.assertIn('param[0x7E] = 0x4C494152; /// "RAIL"', output)
 
   def test_numeric_constant_operand_hex(self) -> None:

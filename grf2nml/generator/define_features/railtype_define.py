@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ...cargotable import CargoTable, _coerce_cargo_table
+from ...cargotable import CargoTable, coerce_cargo_table
 from ..property_handlers import get_handler
 from ..property_specs import PropertyContext
 from .railtype_registry import RAILTYPE_REGISTRY
@@ -40,14 +40,14 @@ def _emit_standard_railtype_property(
     lines.append(f"        // TODO: Cannot decode {source_name}: {value!r}")
 
 
-def _generate_railtype_define(
+def generate_railtype_define(
   item_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
   prop_values = dict(props)
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
 

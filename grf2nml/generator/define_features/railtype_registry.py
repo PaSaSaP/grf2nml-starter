@@ -9,7 +9,7 @@ from . import railtype_properties as _rp
 REGISTRY.register(
   "FEAT_RAILTYPES",
   FeatureDefinition(
-    feature="FEAT_RAILTYPES",
+    feat_feature="FEAT_RAILTYPES",
     properties={
       "label": _rp.LABEL_SPEC,
       "toolbar_caption": _rp.TOOLBAR_CAPTION_SPEC,

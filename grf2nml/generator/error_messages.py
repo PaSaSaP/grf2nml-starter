@@ -1,7 +1,7 @@
 """Generowanie instrukcji NML error() dla węzłów ErrorMessage (Action 0B)."""
 
 from ..parser import Node, NodeArguments
-from .comments import generate_stub, _mark_generator_comments
+from .comments import generate_stub, mark_generator_comments
 from .node_args import ErrorMessageArgs
 
 SEVERITY_MAP = {
@@ -136,7 +136,7 @@ def build_error_statement(node: Node) -> str:
   escaped_text = _escape_comment_text(text_str)
   comment = f'// ErrorMessage: lang-id: {lang_hex}, text: "{escaped_text}"'
 
-  return _mark_generator_comments(f"{comment}\nerror({', '.join(error_args)});")
+  return mark_generator_comments(f"{comment}\nerror({', '.join(error_args)});")
 
 
 def generate_error_message(node: Node, all_nodes: list[Node]) -> str:

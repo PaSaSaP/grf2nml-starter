@@ -1,6 +1,6 @@
 """Compute-parameter (GRM) generation helpers moved out of defines.py."""
 
-from .comments import _mark_generator_comments
+from .comments import mark_generator_comments
 from ..parser import Node, NodeArguments
 
 
@@ -100,7 +100,7 @@ def _cp_value_as_int(value) -> int | None:
   return None
 
 
-def _format_cp_value_int(value) -> str | None:
+def format_cp_value_int(value) -> str | None:
   """Format the 'value' data field as a decimal NML integer literal.
 
   Retained for existing importers; new ComputeParameters output uses HEX via
@@ -135,7 +135,7 @@ def _is_cp_value_source(source) -> bool:
   return isinstance(source, int) and not isinstance(source, bool) and source == 0xFF
 
 
-def _format_cp_source_nml(source, value) -> str | None:
+def format_cp_source_nml(source, value) -> str | None:
   """Format a ComputeParameters source field as an NML expression.
 
   Returns the NML expression string, or None if the source cannot be
@@ -164,7 +164,7 @@ def _format_cp_source_nml(source, value) -> str | None:
   return None
 
 
-def _get_cp_data_bytes(value) -> bytes | None:
+def get_cp_data_bytes(value) -> bytes | None:
   """Extract raw data bytes from the 'value' field.
 
   GRF data fields are stored in little-endian byte order.  Integer values
@@ -189,7 +189,7 @@ def _get_cp_data_bytes(value) -> bytes | None:
   return None
 
 
-def _format_grfid(data: bytes) -> str:
+def format_grfid(data: bytes) -> str:
   """Format a 4-byte GRFID as an NML string literal."""
   chars = []
   for b in data:
@@ -200,7 +200,7 @@ def _format_grfid(data: bytes) -> str:
   return '"' + "".join(chars) + '"'
 
 
-def _generate_cp_patch_var(node: Node, target_int: int, var_num: int) -> str:
+def generate_cp_patch_var(node: Node, target_int: int, var_num: int) -> str:
   """Generate NML or TODO for TTDPatch variable read.
 
   When an NML equivalent exists (same patch variable number), generate a
@@ -212,40 +212,40 @@ def _generate_cp_patch_var(node: Node, target_int: int, var_num: int) -> str:
     return f"{target_str} = {nml_var};\n"
 
   var_name = _PATCH_VAR_NAMES.get(var_num, f"unknown variable 0x{var_num:02X}")
-  return _mark_generator_comments(
+  return mark_generator_comments(
     f"// TODO: ComputeParameters (line {node.line}) — "
     f"{target_str} = <TTDPatch variable: {var_name} (var=0x{var_num:02X})>;\n"
     f"// No NML equivalent for TTDPatch patch variable access.\n"
   )
 
 
-def _generate_cp_grm(node: Node, target_int: int, grm_op: int, data: bytes) -> str:
+def generate_cp_grm(node: Node, target_int: int, grm_op: int, data: bytes) -> str:
   """Generate NML or TODO for GRF Resource Management operation."""
   target_str = f"param[0x{target_int:02X}]"
-  feature = data[1] if len(data) >= 2 else 0xFF
+  feat_feature = data[1] if len(data) >= 2 else 0xFF
   count = int.from_bytes(data[2:4], "little") if len(data) >= 4 else 0
   op_name = _GRM_OP_NAMES.get(grm_op, f"unknown op 0x{grm_op:02X}")
 
   # Feature 0x08 (general sprites), Reserve (0x00) → reserve_sprites(count)
-  if feature == 0x08 and grm_op == 0x00:
+  if feat_feature == 0x08 and grm_op == 0x00:
     return f"{target_str} = reserve_sprites({count});\n"
 
-  return _mark_generator_comments(
+  return mark_generator_comments(
     f"// TODO: ComputeParameters (line {node.line}) — "
     f"{target_str} = <GRM operation: {op_name} (0x{grm_op:02X}), "
-    f"feature=0x{feature:02X}, count={count}>;\n"
+    f"feature=0x{feat_feature:02X}, count={count}>;\n"
     f"// No NML equivalent for this GRM operation/feature combination.\n"
   )
 
 
-def _generate_cp_other_grf(node: Node, target_int: int, param_num: int, data: bytes) -> str:
+def generate_cp_other_grf(node: Node, target_int: int, param_num: int, data: bytes) -> str:
   """Generate NML for reading a parameter from another GRF."""
   target_str = f"param[0x{target_int:02X}]"
-  grfid = _format_grfid(data)
+  grfid = format_grfid(data)
   return f"{target_str} = param[{grfid}, 0x{param_num:02X}];\n"
 
 
-def _generate_cp_special_access(node: Node, target_int: int, op_code: int, source1, value) -> str:
+def generate_cp_special_access(node: Node, target_int: int, op_code: int, source1, value) -> str:
   """Generate NML or TODO for special variable access (source2 = 0xFE).
 
   Three cases are distinguished by the data ('value') field:
@@ -255,16 +255,16 @@ def _generate_cp_special_access(node: Node, target_int: int, op_code: int, sourc
   """
   if op_code != 0x00:
     target_str = f"param[0x{target_int:02X}]"
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"{target_str} = <special access with non-assignment operation 0x{op_code:02X}>;\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
 
-  data = _get_cp_data_bytes(value)
+  data = get_cp_data_bytes(value)
   if data is None:
     target_str = f"param[0x{target_int:02X}]"
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"{target_str} = <uninterpretable value field: {value}>;\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
@@ -274,7 +274,7 @@ def _generate_cp_special_access(node: Node, target_int: int, op_code: int, sourc
     src1_int = int(source1)
   except (ValueError, TypeError):
     target_str = f"param[0x{target_int:02X}]"
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"{target_str} = <source1 not an integer: {source1}>;\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
@@ -282,14 +282,14 @@ def _generate_cp_special_access(node: Node, target_int: int, op_code: int, sourc
 
   # Case 1: TTDPatch patch variable read (data == FF FF 00 00)
   if data == b"\xff\xff\x00\x00":
-    return _generate_cp_patch_var(node, target_int, src1_int)
+    return generate_cp_patch_var(node, target_int, src1_int)
 
   # Case 2: GRM operation (data[0] == 0xFF and data[1] in valid features)
   if len(data) >= 2 and data[0] == 0xFF and data[1] in _GRM_FEATURES:
-    return _generate_cp_grm(node, target_int, src1_int, data)
+    return generate_cp_grm(node, target_int, src1_int, data)
 
   # Case 3: Reading parameter from another GRF (data is GRFID)
-  return _generate_cp_other_grf(node, target_int, src1_int, data)
+  return generate_cp_other_grf(node, target_int, src1_int, data)
 
 
 def generate_compute_parameters(node: Node) -> str:
@@ -328,7 +328,7 @@ def generate_compute_parameters(node: Node) -> str:
   if operation is None:
     missing.append("operation")
   if missing:
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"missing required fields: {', '.join(missing)}\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
@@ -338,14 +338,14 @@ def generate_compute_parameters(node: Node) -> str:
     target_int = int(target)
     raw_op = int(operation, 0) if isinstance(operation, str) else int(operation)
   except (ValueError, TypeError):
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"invalid target or operation\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
 
   if not 0 <= target_int <= 0xFF:
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"target out of range: {target_int}\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
@@ -358,7 +358,7 @@ def generate_compute_parameters(node: Node) -> str:
   if effective_if_undefined:
     op_info = _COMPUTE_PARAMETER_OPERATIONS.get(op_code, {"name": f"Unknown operation 0x{op_code:02X}"})
     target_str = f"param[0x{target_int:02X}]"
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"if_conditional=True: NML has no conditional parameter write\n"
       f"{target_str} = <{op_info['name']} (if_undefined=True)>;\n"
@@ -374,13 +374,13 @@ def generate_compute_parameters(node: Node) -> str:
     except (ValueError, TypeError):
       src2_int = None
     if src2_int == 0xFE:
-      return _generate_cp_special_access(node, target_int, op_code, source1, value)
+      return generate_cp_special_access(node, target_int, op_code, source1, value)
 
   # Normal parameter operation
   op_info = _COMPUTE_PARAMETER_OPERATIONS.get(op_code)
   if op_info is None:
     target_str = f"param[0x{target_int:02X}]"
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"unknown operation: 0x{op_code:02X}\n"
       f"// {target_str} = <unknown operation>;\n"
@@ -392,7 +392,7 @@ def generate_compute_parameters(node: Node) -> str:
   if _is_cp_value_source(source1):
     constant = _format_cp_constant(value)
     if constant is None:
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: ComputeParameters (line {node.line}) — "
         f"source1 not representable in NML: {source1}\n"
         f"// {target_str} = <{source1}>;\n"
@@ -400,9 +400,9 @@ def generate_compute_parameters(node: Node) -> str:
       )
     src1_expr, src1_comment = constant
   else:
-    src1_expr = _format_cp_source_nml(source1, value)
+    src1_expr = format_cp_source_nml(source1, value)
     if src1_expr is None:
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: ComputeParameters (line {node.line}) — "
         f"source1 not representable in NML: {source1}\n"
         f"// {target_str} = <{source1}>;\n"
@@ -417,9 +417,9 @@ def generate_compute_parameters(node: Node) -> str:
     return f"{target_str} = {src1_expr};{comment_suffix}\n"
 
   # All other operations require source2.
-  src2_expr = _format_cp_source_nml(source2, value)
+  src2_expr = format_cp_source_nml(source2, value)
   if src2_expr is None:
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: ComputeParameters (line {node.line}) — "
       f"source2 not representable in NML: {source2}\n"
       f"// {target_str} = <{src1_expr} OP {source2}>;\n"
@@ -453,7 +453,7 @@ def generate_compute_parameters(node: Node) -> str:
         if shift == 0:
           return f"{target_str} = {src1_expr};\n"
         if shift > 31 or shift < -31:
-          return _mark_generator_comments(
+          return mark_generator_comments(
             f"// TODO: ComputeParameters (line {node.line}) — "
             f"shift amount out of range (source2={shift}):\n"
             f"// {target_str} = {src1_expr} OP {src2_expr};\n"
@@ -479,7 +479,7 @@ def generate_compute_parameters(node: Node) -> str:
   return f"{target_str} = {src1_expr} {operator} {src2_expr};\n"
 
 
-def _format_grfid(grfid: bytes) -> str:
+def format_grfid(grfid: bytes) -> str:
   """Format GRFID bytes as NML string literal.
 
   ASCII bytes are kept as characters; non-ASCII bytes are escaped as

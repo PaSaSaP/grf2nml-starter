@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Mapping
 
-from ...cargo_define import _format_cargo_id
+from ...cargo_define import format_cargo_id
 from ....cargotable import CargoTable
 from ...property_specs import (
   PropertyContext,
@@ -39,7 +39,7 @@ def _format_house_watched_cargo_types(
       return None, f"// TODO: watched_cargo_types cargo out of range: 0x{cargo_id:04X}"
     fallback = f"CARGO_0x{cargo_id:02X}" if isinstance(cargo_id, int) else "CARGO_0x00"
     labels.append(
-      _format_cargo_id(
+      format_cargo_id(
         cargo_id,
         table,
         quoted=False,
@@ -50,7 +50,7 @@ def _format_house_watched_cargo_types(
   return "[" + ", ".join(labels) + "]", None
 
 
-def _adapt_house_watched_cargo_types(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
+def adapt_house_watched_cargo_types(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   if value is None:
     return PropertyResult(value=None, todo=None)
   formatted, todo = _format_house_watched_cargo_types(value, context.cargo_table, context.missing)
@@ -61,5 +61,5 @@ WATCHED_CARGO_TYPES_SPEC = PropertySpec(
   "watched_cargo_types",
   "watched_cargo_types",
   "special",
-  SpecialConfig(formatter=_adapt_house_watched_cargo_types),
+  SpecialConfig(formatter=adapt_house_watched_cargo_types),
 )

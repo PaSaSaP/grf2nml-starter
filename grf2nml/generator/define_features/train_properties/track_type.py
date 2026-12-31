@@ -20,7 +20,7 @@ _TRACK_TYPE_MAP = {
 }
 
 
-def _format_train_track_type(value: object, is_list: bool = False) -> tuple[str | None, str | None]:
+def format_train_track_type(value: object, is_list: bool = False) -> tuple[str | None, str | None]:
   if is_list:
     if not isinstance(value, (list, tuple)):
       return None, f"// TODO: track_type_list must be a list: {value!r}"
@@ -42,7 +42,7 @@ def _format_train_track_type(value: object, is_list: bool = False) -> tuple[str 
 
 def _adapt_train_track_type(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
   is_list = spec.grf_name == "track_type_list"
-  formatted, todo = _format_train_track_type(value, is_list=is_list)
+  formatted, todo = format_train_track_type(value, is_list=is_list)
   return PropertyResult(value=formatted, todo=todo)
 
 

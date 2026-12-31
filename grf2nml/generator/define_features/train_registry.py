@@ -10,7 +10,7 @@ try:
   REGISTRY.register(
     "FEAT_TRAINS",
     FeatureDefinition(
-      feature="FEAT_TRAINS",
+      feat_feature="FEAT_TRAINS",
       properties={
         # Direct integer properties.
         "reliability_decay": _tp.RELIABILITY_DECAY_SPEC,

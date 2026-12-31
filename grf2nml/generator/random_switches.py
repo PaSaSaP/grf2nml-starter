@@ -8,25 +8,25 @@ from .node_args import RandomSwitchArgs
 from .callback_results import apply_callback_return_codes
 from .callback_resolver import SwitchCallbackContext
 from .loader import CALLBACK_RESOLVER
-from .comments import _feature
-from .expressions import _format_switch_expression
+from .comments import normalize_feature_name
+from .expressions import format_switch_expression
 from .references import resolve_action2_name
-from .switches import _switch_return_value
+from .switches import switch_return_value
 from .switch_modify_sprites import apply_random_switch_modifications
 from .variable_sizes import resolve_size_override_set
 
 
 def _format_random_switch_var(
   value: ast.AST,
-  feature: str,
+  feat_feature: str,
   action2_tables=None,
   variable_index=None,
 ) -> str | None:
   """Format a var() group expression using the switch's own scope."""
 
-  formatted, todo = _format_switch_expression(
+  formatted, todo = format_switch_expression(
     ast.unparse(value),
-    feature,
+    feat_feature,
     variable_index=variable_index,
     action2_tables=action2_tables,
   )
@@ -47,7 +47,7 @@ def _random_switch_return_value(
   value: object,
   nodes_by_name: dict[str, Node] | None = None,
   action2_by_ref_id: dict[int, list[str]] | None = None,
-  feature: str | None = None,
+  feat_feature: str | None = None,
   action2_tables=None,
   variable_index=None,
   object_new_names: dict[str, str] | None = None,
@@ -68,14 +68,14 @@ def _random_switch_return_value(
   if _is_var_expression(value):
     formatted = _format_random_switch_var(
       value,
-      feature or "",
+      feat_feature or "",
       action2_tables=action2_tables,
       variable_index=variable_index,
     )
     if formatted is not None:
       return f"return {formatted};"
     return f"// TODO: Cannot decode random switch group: {ast.unparse(value)}"
-  return_value = _switch_return_value(
+  return_value = switch_return_value(
     value,
     nodes_by_name=nodes_by_name,
     action2_by_ref_id=action2_by_ref_id,
@@ -102,7 +102,7 @@ def generate_random_switch(
   args_node = node_arguments.raw
   args: RandomSwitchArgs = node_arguments.normalized
 
-  feature = _feature(args.get("feature", "UNKNOWN"))
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
 
   scope_value = args.get("scope", "self")
   if isinstance(scope_value, str):
@@ -110,7 +110,7 @@ def generate_random_switch(
   else:
     scope = "SELF"
 
-  original_switch_name = node.name or f"random_switch_{feature.lower()}_{node.line}"
+  original_switch_name = node.name or f"random_switch_{feat_feature.lower()}_{node.line}"
   switch_name = (
     object_new_names.get(original_switch_name, original_switch_name) if object_new_names else original_switch_name
   )
@@ -140,7 +140,7 @@ def generate_random_switch(
         elt,
         nodes_by_name,
         action2_by_ref_id,
-        feature=feature,
+        feat_feature=feat_feature,
         action2_tables=action2_tables,
         variable_index=variable_index,
         object_new_names=object_new_names,
@@ -157,7 +157,7 @@ def generate_random_switch(
     )
     group_entries = [(probability, value) for (probability, _), (_, value) in zip(group_entries, modified_entries)]
 
-  lines = [f"random_switch({feature}, {scope}, {switch_name}{trigger_expr}) {{"]
+  lines = [f"random_switch({feat_feature}, {scope}, {switch_name}{trigger_expr}) {{"]
   for note in todo_notes:
     lines.append(f"    {note}")
 

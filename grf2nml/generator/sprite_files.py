@@ -6,9 +6,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .comments import _mark_generator_comments
+from .comments import mark_generator_comments
 from ..parser import Node, NodeArguments
-from .ast_helpers import _integer_expression, _expression_value, _ast_integer, _signed_byte
+from .ast_helpers import integer_expression, expression_value, ast_integer, signed_byte
 from .constants import GLOBAL_SPRITE_NAMES, SOURCE_ZOOM_LEVELS, SPRITE_PALETTE_NAMES
 
 
@@ -24,11 +24,11 @@ class FileSpriteInfo:
   mask: str | None
 
 
-def _keyword_values(call: ast.Call) -> dict[str, ast.AST]:
+def keyword_values(call: ast.Call) -> dict[str, ast.AST]:
   return {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg is not None}
 
 
-def _sprite_helpers(node, all_nodes):
+def sprite_helpers(node, all_nodes):
   node_index = next(
     (index for index, candidate in enumerate(all_nodes) if candidate is node),
     None,
@@ -46,7 +46,7 @@ def _sprite_helpers(node, all_nodes):
   return helpers
 
 
-def _image_file_paths(nodes):
+def image_file_paths(nodes):
   image_paths = {}
   for node in nodes:
     if node.kind != "ImageFile" or node.name is None or not node.call.args:
@@ -57,7 +57,7 @@ def _image_file_paths(nodes):
   return image_paths
 
 
-def _file_sprite_info(node, image_paths):
+def file_sprite_info(node, image_paths):
   call = node.call
   if len(call.args) < 5:
     return None, ["FileSprite requires an image and four source rectangle values"]
@@ -167,7 +167,7 @@ def _file_sprite_info(node, image_paths):
   return info, warnings
 
 
-def _render_file_sprite(sprite, default_filename):
+def render_file_sprite(sprite, default_filename):
   parts = [
     *sprite.coordinates,
     sprite.xofs,
@@ -182,7 +182,7 @@ def _render_file_sprite(sprite, default_filename):
   return "[" + ", ".join(parts) + "]"
 
 
-def _generate_old_sprite_set(
+def generate_old_sprite_set(
   block_name,
   first_sprite,
   sprites,
@@ -209,7 +209,7 @@ def _generate_old_sprite_set(
     lines.append(f"alternative_sprites({', '.join(parameters)}) {{")
 
   for sprite in sprites:
-    lines.append(f"    {_render_file_sprite(sprite, default_filename)}")
+    lines.append(f"    {render_file_sprite(sprite, default_filename)}")
   lines.append("}")
   return True
 
@@ -303,10 +303,10 @@ def _generate_recolour_replace_old_sprites(
   if file_nodes and len(file_nodes) == total_count and palettes:
     # Every sprite slot has a base FileSprite; the palettes recolour those
     # sprites instead of alternating with them as replacement slots.
-    image_paths = _image_file_paths(all_nodes)
+    image_paths = image_file_paths(all_nodes)
     base_infos: list[FileSpriteInfo] = []
     for source in file_nodes:
-      sprite, warnings = _file_sprite_info(source, image_paths)
+      sprite, warnings = file_sprite_info(source, image_paths)
       if sprite is None or warnings:
         return None
       if sprite.zoom is not None or sprite.bit_depth != "BIT_DEPTH_8BPP":
@@ -339,7 +339,7 @@ def _generate_recolour_replace_old_sprites(
       else:
         lines.append(f"replace({sprite_id}) {{")
       for _ in range(count):
-        lines.append(f"    {_render_file_sprite(base_infos[sprite_slot], default_filename)}")
+        lines.append(f"    {render_file_sprite(base_infos[sprite_slot], default_filename)}")
         sprite_slot += 1
         lines.append(format_recolour_sprite(palette))
       lines.append("}")
@@ -348,7 +348,7 @@ def _generate_recolour_replace_old_sprites(
   if len(ordered) != sum(count for _, count in valid_sets):
     return None
 
-  image_paths = _image_file_paths(all_nodes)
+  image_paths = image_file_paths(all_nodes)
   infos: list[FileSpriteInfo | bytes] = []
   for kind, value in ordered:
     if kind == "palette":
@@ -356,7 +356,7 @@ def _generate_recolour_replace_old_sprites(
       continue
     source = value
     assert isinstance(source, Node)
-    sprite, warnings = _file_sprite_info(source, image_paths)
+    sprite, warnings = file_sprite_info(source, image_paths)
     if sprite is None or warnings:
       return None
     if sprite.zoom is not None or sprite.bit_depth != "BIT_DEPTH_8BPP":
@@ -381,7 +381,7 @@ def _generate_recolour_replace_old_sprites(
       if isinstance(entry, bytes):
         lines.append(format_recolour_sprite(entry))
       else:
-        lines.append(f"    {_render_file_sprite(entry, default_filename)}")
+        lines.append(f"    {render_file_sprite(entry, default_filename)}")
     lines.append("}")
   return "\n".join(lines)
 
@@ -429,13 +429,13 @@ def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
     if recolour_output is not None:
       return recolour_output
 
-  helpers = _sprite_helpers(node, all_nodes)
-  image_paths = _image_file_paths(all_nodes)
+  helpers = sprite_helpers(node, all_nodes)
+  image_paths = image_file_paths(all_nodes)
   zoom_groups = {}
   for helper_index, helper in enumerate(helpers, start=1):
     if helper.kind != "FileSprite":
       continue
-    sprite, warnings = _file_sprite_info(helper, image_paths)
+    sprite, warnings = file_sprite_info(helper, image_paths)
     for warning in warnings:
       lines.append(f"/// TODO: {warning}")
     if sprite is None:
@@ -467,7 +467,7 @@ def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
         "missing replacements were omitted."
       )
     if (
-      _generate_old_sprite_set(
+      generate_old_sprite_set(
         f"old_sprites_{node.line}_{set_index}",
         first_sprite,
         sprite_set,
@@ -496,7 +496,7 @@ def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
           f"/// TODO: Cannot attach alternative sprites for set {set_index} without a complete normal 8bpp replacement."
         )
         continue
-      _generate_old_sprite_set(
+      generate_old_sprite_set(
         f"old_sprites_{node.line}_{set_index}",
         valid_sets[set_index][0],
         sprite_set,
@@ -505,4 +505,4 @@ def generate_replace_old_sprites(node, all_nodes, first_sprite_override=None):
         lines,
       )
 
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))

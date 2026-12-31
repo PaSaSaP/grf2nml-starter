@@ -250,7 +250,7 @@ read_cargotable = load_cargotable
 parse_cargotable_file = load_cargotable
 
 
-def _coerce_cargo_table(
+def coerce_cargo_table(
   cargo_table: CargoTable | Mapping[int, str] | None,
 ) -> CargoTable | None:
   if cargo_table is None:
@@ -275,7 +275,7 @@ def resolve_cargo_label(
   zwraca ``fallback`` bez ostrzeżeń, dzięki czemu tryb bez pliku cargotable
   zachowuje dotychczasowe wyjście.
   """
-  table = _coerce_cargo_table(cargo_table)
+  table = coerce_cargo_table(cargo_table)
   if table is None:
     return fallback, False
   return table.format(cargo_id, quoted=quoted, fallback=fallback)

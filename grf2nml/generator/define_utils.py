@@ -8,7 +8,7 @@ place to avoid duplication of trivial text/NML formatting logic.
 from typing import Any
 
 
-def _format_text_id_placeholder(prefix: str, value: Any) -> str | None:
+def format_text_id_placeholder(prefix: str, value: Any) -> str | None:
   """Formats a text ID placeholder like ``string(STR_PREFIX_0042)``.
 
   Returns None when the value is not a valid int in range [0, 0xFFFE].
@@ -20,7 +20,7 @@ def _format_text_id_placeholder(prefix: str, value: Any) -> str | None:
   return f"string(STR_{prefix}_{value:04X})"
 
 
-def _format_factor_256(value: int) -> str:
+def format_factor_256(value: int) -> str:
   """Formats a 256-scaled factor as an integer or decimal string.
 
   Multiples of 256 are rendered as integers; others as decimals with
@@ -31,7 +31,7 @@ def _format_factor_256(value: int) -> str:
   return f"{value / 256:.4f}".rstrip("0").rstrip(".")
 
 
-def _format_nml_text(text: str | bytes) -> str:
+def format_nml_text(text: str | bytes) -> str:
   """Format text as an NML string literal.
 
   Backslashes and double quotes are escaped; carriage returns are
@@ -64,13 +64,7 @@ def is_ascii_identifier(value: bytes | str) -> bool:
   first = data[0]
   if not (0x41 <= first <= 0x5A or 0x61 <= first <= 0x7A or first == 0x5F):
     return False
-  return all(
-    0x41 <= byte <= 0x5A
-    or 0x61 <= byte <= 0x7A
-    or 0x30 <= byte <= 0x39
-    or byte == 0x5F
-    for byte in data[1:]
-  )
+  return all(0x41 <= byte <= 0x5A or 0x61 <= byte <= 0x7A or 0x30 <= byte <= 0x39 or byte == 0x5F for byte in data[1:])
 
 
 def format_entry_string(value: bytes | str) -> str:
@@ -86,7 +80,7 @@ def format_entry_string(value: bytes | str) -> str:
     try:
       data = value.encode("latin-1")
     except UnicodeEncodeError:
-      return _format_nml_text(value)
+      return format_nml_text(value)
   else:
     data = value
 

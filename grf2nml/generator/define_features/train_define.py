@@ -9,7 +9,7 @@ from typing import Callable, Mapping
 
 from ..property_specs import PropertyContext
 
-from ...cargotable import CargoTable, _coerce_cargo_table
+from ...cargotable import CargoTable, coerce_cargo_table
 from .train_registry import TRAIN_REGISTRY
 from ...project_logging import get_logger
 from ...parser import Node, NodeArguments
@@ -79,9 +79,9 @@ def _emit_introduction_date(
   res = get_handler(spec.handler).format(value, spec, PropertyContext(values=prop_values))
   # The introduction_date formatter needs the is_long flag; use the
   # module-level formatter directly for correct date conversion.
-  from .train_properties.introduction_date import _format_train_introduction_date
+  from .train_properties.introduction_date import format_train_introduction_date
 
-  formatted, todo = _format_train_introduction_date(value, is_long=is_long)
+  formatted, todo = format_train_introduction_date(value, is_long=is_long)
   if formatted is not None:
     lines.append(f"        introduction_date: {formatted};")
   elif todo is not None:
@@ -99,9 +99,9 @@ def _emit_weight(
   weight_high = prop_values.get("weight_high")
   if weight_low is None and weight_high is None:
     return
-  from .train_properties.weight import _format_train_weight
+  from .train_properties.weight import format_train_weight
 
-  formatted, todo = _format_train_weight(weight_low, weight_high)
+  formatted, todo = format_train_weight(weight_low, weight_high)
   if formatted is not None:
     lines.append(f"        weight: {formatted};")
   elif todo is not None:
@@ -119,9 +119,9 @@ def _emit_callback_flags(
   flags_high = prop_values.get("callback_flags_high")
   if flags_low is None and flags_high is None:
     return
-  from .train_properties.callback_flags import _format_train_callback_flags
+  from .train_properties.callback_flags import format_train_callback_flags
 
-  formatted, todo = _format_train_callback_flags(flags_low, flags_high)
+  formatted, todo = format_train_callback_flags(flags_low, flags_high)
   if formatted is not None:
     lines.append(f"        callback_flags: {formatted};")
   elif todo is not None:
@@ -141,9 +141,9 @@ def _emit_track_type(
   is_list = list_value is not None
   if value is None:
     return
-  from .train_properties.track_type import _format_train_track_type
+  from .train_properties.track_type import format_train_track_type
 
-  formatted, todo = _format_train_track_type(value, is_list=is_list)
+  formatted, todo = format_train_track_type(value, is_list=is_list)
   if formatted is not None:
     lines.append(f"        track_type: {formatted};")
   elif todo is not None:
@@ -176,14 +176,14 @@ def _emit_train_properties(
     _emit_standard_train_property(lines, source_name, value, property_context)
 
 
-def _generate_train_define(
+def generate_train_define(
   item_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
   prop_values = dict(props)
-  table = _coerce_cargo_table(cargo_labels)
+  table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
 

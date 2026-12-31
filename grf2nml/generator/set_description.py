@@ -5,7 +5,7 @@ min_compatible_version.
 """
 
 from ..parser import Node, NodeArguments
-from .define_utils import _format_nml_text
+from .define_utils import format_nml_text
 
 
 def generate_set_description(node: Node) -> str:
@@ -14,7 +14,7 @@ def generate_set_description(node: Node) -> str:
   Emits grfid, name, desc, version and min_compatible_version.
   Name and description are emitted as direct text literals.
   """
-  from .defines_compute import _format_grfid
+  from .defines_compute import format_grfid
 
   args = NodeArguments(node).normalized
 
@@ -26,14 +26,14 @@ def generate_set_description(node: Node) -> str:
     return ""
 
   if isinstance(grfid, bytes):
-    grfid_text = _format_grfid(grfid)
+    grfid_text = format_grfid(grfid)
   elif isinstance(grfid, str):
-    grfid_text = _format_nml_text(grfid)
+    grfid_text = format_nml_text(grfid)
   else:
     return ""
 
-  name_text = _format_nml_text(name) if isinstance(name, (str, bytes)) else '""'
-  desc_text = _format_nml_text(description) if isinstance(description, (str, bytes)) else '""'
+  name_text = format_nml_text(name) if isinstance(name, (str, bytes)) else '""'
+  desc_text = format_nml_text(description) if isinstance(description, (str, bytes)) else '""'
 
   lines = [
     "grf {",

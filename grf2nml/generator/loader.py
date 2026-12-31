@@ -9,7 +9,7 @@ generator.  Dane są częścią pakietu, więc generator nie wymaga katalogu
 import ast
 from pathlib import Path
 
-from .ast_helpers import _ast_integer
+from .ast_helpers import ast_integer
 from .callback_resolver import CallbackCandidate, CallbackResolver
 from .constants import ACTION3_FEATURE_NAMES
 
@@ -24,7 +24,7 @@ def _read_data(filename: str) -> str:
     raise RuntimeError(f"Brak pliku z vendored tabelami: {path}") from exc
 
 
-def _load_global_constants() -> tuple[dict[str, int], set[str]]:
+def load_global_constants() -> tuple[dict[str, int], set[str]]:
   source = _read_data("global_constants.py")
   tree = ast.parse(source, filename="global_constants.py")
 
@@ -46,7 +46,7 @@ def _load_global_constants() -> tuple[dict[str, int], set[str]]:
   for key_node, value_node in zip(constants_node.keys, constants_node.values):
     if not isinstance(key_node, ast.Constant) or not isinstance(key_node.value, str):
       continue
-    integer = _ast_integer(value_node)
+    integer = ast_integer(value_node)
     if integer is not None:
       raw_constants[key_node.value] = integer
       numeric_names.add(key_node.value)
@@ -72,7 +72,7 @@ def _load_global_constants() -> tuple[dict[str, int], set[str]]:
   return resolved, numeric_names
 
 
-def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
+def load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
   source = _read_data("action2_variables.py")
   tree = ast.parse(source, filename="action2_variables.py")
 
@@ -111,14 +111,14 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
         if not isinstance(entry_key, str):
           continue
         if entry_key in {"var", "start", "size"}:
-          integer = _ast_integer(entry_value_node)
+          integer = ast_integer(entry_value_node)
           if integer is not None:
             entry[entry_key] = integer
         elif entry_key == "replaced_by":
           if isinstance(entry_value_node, ast.Constant):
             entry[entry_key] = entry_value_node.value
         elif entry_key == "param":
-          integer = _ast_integer(entry_value_node)
+          integer = ast_integer(entry_value_node)
           if integer is not None:
             entry[entry_key] = integer
         elif entry_key in {"param_function", "value_function"}:
@@ -179,18 +179,18 @@ def _load_action2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
     "FEAT_ROADSTOPS": "varact2vars60x_roadstop",
   }
 
-  for feature, table_name in table_by_feature.items():
+  for feat_feature, table_name in table_by_feature.items():
     feature_table = dict(global_table)
     feature_table.update(parse_table(table_name))
-    sixty_table_name = sixty_table_by_feature.get(feature)
+    sixty_table_name = sixty_table_by_feature.get(feat_feature)
     if sixty_table_name:
       feature_table.update(parse_table(sixty_table_name))
-    feature_tables[feature] = feature_table
+    feature_tables[feat_feature] = feature_table
 
   return feature_tables
 
 
-def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
+def load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
   source = _read_data("va2_variables.py")
   tree = ast.parse(source, filename="va2_variables.py")
 
@@ -230,14 +230,14 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
           continue
         entry_key = entry_key_node.value
         if entry_key in {"var", "start", "size"}:
-          integer = _ast_integer(entry_value_node)
+          integer = ast_integer(entry_value_node)
           if integer is not None:
             entry[entry_key] = integer
         elif entry_key == "replaced_by":
           if isinstance(entry_value_node, ast.Constant):
             entry[entry_key] = entry_value_node.value
         elif entry_key == "param":
-          integer = _ast_integer(entry_value_node)
+          integer = ast_integer(entry_value_node)
           if integer is not None:
             entry[entry_key] = integer
         elif entry_key in {"param_function", "value_function"}:
@@ -278,7 +278,7 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
   }
 
 
-def _load_action3_callback_names() -> tuple[
+def load_action3_callback_names() -> tuple[
   dict[str, dict[int, str | None]],
   dict[str, dict[int, list[str]]],
   CallbackResolver,
@@ -291,7 +291,7 @@ def _load_action3_callback_names() -> tuple[
 
   def feature_id(node: ast.AST) -> int | None:
     if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "callbacks":
-      return _ast_integer(node.slice)
+      return ast_integer(node.slice)
     return None
 
   def add_table_entries(target: dict[str, ast.AST], table: ast.AST) -> None:
@@ -352,11 +352,11 @@ def _load_action3_callback_names() -> tuple[
           if key_node.value == "type" and isinstance(value_node, ast.Constant):
             properties[key_node.value] = value_node.value
           elif key_node.value == "num":
-            properties[key_node.value] = _ast_integer(value_node)
+            properties[key_node.value] = ast_integer(value_node)
           elif key_node.value == "var10":
-            properties[key_node.value] = _ast_integer(value_node)
+            properties[key_node.value] = ast_integer(value_node)
           elif key_node.value == "flag_bit":
-            properties[key_node.value] = _ast_integer(value_node)
+            properties[key_node.value] = ast_integer(value_node)
           elif key_node.value == "purchase":
             if isinstance(value_node, ast.Constant):
               properties[key_node.value] = value_node.value
@@ -368,7 +368,7 @@ def _load_action3_callback_names() -> tuple[
           continue
 
         candidate = CallbackCandidate(
-          feature=feature_name,
+          feat_feature=feature_name,
           callback_id=callback_id,
           nml_name=callback_name,
           var10=properties.get("var10"),
@@ -393,8 +393,8 @@ def _load_action3_callback_names() -> tuple[
   return callback_names_by_feature, callback_conflicts, resolver
 
 
-GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES = _load_global_constants()
-ACTION2_VARIABLE_TABLES = _load_action2_variable_tables()
-VA2_VARIABLE_TABLES = _load_va2_variable_tables()
-ACTION3_CALLBACK_NAMES, ACTION3_CALLBACK_CONFLICTS, CALLBACK_RESOLVER = _load_action3_callback_names()
+GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES = load_global_constants()
+ACTION2_VARIABLE_TABLES = load_action2_variable_tables()
+VA2_VARIABLE_TABLES = load_va2_variable_tables()
+ACTION3_CALLBACK_NAMES, ACTION3_CALLBACK_CONFLICTS, CALLBACK_RESOLVER = load_action3_callback_names()
 INDUSTRY_CALLBACK_NAMES = ACTION3_CALLBACK_NAMES.get("FEAT_INDUSTRIES", {})

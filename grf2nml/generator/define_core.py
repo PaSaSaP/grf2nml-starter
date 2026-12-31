@@ -18,10 +18,10 @@ Feature-specific generators live in separate modules:
 import ast
 from collections.abc import Mapping
 
-from ..cargotable import CargoTable, _coerce_cargo_table
-from .ast_helpers import _integer_expression, _expression_value
-from .bitmask import _format_bitmask
-from .comments import _mark_generator_comments, _feature
+from ..cargotable import CargoTable, coerce_cargo_table
+from .ast_helpers import integer_expression, expression_value
+from .bitmask import format_bitmask
+from .comments import mark_generator_comments, normalize_feature_name
 from .constants import (
   BITMASK_PROPERTIES,
   CARGO_ACCEPTANCE_PROPERTIES,
@@ -36,7 +36,7 @@ from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import DefineArgs, DefineMultipleArgs
 from .global_var import generate_global_var
-from .industry_define import _format_animation_info, _decode_tile_acceptance
+from .industry_define import format_animation_info, decode_tile_acceptance
 from .house_define import _OLD_HOUSE_ADDITIONAL_TILES
 
 logger = get_logger("defines")
@@ -47,9 +47,9 @@ logger = get_logger("defines")
 # ---------------------------------------------------------------------------
 
 
-def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
+def define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
   """Parsuje właściwości z węzła AST props na listę par (nazwa, wartość)."""
-  from .industry_define import _parse_layouts
+  from .industry_define import parse_layouts
 
   props_node = NodeArguments(node).raw.get("props")
   if isinstance(props_node, ast.Dict):
@@ -68,13 +68,13 @@ def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
         if isinstance(value_node, ast.Attribute) and value_node.attr in GLOBAL_CONSTANT_NUMBERS:
           value = GLOBAL_CONSTANT_NUMBERS[value_node.attr]
         else:
-          value = _integer_expression(value_node) if key in BITMASK_PROPERTIES or key == "railtype_flags" else None
+          value = integer_expression(value_node) if key in BITMASK_PROPERTIES or key == "railtype_flags" else None
           if value is None:
             if key == "layouts":
-              layouts = _parse_layouts(value_node)
+              layouts = parse_layouts(value_node)
               value = layouts if layouts is not None else ast.unparse(value_node)
             elif key in CARGO_ACCEPTANCE_PROPERTIES and isinstance(value_node, (ast.List, ast.Tuple)):
-              value = tuple(_expression_value(element) for element in value_node.elts)
+              value = tuple(expression_value(element) for element in value_node.elts)
             else:
               value = ast.unparse(value_node)
       properties.append((str(key), value))
@@ -89,21 +89,21 @@ def _define_properties(node: Node, fallback) -> list[tuple[str, object]] | None:
 # ---------------------------------------------------------------------------
 
 
-def _format_item_header(
-  feature: str,
+def format_item_header(
+  feat_feature: str,
   item_name: str,
   item_id: object,
   declared_items: set[tuple[str, str]] | None = None,
 ) -> str:
-  item_key = (feature, str(item_id))
+  item_key = (feat_feature, str(item_id))
   if declared_items is not None:
     if item_key in declared_items:
-      return f"item({feature}, {item_name}) {{"
+      return f"item({feat_feature}, {item_name}) {{"
     declared_items.add(item_key)
-  return f"item({feature}, {item_name}, {item_id}) {{"
+  return f"item({feat_feature}, {item_name}, {item_id}) {{"
 
 
-def _prior_declared_items(
+def prior_declared_items(
   node: Node,
   all_nodes: list[Node],
 ) -> set[tuple[str, str]]:
@@ -113,36 +113,36 @@ def _prior_declared_items(
       break
     if candidate.kind == "Define":
       args: DefineArgs = NodeArguments(candidate).normalized
-      feature = _feature(args.get("feature", "UNKNOWN"))
+      feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
       item_id = args.get("id")
       if item_id is not None:
-        declared.add((feature, str(item_id)))
+        declared.add((feat_feature, str(item_id)))
     elif candidate.kind == "Action3":
       args = NodeArguments(candidate).normalized
-      feature = _feature(args.get("feature", "UNKNOWN"))
+      feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
       ids = args.get("ids", [])
       if isinstance(ids, (list, tuple)):
         for item_id in ids:
           if isinstance(item_id, int) and not isinstance(item_id, bool):
-            declared.add((feature, str(item_id)))
+            declared.add((feat_feature, str(item_id)))
   return declared
 
 
-def _prepare_define(
+def prepare_define(
   node: Node,
   declared_items: set[tuple[str, str]] | None,
   cargo_labels: CargoTable | Mapping[int, str] | None,
 ) -> tuple[str, object, list[tuple[str, object]] | None, CargoTable | None]:
   """Przygotowuje wspólne dane potrzebne do generowania definicji."""
   args: DefineArgs = NodeArguments(node).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
   item_id = args.get("id", "UNKNOWN")
-  props = _define_properties(node, args.get("props", {}))
+  props = define_properties(node, args.get("props", {}))
   if cargo_labels is None and isinstance(declared_items, (CargoTable, Mapping)):
     cargo_labels = declared_items
     declared_items = None
-  table = _coerce_cargo_table(cargo_labels)
-  return feature, item_id, props, table
+  table = coerce_cargo_table(cargo_labels)
+  return feat_feature, item_id, props, table
 
 
 # ---------------------------------------------------------------------------
@@ -150,8 +150,8 @@ def _prepare_define(
 # ---------------------------------------------------------------------------
 
 
-def _dispatch_define_feature(
-  feature: str,
+def dispatch_define_feature(
+  feat_feature: str,
   item_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None,
@@ -165,26 +165,26 @@ def _dispatch_define_feature(
   Zwraca sformatowany wynik lub None gdy feature nie ma dedykowanego
   generatora (obsługiwane jest potem przez ścieżkę ogólną).
   """
-  from .cargo_define import _generate_cargo_define
-  from .house_define import _generate_house_define
-  from .industry_define import _generate_industry_define
-  from .define_features.train_define import _generate_train_define
-  from .define_features.railtype_define import _generate_railtype_define
+  from .cargo_define import generate_cargo_define
+  from .house_define import generate_house_define
+  from .industry_define import generate_industry_define
+  from .define_features.train_define import generate_train_define
+  from .define_features.railtype_define import generate_railtype_define
 
-  if feature == "FEAT_INDUSTRIES":
-    return _generate_industry_define(item_id, props, declared_items, table)
-  if feature == "FEAT_HOUSES":
-    return _generate_house_define(item_id, props, declared_items, table)
-  if feature == "FEAT_TRAINS":
-    return _generate_train_define(item_id, props, declared_items, table)
-  if feature == "FEAT_RAILTYPES":
-    return _generate_railtype_define(item_id, props, declared_items, table)
-  if feature == "FEAT_CARGOS":
-    return _generate_cargo_define(item_id, props, declared_items, table, all_nodes)
+  if feat_feature == "FEAT_INDUSTRIES":
+    return generate_industry_define(item_id, props, declared_items, table)
+  if feat_feature == "FEAT_HOUSES":
+    return generate_house_define(item_id, props, declared_items, table)
+  if feat_feature == "FEAT_TRAINS":
+    return generate_train_define(item_id, props, declared_items, table)
+  if feat_feature == "FEAT_RAILTYPES":
+    return generate_railtype_define(item_id, props, declared_items, table)
+  if feat_feature == "FEAT_CARGOS":
+    return generate_cargo_define(item_id, props, declared_items, table, all_nodes)
 
   # GLOBAL_VAR / FEAT_GLOBAL_VAR — obsługiwane przez global_var.py.
   return generate_global_var(
-    feature,
+    feat_feature,
     item_id,
     props,
     table,
@@ -211,7 +211,7 @@ def _prepare_cargo_acceptance(
   ]
   for index in cargo_property_indices:
     source_name, value = props[index]
-    decoded = _decode_tile_acceptance(value)
+    decoded = decode_tile_acceptance(value)
     if decoded is None:
       cargo_errors[index] = f"// TODO: Cannot decode {source_name} as cargo acceptance"
     else:
@@ -233,7 +233,7 @@ def _format_tile_acceptance_entries(
   missing: list[int],
 ) -> tuple[list[str], bool]:
   """Formats tile_acceptance_list / accepted_cargos into NML entries."""
-  from .cargo_define import _format_cargo_id
+  from .cargo_define import format_cargo_id
 
   entries: list[str] = []
   if isinstance(value, (tuple, list)):
@@ -257,7 +257,7 @@ def _format_tile_acceptance_entries(
         if not isinstance(cargo_id, (int, str)):
           continue
         fallback = f"CARGO_0x{cargo_id:02X}" if isinstance(cargo_id, int) else "CARGO_0x00"
-        cargo_label = _format_cargo_id(
+        cargo_label = format_cargo_id(
           cargo_id,
           table,
           quoted=False,
@@ -274,12 +274,12 @@ def _format_cargo_acceptance_list_entries(
   missing: list[int],
 ) -> list[str]:
   """Formats pre-decoded cargo acceptance pairs into NML entries."""
-  from .cargo_define import _format_cargo_id
+  from .cargo_define import format_cargo_id
 
   entries: list[str] = []
   for cargo_id, amount in cargo_acceptance:
     if isinstance(cargo_id, int) and not isinstance(cargo_id, bool):
-      cargo_label = _format_cargo_id(
+      cargo_label = format_cargo_id(
         cargo_id,
         table,
         quoted=False,
@@ -294,7 +294,7 @@ def _format_cargo_acceptance_list_entries(
 
 def _format_define_properties(
   props: list[tuple[str, object]],
-  feature: str,
+  feat_feature: str,
   table: CargoTable | None,
   cargo_acceptance: list[tuple[object, int]],
   cargo_errors: dict[int, str],
@@ -303,7 +303,7 @@ def _format_define_properties(
 ) -> None:
   """Formats each property of a generic Define into NML lines (appended to `lines`)."""
   for index, (source_name, value) in enumerate(props):
-    if feature == "FEAT_INDUSTRYTILES":
+    if feat_feature == "FEAT_INDUSTRYTILES":
       if source_name == "override_type":
         lines.append(f"        override: {value};")
         continue
@@ -352,7 +352,7 @@ def _format_define_properties(
           lines.append(f"        accepted_cargos: [{cargo_pairs}];")
         continue
       if source_name == "cb_flags":
-        formatted_value, todo = _format_bitmask(
+        formatted_value, todo = format_bitmask(
           value,
           INDUSTRY_TILE_CALLBACK_FLAGS,
           source_name,
@@ -364,7 +364,7 @@ def _format_define_properties(
         )
         continue
       if source_name == "anim_info":
-        animation_info, todo = _format_animation_info(value)
+        animation_info, todo = format_animation_info(value)
         if todo is not None:
           lines.append(f"        {todo}")
         if animation_info is not None:
@@ -375,7 +375,7 @@ def _format_define_properties(
     if target_name is None:
       lines.append(f"        // TODO: Unsupported property {source_name!r}: {value!r}")
       continue
-    if feature == "FEAT_INDUSTRYTILES" and source_name in BITMASK_PROPERTIES:
+    if feat_feature == "FEAT_INDUSTRYTILES" and source_name in BITMASK_PROPERTIES:
       named_flags = ()
       if source_name == "land_shape_flags":
         named_flags = LAND_SHAPE_FLAGS
@@ -383,7 +383,7 @@ def _format_define_properties(
         named_flags = INDUSTRY_TILE_SPECIAL_FLAGS
       elif source_name == "cb25_triggers":
         named_flags = INDUSTRY_TILE_ANIMATION_TRIGGERS
-      formatted_value, todo = _format_bitmask(
+      formatted_value, todo = format_bitmask(
         value,
         named_flags,
         source_name,
@@ -408,17 +408,17 @@ def generate_define(
   modify_sprites: list[dict] | None = None,
 ) -> str:
   """Generate NML for a single Define (Action 0)."""
-  feature, item_id, props, table = _prepare_define(node, declared_items, cargo_labels)
+  feat_feature, item_id, props, table = prepare_define(node, declared_items, cargo_labels)
 
-  logger.debug("Define %s (%s): %d properties", item_id, feature, len(props) if props else 0)
+  logger.debug("Define %s (%s): %d properties", item_id, feat_feature, len(props) if props else 0)
 
   if props is None:
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: Cannot parse Define properties (line {node.line})\n// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
 
-  dispatched = _dispatch_define_feature(
-    feature,
+  dispatched = dispatch_define_feature(
+    feat_feature,
     item_id,
     props,
     declared_items,
@@ -428,28 +428,28 @@ def generate_define(
     modify_sprites=modify_sprites,
   )
   if dispatched is not None:
-    return _mark_generator_comments(dispatched)
+    return mark_generator_comments(dispatched)
 
-  if feature == "FEAT_INDUSTRYTILES":
+  if feat_feature == "FEAT_INDUSTRYTILES":
     item_name = f"industry_tile_{item_id}"
   else:
     item_name = f"item_{str(item_id).replace('-', '_')}"
 
   lines = [
-    _format_item_header(feature, item_name, item_id, declared_items),
+    format_item_header(feat_feature, item_name, item_id, declared_items),
     "    property {",
   ]
 
-  if feature == "FEAT_INDUSTRYTILES":
+  if feat_feature == "FEAT_INDUSTRYTILES":
     props = sorted(props, key=lambda prop: prop[0] != "substitute_type")
 
   cargo_acceptance, cargo_errors, _indices, first_cargo_property = _prepare_cargo_acceptance(props, table)
 
-  _format_define_properties(props, feature, table, cargo_acceptance, cargo_errors, first_cargo_property, lines)
+  _format_define_properties(props, feat_feature, table, cargo_acceptance, cargo_errors, first_cargo_property, lines)
 
   lines.extend(["    }", "}"])
 
-  return _mark_generator_comments("\n".join(lines))
+  return mark_generator_comments("\n".join(lines))
 
 
 # ---------------------------------------------------------------------------
@@ -459,7 +459,7 @@ def generate_define(
 
 def _expand_define_multiple_non_global(
   node: Node,
-  feature: str,
+  feat_feature: str,
   raw_feature: object,
   first_id: int,
   count: int,
@@ -486,7 +486,7 @@ def _expand_define_multiple_non_global(
     item_props_str = "{" + ", ".join(item_props_parts) + "}"
     # For FEAT_HOUSES, skip records whose substitute is an additional
     # tile of a multi-tile house (per old_houses mapping).
-    if feature == "FEAT_HOUSES":
+    if feat_feature == "FEAT_HOUSES":
       _skip = False
       for key_node, value_node in zip(props_node.keys, props_node.values):
         if key_node is not None:
@@ -532,7 +532,7 @@ def generate_define_multiple(
   cargotable block; GLOBAL_VAR with basecost generates a basecost block.
   """
   args: DefineMultipleArgs = NodeArguments(node).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
   raw_feature = args.get("feature", "UNKNOWN")
   first_id = args.get("first_id")
   count = args.get("count")
@@ -541,7 +541,7 @@ def generate_define_multiple(
 
   props_node = NodeArguments(node).raw.get("props")
   if not isinstance(props_node, _ast.Dict):
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: DefineMultiple has invalid props (line {node.line})\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
@@ -549,7 +549,7 @@ def generate_define_multiple(
   # Validate that every property value is a list/tuple of the right length.
   for key_node, value_node in zip(props_node.keys, props_node.values):
     if not isinstance(value_node, (_ast.List, _ast.Tuple)):
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: DefineMultiple property has invalid value "
         f"(line {node.line})\n"
         f"// {node.source.replace(chr(10), chr(10) + '// ')}"
@@ -559,19 +559,19 @@ def generate_define_multiple(
       key_value = _ast.literal_eval(key_node) if key_node is not None else "**"
     except (ValueError, TypeError):
       key_value = key
-    if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value in {"cargo_table", "railtype_table"}:
+    if feat_feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value in {"cargo_table", "railtype_table"}:
       # cargo_table length is unrelated to count; railtype_table length must
       # equal count.  Both are validated in their handlers below.
       continue
     if len(value_node.elts) != count:
-      return _mark_generator_comments(
+      return mark_generator_comments(
         f"// TODO: DefineMultiple property {key} has invalid length "
         f"(line {node.line})\n"
         f"// {node.source.replace(chr(10), chr(10) + '// ')}"
       )
 
   # GLOBAL_VAR: cargo_table builds a single shared cargotable block.
-  if feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+  if feat_feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
     cargo_table_elts: list[_ast.expr] | None = None
     for key_node, value_node in zip(props_node.keys, props_node.values):
       if key_node is None:
@@ -590,12 +590,12 @@ def generate_define_multiple(
         try:
           entries.append(_ast.literal_eval(elt))
         except (ValueError, TypeError):
-          return _mark_generator_comments(
+          return mark_generator_comments(
             f"// TODO: DefineMultiple GLOBAL_VAR cargo_table (line {node.line}) has unsupported entry at index {index}"
           )
-      from .global_var import _build_cargotable_block
+      from .global_var import build_cargotable_block
 
-      return _build_cargotable_block(entries)
+      return build_cargotable_block(entries)
 
     # GLOBAL_VAR with railtype_table: emit a static railtypetable block.
     # The labels are the table entries; ModifySprites is mapped with the
@@ -614,15 +614,15 @@ def generate_define_multiple(
         break
     if railtype_elts is not None:
       if not (isinstance(first_id, int) and not isinstance(first_id, bool)):
-        return _mark_generator_comments(
+        return mark_generator_comments(
           f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has invalid first_id"
         )
       if not (isinstance(count, int) and not isinstance(count, bool)) or count <= 0:
-        return _mark_generator_comments(
+        return mark_generator_comments(
           f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has invalid count"
         )
       if len(railtype_elts) != count:
-        return _mark_generator_comments(
+        return mark_generator_comments(
           f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has invalid length"
         )
       entries: list[bytes | str] = []
@@ -630,11 +630,11 @@ def generate_define_multiple(
         try:
           value = _ast.literal_eval(elt)
         except (ValueError, TypeError):
-          return _mark_generator_comments(
+          return mark_generator_comments(
             f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has unsupported entry at index {index}"
           )
         if not isinstance(value, (bytes, str)) or isinstance(value, bool):
-          return _mark_generator_comments(
+          return mark_generator_comments(
             f"// TODO: DefineMultiple GLOBAL_VAR railtype_table (line {node.line}) has unsupported entry at index {index}"
           )
         entries.append(value)
@@ -661,16 +661,16 @@ def generate_define_multiple(
 
   # Non-global features: expand into ordinary Define calls.
   if not isinstance(first_id, int) or isinstance(first_id, bool):
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: DefineMultiple has invalid first_id (line {node.line})\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
   if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-    return _mark_generator_comments(
+    return mark_generator_comments(
       f"// TODO: DefineMultiple has invalid count (line {node.line})\n"
       f"// {node.source.replace(chr(10), chr(10) + '// ')}"
     )
 
   return _expand_define_multiple_non_global(
-    node, feature, raw_feature, first_id, count, props_node, declared_items, cargo_labels, all_nodes
+    node, feat_feature, raw_feature, first_id, count, props_node, declared_items, cargo_labels, all_nodes
   )

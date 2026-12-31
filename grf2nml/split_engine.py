@@ -13,13 +13,13 @@ from pathlib import Path
 from .generator import generate_node
 from .generator.action3 import (
   HouseGraphicsConflictError,
-  _action3_dispatcher,
-  _build_house_master_block,
-  _feature,
-  _generate_action3_impl,
-  _iter_reference_edges,
-  _parse_eval,
-  _reference_targets_in_ast,
+  action3_dispatcher,
+  build_house_master_block,
+  normalize_feature_name,
+  generate_action3_impl,
+  iter_reference_edges,
+  parse_eval,
+  reference_targets_in_ast,
 )
 from .generator.inputs import Action3Inputs
 from .generator.node_args import Action3Args, DefineMultipleArgs
@@ -27,16 +27,16 @@ from .generator.node_context import MutationContext, ResolutionContext
 from .generator.references import (
   resolve_action2_name,
 )
-from .generator.sprite_action1 import _action1_counts
+from .generator.sprite_action1 import action1_counts
 from .parser import Node, NodeArguments
 from .project_logging import get_logger
 from .split_context import (
   SplitContext,
   SplitElement,
-  _house_owner,
-  _industry_owner,
-  _industry_tile_owner,
-  _owner_category,
+  house_owner,
+  industry_owner,
+  industry_tile_owner,
+  owner_category,
 )
 
 
@@ -103,7 +103,7 @@ def build_elements(
 
     if kind == "Define":
       args = NodeArguments(node).normalized
-      feature = _feature(args.get("feature", "UNKNOWN"))
+      feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
       item_id = args.get("id")
       if isinstance(item_id, int) and not isinstance(item_id, bool):
         add(
@@ -112,11 +112,11 @@ def build_elements(
           sub_id=item_id,
           category=(
             "house"
-            if feature == "FEAT_HOUSES"
+            if feat_feature == "FEAT_HOUSES"
             else "industry"
-            if feature == "FEAT_INDUSTRIES"
+            if feat_feature == "FEAT_INDUSTRIES"
             else "industry_tile"
-            if feature == "FEAT_INDUSTRYTILES"
+            if feat_feature == "FEAT_INDUSTRYTILES"
             else None
           ),
         )
@@ -124,7 +124,7 @@ def build_elements(
 
     if kind == "DefineMultiple":
       dm_args: DefineMultipleArgs = NodeArguments(node).normalized
-      feature = _feature(dm_args.get("feature", "UNKNOWN"))
+      feat_feature = normalize_feature_name(dm_args.get("feature", "UNKNOWN"))
       item_id = dm_args.get("first_id")
       if isinstance(item_id, int) and not isinstance(item_id, bool):
         add(
@@ -133,11 +133,11 @@ def build_elements(
           sub_id=item_id,
           category=(
             "house"
-            if feature == "FEAT_HOUSES"
+            if feat_feature == "FEAT_HOUSES"
             else "industry"
-            if feature == "FEAT_INDUSTRIES"
+            if feat_feature == "FEAT_INDUSTRIES"
             else "industry_tile"
-            if feature == "FEAT_INDUSTRYTILES"
+            if feat_feature == "FEAT_INDUSTRYTILES"
             else None
           ),
         )
@@ -145,11 +145,11 @@ def build_elements(
 
     if kind == "Action3":
       a3_args: Action3Args = NodeArguments(node).normalized
-      feature = _feature(a3_args.get("feature", "UNKNOWN"))
+      feat_feature = normalize_feature_name(a3_args.get("feature", "UNKNOWN"))
       ids = a3_args.get("ids", [])
       if not isinstance(ids, (list, tuple)):
         continue
-      if feature == "FEAT_HOUSES":
+      if feat_feature == "FEAT_HOUSES":
         masters: list[int] = []
         for item_id in ids:
           if not isinstance(item_id, int) or isinstance(item_id, bool):
@@ -164,13 +164,17 @@ def build_elements(
           if not isinstance(item_id, int) or isinstance(item_id, bool):
             continue
           category = (
-            "industry" if feature == "FEAT_INDUSTRIES" else "industry_tile" if feature == "FEAT_INDUSTRYTILES" else None
+            "industry"
+            if feat_feature == "FEAT_INDUSTRIES"
+            else "industry_tile"
+            if feat_feature == "FEAT_INDUSTRYTILES"
+            else None
           )
           kind_name = (
             "industry"
-            if feature == "FEAT_INDUSTRIES"
+            if feat_feature == "FEAT_INDUSTRIES"
             else "industry_tile"
-            if feature == "FEAT_INDUSTRYTILES"
+            if feat_feature == "FEAT_INDUSTRYTILES"
             else "action3"
           )
           add(kind_name, node, sub_id=item_id, category=category)
@@ -245,8 +249,8 @@ def _action3_deps(
   """Zwraca nazwy węzłów od których zależy Action3 (cele callbacków)."""
   deps: set[str] = set()
   args = NodeArguments(node).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
-  dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+  dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
 
   if dispatcher is None:
     default_node = NodeArguments(node).raw.get("default")
@@ -365,7 +369,7 @@ def _reference_edge_deps(
 ) -> set[str]:
   """Zależności switch/layout: cele z iteracji krawędzi referencji."""
   deps: set[str] = set()
-  for target_name in _iter_reference_edges(element.node, ctx.nodes_by_name, nodes_by_ref_id, include_code=True):
+  for target_name in iter_reference_edges(element.node, ctx.nodes_by_name, nodes_by_ref_id, include_code=True):
     if target_name is None:
       continue
     deps.update(resolve_to_element_ids(target_name))
@@ -383,16 +387,16 @@ def _sprite_ref_to_action1_deps(
   deps: set[str] = set()
   node = element.node
   args = NodeArguments(node).normalized
-  feature = _feature(args.get("feature", "UNKNOWN"))
-  feature_str = feature if feature != "UNKNOWN" else None
+  feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+  feature_str = feat_feature if feat_feature != "UNKNOWN" else None
   for sprite_field in ("ground", "terrain", "building", "buildings", "childsprite"):
     sprite_value = args.get(sprite_field)
     if sprite_value is None:
       continue
     if isinstance(sprite_value, str):
-      sprite_value = _parse_eval(sprite_value)
+      sprite_value = parse_eval(sprite_value)
     elif isinstance(sprite_value, (dict, list)):
-      sprite_value = _parse_eval(repr(sprite_value))
+      sprite_value = parse_eval(repr(sprite_value))
     if sprite_value is None:
       continue
     # Normalizacja: buildings to lista słowników; pozostałe pojedyncze wartości.
@@ -406,7 +410,7 @@ def _sprite_ref_to_action1_deps(
             sprite_val = value_node
             break
       # Nazwane referencje (np. house_11_sprites(0))
-      for target_name in _reference_targets_in_ast(sprite_item, ctx.nodes_by_name, nodes_by_ref_id):
+      for target_name in reference_targets_in_ast(sprite_item, ctx.nodes_by_name, nodes_by_ref_id):
         deps.update(resolve_to_element_ids(target_name))
       # SpriteRef(id=N, is_global=False) -> Action1
       refs_to_resolve: list[ast.AST] = []
@@ -441,16 +445,16 @@ def _sprite_ref_to_action1_deps(
             continue
           try:
             c_args = NodeArguments(candidate).normalized
-            c_feature = _feature(c_args.get("feature", "UNKNOWN"))
+            c_feature = normalize_feature_name(c_args.get("feature", "UNKNOWN"))
           except Exception:
             continue
           if candidate.line >= layout_line:
             continue
           c_args = NodeArguments(candidate).normalized
-          c_feature = _feature(c_args.get("feature", "UNKNOWN"))
+          c_feature = normalize_feature_name(c_args.get("feature", "UNKNOWN"))
           if feature_str is not None and c_feature != feature_str:
             continue
-          counts = _action1_counts(candidate)
+          counts = action1_counts(candidate)
           if counts is None:
             continue
           set_count, _sprite_count = counts
@@ -483,7 +487,7 @@ def _sprite_ref_to_action1_deps(
   return deps
 
 
-def _build_element_id_index(
+def build_element_id_index(
   elements: list[SplitElement],
 ) -> dict[str, list]:
   """Map: nazwa węzła -> id elementów generowanych przez ten węzeł."""
@@ -499,7 +503,7 @@ def compute_dependencies(
   ctx: SplitContext,
 ) -> None:
   """Uzupełnia pole ``deps`` każdego elementu na podstawie struktury pośredniej."""
-  node_name_to_element_ids = _build_element_id_index(elements)
+  node_name_to_element_ids = build_element_id_index(elements)
 
   def resolve_to_element_ids(target_name: str) -> list:
     return node_name_to_element_ids.get(target_name, [])
@@ -542,28 +546,28 @@ def assign_initial_owners(elements: list[SplitElement]) -> None:
   for element in elements:
     if element.kind == "define":
       args = NodeArguments(element.node).normalized
-      feature = _feature(args.get("feature", "UNKNOWN"))
+      feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
       item_id = element.sub_id
       if item_id is None:
         continue
-      if feature == "FEAT_HOUSES":
-        element.owners.add(_house_owner(item_id))
-      elif feature == "FEAT_INDUSTRIES":
-        element.owners.add(_industry_owner(item_id))
-      elif feature == "FEAT_INDUSTRYTILES":
-        element.owners.add(_industry_tile_owner(item_id))
+      if feat_feature == "FEAT_HOUSES":
+        element.owners.add(house_owner(item_id))
+      elif feat_feature == "FEAT_INDUSTRIES":
+        element.owners.add(industry_owner(item_id))
+      elif feat_feature == "FEAT_INDUSTRYTILES":
+        element.owners.add(industry_tile_owner(item_id))
 
     elif element.kind == "house_graphics":
       master_id = element.sub_id
       if master_id is not None:
-        element.owners.add(_house_owner(master_id))
+        element.owners.add(house_owner(master_id))
 
     elif element.kind in {"industry", "industry_tile"}:
       if element.sub_id is not None:
         if element.kind == "industry":
-          element.owners.add(_industry_owner(element.sub_id))
+          element.owners.add(industry_owner(element.sub_id))
         else:
-          element.owners.add(_industry_tile_owner(element.sub_id))
+          element.owners.add(industry_tile_owner(element.sub_id))
 
 
 def propagate_owners(elements: list[SplitElement]) -> None:
@@ -599,13 +603,13 @@ def propagate_owners(elements: list[SplitElement]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _file_for_owners(owners: set[str]) -> str:
+def file_for_owners(owners: set[str]) -> str:
   """Zwraca nazwę pliku docelowego dla zbioru właścicieli."""
   if not owners:
     return "shared.pnml"
   if len(owners) == 1:
     return f"{next(iter(owners))}.pnml"
-  categories = {_owner_category(o) for o in owners}
+  categories = {owner_category(o) for o in owners}
   categories.discard(None)
   if len(categories) == 1:
     return f"shared_{next(iter(categories))}.pnml"
@@ -616,7 +620,7 @@ def classify_to_files(elements: list[SplitElement]) -> dict[str, list[SplitEleme
   """Przypisuje elementy do plików na podstawie właścicieli."""
   file_assignments: dict[str, list[SplitElement]] = defaultdict(list)
   for element in elements:
-    target_file = _file_for_owners(element.owners)
+    target_file = file_for_owners(element.owners)
     file_assignments[target_file].append(element)
   return dict(file_assignments)
 
@@ -626,7 +630,7 @@ def classify_to_files(elements: list[SplitElement]) -> dict[str, list[SplitEleme
 # ---------------------------------------------------------------------------
 
 
-def _topological_sort(
+def topological_sort(
   elements: list[SplitElement],
   by_id: dict[str, SplitElement],
   node_order: dict[int, int],
@@ -660,7 +664,7 @@ def _topological_sort(
   return result
 
 
-def _generate_element_content(
+def generate_element_content(
   element: SplitElement,
   ctx: SplitContext,
   declared_items: set,
@@ -705,7 +709,7 @@ def _generate_element_content(
       ctx.house_graphics_data if ctx.house_graphics_data is not None else ({}, {}, None)
     )
     try:
-      result = _build_house_master_block(
+      result = build_house_master_block(
         master_id,
         entries,
         slave_map,
@@ -739,7 +743,7 @@ def _generate_element_content(
         mutation=mutation,
         only_item_id=element.sub_id,
       )
-      return _generate_action3_impl(inputs)
+      return generate_action3_impl(inputs)
 
   return generate_node(
     node,
@@ -774,12 +778,12 @@ def generate_file_content(
   by_id: dict[str, SplitElement] = {e.id: e for e in elements}
   node_order: dict[int, int] = {id(node): i for i, node in enumerate(ctx.all_nodes)}
 
-  ordered = _topological_sort(elements, by_id, node_order)
+  ordered = topological_sort(elements, by_id, node_order)
 
   declared_items: set = set()
   chunks: list = []
   for element in ordered:
-    chunk = _generate_element_content(element, ctx, declared_items)
+    chunk = generate_element_content(element, ctx, declared_items)
     if chunk:
       chunks.append(chunk)
 
@@ -801,7 +805,7 @@ _FILE_ORDER = [
 ]
 
 
-def _object_file_sort_key(filename: str) -> tuple[int, int, str]:
+def object_file_sort_key(filename: str) -> tuple[int, int, str]:
   """Klucz sortowania dla plików obiektowych (deterministyczny)."""
   name = filename.removesuffix(".pnml")
   if name.startswith("house_"):
@@ -833,7 +837,7 @@ def generate_all_pnml(file_contents: dict[str, str]) -> str:
 
   object_files = sorted(
     (f for f in file_contents if f not in _FILE_ORDER),
-    key=_object_file_sort_key,
+    key=object_file_sort_key,
   )
   for fname in object_files:
     lines.append(f'#include "{fname}"')
