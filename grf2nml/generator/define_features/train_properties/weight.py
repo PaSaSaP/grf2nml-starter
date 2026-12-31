@@ -22,7 +22,7 @@ def format_train_weight(weight_low: object, weight_high: object) -> tuple[str | 
   low = weight_low if isinstance(weight_low, int) and not isinstance(weight_low, bool) else 0
   high = weight_high if isinstance(weight_high, int) and not isinstance(weight_high, bool) else 0
   weight = high * 256 + low
-  if not 0 <= weight <= 1279:
+  if not 0 <= weight <= 0xFFFF:
     return None, f"// TODO: Weight out of range: {weight}"
   return str(weight), None
 

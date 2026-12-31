@@ -163,8 +163,6 @@ def _emit_train_properties(
   """Emit TRAIN properties in source order, grouping multi-source properties."""
   emitted: set[str] = set()
   for source_name, value in prop_values.items():
-    if source_name in suppressed_sources:
-      continue
     groups = source_to_groups.get(source_name)
     if groups is not None:
       for group_key in groups:
@@ -172,6 +170,8 @@ def _emit_train_properties(
           continue
         lines.extend(group_lines.get(group_key, ()))
         emitted.add(group_key)
+      continue
+    if source_name in suppressed_sources:
       continue
     _emit_standard_train_property(lines, source_name, value, property_context)
 
