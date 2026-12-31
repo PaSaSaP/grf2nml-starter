@@ -340,19 +340,3 @@ def decode_action2_parameter(
 
 
 # Re-export for convenience (kept as a single public surface).
-__all__ = [
-  "_ast_integer",
-  "_decode_action2_parameter",
-  "_expression_value",
-  "_find_call_end",
-  "_format_register_address",
-  "_integer_expression",
-  "_known_expression_bitmask",
-  "_literal_integer",
-  "_matching_delimiter",
-  "_parse_integer_literal",
-  "_parse_packed_tile_offset",
-  "_signed_byte",
-  "_split_expression_arguments",
-  "_split_top_level_operator",
-]
