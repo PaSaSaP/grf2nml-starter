@@ -32,6 +32,7 @@ from .action3_analysis import (
   _action3_dispatcher,
   _build_object_new_names,
   _callback_name_for_feature,
+  _callback_name_resolution_diagnostic,
   _collect_boundary_info,
   _collect_contexts_by_node,
   _collect_object_callback_names,
@@ -158,7 +159,10 @@ def _generate_feature_action3(
           continue
         callback_name = callback_names.get(callback_id)
         if callback_name is None:
-          lines.append(f"        // TODO: No unique NML callback name for {feature} callback ID 0x{callback_id:X}")
+          lines.append(
+            f"        // TODO: No unique NML callback name for {feature} callback ID 0x{callback_id:X}: "
+            f"{_callback_name_resolution_diagnostic(feature, callback_id)}"
+          )
           continue
         callback_target = _action3_target(
           target_node,
@@ -257,7 +261,8 @@ def _build_per_id_entries(
         per_id.append(
           (
             "__comment__",
-            f"// TODO: No unique NML callback name for {feature} callback ID 0x{callback_id:X}",
+            f"// TODO: No unique NML callback name for {feature} callback ID 0x{callback_id:X}: "
+            f"{_callback_name_resolution_diagnostic(feature, callback_id)}",
           )
         )
         continue
@@ -773,7 +778,10 @@ def _generate_action3_impl(inputs) -> str:
           continue
         callback_name = _callback_name_for_feature(feature, callback_id)
         if callback_name is None:
-          lines.append(f"        // TODO: No unique NML callback name for industry callback ID 0x{callback_id:X}")
+          lines.append(
+            f"        // TODO: No unique NML callback name for industry callback ID 0x{callback_id:X}: "
+            f"{_callback_name_resolution_diagnostic(feature, callback_id)}"
+          )
           continue
         target = _action3_target(
           target_node,

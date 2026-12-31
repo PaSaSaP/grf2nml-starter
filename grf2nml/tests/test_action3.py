@@ -512,6 +512,48 @@ class CallbackFeatureScopingTests(unittest.TestCase):
     self.assertNotIn("No unique NML callback name", output)
 
 
+class CallbackDiagnosticTests(unittest.TestCase):
+  """Brak jednoznacznej nazwy ma konkretną przyczynę (konflikt wewnątrz feature), nie z ID z innego feature."""
+
+  def _train_action3_source(self, callback_id: int) -> str:
+    return (
+      f"ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, "
+      f"code='current_callback', ranges={{{callback_id}: CB(1)}}, default=CB(0))\n"
+      "Action3(feature=TRAIN, ids=[1], maps={}, default=ref_240_1)\n"
+    )
+
+  def test_train_0x2D_conflict_lists_colour_mapping_names(self) -> None:
+    output = convert_source(self._train_action3_source(0x2D))
+    self.assertIn(
+      "// TODO: No unique NML callback name for FEAT_TRAINS callback ID 0x2D: "
+      "callback in FEAT_TRAINS maps to multiple NML names "
+      "(colour_mapping, purchase_colour_mapping)",
+      output,
+    )
+    self.assertNotIn("callback is not defined for feature FEAT_TRAINS", output)
+
+  def test_train_0x36_conflict_lists_all_vehicle_names(self) -> None:
+    output = convert_source(self._train_action3_source(0x36))
+    self.assertIn("0x36", output)
+    self.assertIn("maps to multiple NML names", output)
+    # Konkretne nazwy z konfliktu odróżnianych przez var10/flag_bit.
+    for name in ("loading_speed", "length", "speed", "weight", "tractive_effort_coefficient"):
+      self.assertIn(name, output)
+    self.assertIn("distinguished by var10/flag_bit", output)
+    self.assertNotIn("callback is not defined for feature FEAT_TRAINS", output)
+
+  def test_same_id_in_other_feature_does_not_change_train_diagnostic(self) -> None:
+    # Dodanie HOUSE z tym samym ID nie może zmienić diagnostyki TRAIN —
+    # przestrzeń nazw jest per feature.
+    output = convert_source(
+      self._train_action3_source(0x36)
+      + "ref_house_241_1 = Switch(feature=HOUSE, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(0))\n"
+    )
+    train_line = next(line for line in output.splitlines() if "FEAT_TRAINS callback ID 0x36" in line)
+    self.assertIn("maps to multiple NML names", train_line)
+    self.assertIn("FEAT_TRAINS", train_line)
+
+
 class DirectReturnValueConversionTests(unittest.TestCase):
   """Bezpośrednie return <liczba> w Action3 są konwertowane na nazwane stałe."""
 

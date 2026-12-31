@@ -6,7 +6,7 @@ import re
 from .ast_helpers import _ast_integer
 from .comments import _feature
 from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
-from .loader import ACTION3_CALLBACK_NAMES
+from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import _switch_range_bounds
 from ..project_logging import get_logger
@@ -352,6 +352,23 @@ def _callback_name_for_feature(feature: str, callback_id: int) -> str | None:
   dowolnie wybierać jedną nazwę.
   """
   return ACTION3_CALLBACK_NAMES.get(feature, {}).get(callback_id)
+
+
+def _callback_name_resolution_diagnostic(feature: str, callback_id: int) -> str:
+  """Konkretna przyczyna braku jednoznacznej nazwy dla (feature, callback_id).
+
+  Zwraca None, gdy nazwa jest jednoznaczna lub callback nie istnieje w feature;
+  inaczej opisuje rzeczywisty konflikt (lista nazw NML w konflikcie). Przestrzeń
+  nazw jest per feature, więc ten sam ID w innym feature nie tworzy konfliktu.
+  """
+  names = ACTION3_CALLBACK_CONFLICTS.get(feature, {}).get(callback_id)
+  if names:
+    return (
+      f"callback in {feature} maps to multiple NML names "
+      f"({', '.join(names)}), distinguished by var10/flag_bit, so a dispatcher "
+      f"range keyed only by the callback ID cannot pick one"
+    )
+  return f"callback is not defined for feature {feature}"
 
 
 def _plan_callback_name_seeds(
