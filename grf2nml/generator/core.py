@@ -263,6 +263,15 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     production_cargo_ids=production_cargo_ids,
     modify_sprites=s.modify_sprites,
   )
+  if callback_names and set(callback_names) == {"length"}:
+    from .switches import _ACTIVE_RETURN_TRANSFORM
+    from .switch_return_formatter import make_prefixed_return_transform
+
+    token = _ACTIVE_RETURN_TRANSFORM.set(make_prefixed_return_transform("-", 8))
+    try:
+      return generate_switch_impl(inputs)
+    finally:
+      _ACTIVE_RETURN_TRANSFORM.reset(token)
   return generate_switch_impl(inputs)
 
 

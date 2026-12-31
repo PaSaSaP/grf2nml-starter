@@ -91,3 +91,75 @@ class Train036Tests(unittest.TestCase):
     output = convert_source(source)
     for prop, name in [(7, "loading_speed"), (13, "running_cost_factor"), (20, "cargo_capacity"), (33, "length"), (37, "bitmask_vehicle_info"), (43, "cargo_age_period")]:
       self.assertIn(f"{name}: cb_", output)
+
+  def _length_source(self, target_body: str) -> str:
+    return (
+      "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+      "ranges={0x21: tlen}, default=CB(0))\n"
+      f"{target_body}\n"
+      "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, code='current_callback', "
+      "ranges={0x36: sub}, default=CB(0))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=disp)\n"
+    )
+
+  def test_length_constants_transform(self) -> None:
+    for grf_value, expected in [(0, 8), (1, 7), (3, 5), (7, 1)]:
+      source = self._length_source(
+        f"tlen = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='1', ranges={{}}, default=CB({grf_value}))"
+      )
+      output = convert_source(source)
+      self.assertIn(f"return {expected};", output)
+
+  def test_length_dynamic_expression(self) -> None:
+    source = self._length_source(
+      "tlen = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='1', ranges={}, default=CB(var(0x63)))"
+    )
+    output = convert_source(source)
+    self.assertIn("return 8 - var(99);", output)
+
+  def test_length_ranges_and_default(self) -> None:
+    source = self._length_source(
+      "tlen = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='1', "
+      "ranges={0: CB(2), 1: CB(5)}, default=CB(7))"
+    )
+    output = convert_source(source)
+    self.assertIn("return 6;", output)
+    self.assertIn("return 3;", output)
+    self.assertIn("return 1;", output)
+
+  def test_length_recursive_chain(self) -> None:
+    source = self._length_source(
+      "tlen = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='1', ranges={}, default=tmid)\n"
+      "tmid = Switch(feature=TRAIN, ref_id=4, related_scope=False, code='1', ranges={}, default=CB(3))"
+    )
+    output = convert_source(source)
+    self.assertIn("return 5;", output)
+
+  def test_length_shared_intermediate_other_callback(self) -> None:
+    source = (
+      "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
+      "ranges={0x21: shared}, default=CB(0))\n"
+      "shared = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='1', ranges={}, default=CB(3))\n"
+      "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, code='current_callback', "
+      "ranges={0x36: sub, 0x01: shared}, default=CB(0))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=disp)\n"
+    )
+    output = convert_source(source)
+    self.assertIn("return 3;", output)
+    self.assertNotIn("return 5;", output)
+
+
+class SwitchReturnFormatterTests(unittest.TestCase):
+  def test_operators(self) -> None:
+    import ast
+
+    from grf2nml.generator.switch_return_formatter import make_return_transform
+
+    value = ast.Constant(value=5)
+    self.assertEqual(ast.unparse(make_return_transform("+", 5)(value)), "5 + 5")
+    self.assertEqual(ast.unparse(make_return_transform("-", 8)(value)), "5 - 8")
+    self.assertEqual(ast.unparse(make_return_transform("*", 2)(value)), "5 * 2")
+
+
+if __name__ == "__main__":
+  unittest.main()

@@ -2,7 +2,17 @@
 
 import ast
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
+
+_ACTIVE_RETURN_TRANSFORM: ContextVar[object] = ContextVar("_ACTIVE_RETURN_TRANSFORM", default=None)
+
+
+def _apply_active_return_transform(value: ast.AST) -> ast.AST:
+  transform = _ACTIVE_RETURN_TRANSFORM.get()
+  if transform is None:
+    return value
+  return transform(value)
 
 from .ast_helpers import ast_integer
 from .comments import normalize_feature_name, mark_generator_comments
@@ -70,12 +80,14 @@ def switch_return_value(
     if value.value is None:
       return "return;"
     if isinstance(value.value, int):
-      return f"return {value.value};"
+      transformed = _apply_active_return_transform(value)
+      return f"return {transformed.value if isinstance(transformed, ast.Constant) else ast.unparse(transformed)};"
     if isinstance(value.value, str):
       return f'return "{value.value}";'
   if isinstance(value, ast.Call):
     if isinstance(value.func, ast.Name) and value.func.id == "CB" and len(value.args) == 1:
-      return f"return {ast.unparse(value.args[0])};"
+      transformed = _apply_active_return_transform(value.args[0])
+      return f"return {ast.unparse(transformed)};"
     call = ast.unparse(value)
     if call.startswith("Ref("):
       return f"// TODO: Cannot decode Ref value: {call}"
