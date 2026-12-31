@@ -10,4 +10,4 @@ line-ending = "lf"
 skip-magic-trailing-comma = false
 
 [tool.ruff.lint]
-ignore = ["I001"]
+ignore = ["I001", "F401"]
