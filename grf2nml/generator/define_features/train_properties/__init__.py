@@ -19,6 +19,7 @@ from .default_cargo_type import DEFAULT_CARGO_TYPE_SPEC
 from .dual_headed import DUAL_HEADED_SPEC
 from .engine_class import ENGINE_CLASS_SPEC
 from .extra_flags import EXTRA_FLAGS_SPEC
+from .extra_power_per_wagon import EXTRA_POWER_PER_WAGON_SPEC
 from .extra_weight_per_wagon import EXTRA_WEIGHT_PER_WAGON_SPEC
 from .introduction_date import INTRODUCTION_DATE_SPEC
 from .length import LENGTH_SPEC
@@ -62,6 +63,7 @@ __all__ = [
   "DUAL_HEADED_SPEC",
   "ENGINE_CLASS_SPEC",
   "EXTRA_FLAGS_SPEC",
+  "EXTRA_POWER_PER_WAGON_SPEC",
   "EXTRA_WEIGHT_PER_WAGON_SPEC",
   "INTRODUCTION_DATE_SPEC",
   "LENGTH_SPEC",
