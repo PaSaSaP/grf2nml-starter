@@ -80,19 +80,6 @@ class SpriteLayoutRenameTests(unittest.TestCase):
   """3. Zmiana nazwy spritelayoutu osiągalnego z callbacku."""
 
   def test_spritelayout_renamed_with_callback_context(self) -> None:
-    source = "ref_0_12 = SpriteLayout(feature=INDUSTRY_TILE, ref_id=12, ground=ImageFile('ground.png'))\nref_2_4 = Switch(feature=INDUSTRY_TILE, ref_id=4, related_scope=False, code='getbits(terrain_type, 0, 3)', ranges={0: ref_0_12}, default=ref_0_12)\ndisp = Switch(feature=INDUSTRY_TILE, ref_id=3, related_scope=False, code='current_callback', ranges={0x2F: ref_2_4}, default=CB(0))\nAction3(feature=INDUSTRY_TILE, ids=[10], default=disp)"
-    output = convert_source(source)
-    self.assertIn(
-      "random_switch(FEAT_INDUSTRIES, SELF, cb_location_check_rswitch_ind_rand)",
-      output,
-    )
-    self.assertNotIn("random_switch(FEAT_INDUSTRIES, SELF, rand)", output)
-
-
-class SpriteLayoutRenameTests(unittest.TestCase):
-  """3. Zmiana nazwy spritelayoutu osiągalnego z callbacku."""
-
-  def test_spritelayout_renamed_with_callback_context(self) -> None:
     import ast
 
     from grf2nml.parser import Node

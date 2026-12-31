@@ -223,14 +223,6 @@ class DifferentSemanticsSameValueTests(unittest.TestCase):
   """Callbacki z tymi samymi wartościami ale różną semantyką
   nie są scalane w jedno mapowanie."""
 
-  def test_cargo_subtype_text_and_start_stop_independent(self) -> None:
-    "cst_child = Switch(feature=INDUSTRY, ref_id=30, related_scope=False, code='build_type', ranges={1: CB(0x400)}, default=CB(0))\ncst_disp = Switch(feature=INDUSTRY, ref_id=31, related_scope=False, code='current_callback', ranges={0x37: cst_child}, default=CB(0))\nss_child = Switch(feature=INDUSTRY, ref_id=32, related_scope=False, code='build_type', ranges={1: CB(0x400)}, default=CB(0))\nss_disp = Switch(feature=INDUSTRY, ref_id=33, related_scope=False, code='current_callback', ranges={0x3A: ss_child}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[1], default=cst_disp)\nAction3(feature=INDUSTRY, ids=[2], default=ss_disp)"
-
-
-class DifferentSemanticsSameValueTests(unittest.TestCase):
-  """Callbacki z tymi samymi wartościami ale różną semantyką
-  nie są scalane w jedno mapowanie."""
-
   def test_anim_control_and_anim_next_frame_independent(self) -> None:
     source = "ac_child = Switch(feature=HOUSE, ref_id=30, related_scope=False, code='build_type', ranges={1: CB(0xFE)}, default=CB(0))\nac_disp = Switch(feature=HOUSE, ref_id=31, related_scope=False, code='current_callback', ranges={0x1B: ac_child}, default=CB(0))\nanf_child = Switch(feature=HOUSE, ref_id=32, related_scope=False, code='build_type', ranges={1: CB(0xFE)}, default=CB(0))\nanf_disp = Switch(feature=HOUSE, ref_id=33, related_scope=False, code='current_callback', ranges={0x1A: anf_child}, default=CB(0))\nAction3(feature=HOUSE, ids=[1], default=ac_disp)\nAction3(feature=HOUSE, ids=[2], default=anf_disp)"
     output = convert_source(source)
