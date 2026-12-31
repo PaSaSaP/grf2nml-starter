@@ -671,8 +671,10 @@ def convert(
   size_overrides, cargo_table_obj = _prepare_conversion_inputs(
     log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
   )
+  from .generator.action3_analysis import reset_action3_analysis_caches
   from .generator.sprite_files import reset_sprite_caches
 
   reset_sprite_caches()
+  reset_action3_analysis_caches()
   result = _convert_impl(input_path, size_overrides, cargo_table_obj, line_numbers=line_numbers)
   _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)

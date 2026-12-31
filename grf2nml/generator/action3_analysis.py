@@ -15,6 +15,31 @@ from ..parser import Node, NodeArguments
 
 logger = get_logger("action3")
 
+# Per-conversion memoization for callback analysis.  Entries are keyed by the
+# identity of their inputs (all_nodes and derived maps) and hold strong
+# references to those inputs so the ids cannot be reused while cached.  The
+# caches are cleared at the start of every conversion.
+_CALLBACK_CONTEXT_CACHE: dict[tuple[int, int], dict] = {}
+_CALLBACK_CONTEXT_REFS: list[tuple[object, object]] = []
+_CALLBACK_NAME_CACHE: dict[tuple[int, int], dict] = {}
+_CALLBACK_NAME_REFS: list[tuple[object, object]] = []
+_BOUNDARY_INFO_CACHE: dict[tuple[int, int, int], tuple] = {}
+_BOUNDARY_INFO_REFS: list[tuple[object, object, object]] = []
+_NAMING_DIAGNOSTICS_CACHE: dict[tuple[int, int, int], dict] = {}
+_NAMING_DIAGNOSTICS_REFS: list[tuple[object, object, object]] = []
+
+
+def reset_action3_analysis_caches() -> None:
+  """Drop all per-conversion callback analysis caches."""
+  _CALLBACK_CONTEXT_CACHE.clear()
+  _CALLBACK_CONTEXT_REFS.clear()
+  _CALLBACK_NAME_CACHE.clear()
+  _CALLBACK_NAME_REFS.clear()
+  _BOUNDARY_INFO_CACHE.clear()
+  _BOUNDARY_INFO_REFS.clear()
+  _NAMING_DIAGNOSTICS_CACHE.clear()
+  _NAMING_DIAGNOSTICS_REFS.clear()
+
 
 def is_current_callback_expression(code: object) -> bool:
   if not isinstance(code, str):
@@ -172,7 +197,7 @@ def iter_reference_edges(
       yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
 
 
-def collect_boundary_info(
+def _collect_boundary_info_uncached(
   all_nodes: list[Node],
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
@@ -490,7 +515,7 @@ def plan_callback_name_seeds(
   return seeds
 
 
-def collect_switch_callback_names(
+def _collect_switch_callback_names_uncached(
   all_nodes: list[Node],
   cargo_labels: object = None,
 ) -> dict[str, SwitchCallbackContext]:
@@ -555,7 +580,7 @@ def plan_variable_context_seeds(
   return seeds
 
 
-def collect_switch_naming_diagnostics(
+def _collect_switch_naming_diagnostics_uncached(
   all_nodes: list[Node],
   switch_callback_contexts: dict[str, SwitchCallbackContext] | None,
   object_new_names: dict[str, str] | None,
@@ -590,7 +615,7 @@ def collect_switch_naming_diagnostics(
   return diagnostics
 
 
-def collect_switch_callback_contexts(
+def _collect_switch_callback_contexts_uncached(
   all_nodes: list[Node],
   object_new_names: dict[str, str] | None = None,
 ) -> dict[str, dict[str, str]]:
@@ -765,3 +790,65 @@ def build_object_new_names(
     abbrev = feature_abbreviation(feat_feature)
     new_names[name] = f"cb_{callback_name}_{obj_type}_{abbrev}_{name}"
   return new_names
+
+
+def collect_boundary_info(
+  all_nodes: list[Node],
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+) -> tuple[dict[str, set[str]], set[str]]:
+  key = (id(all_nodes), id(nodes_by_name), id(nodes_by_ref_id))
+  cached = _BOUNDARY_INFO_CACHE.get(key)
+  if cached is not None:
+    return cached
+  result = _collect_boundary_info_uncached(all_nodes, nodes_by_name, nodes_by_ref_id)
+  _BOUNDARY_INFO_CACHE[key] = result
+  _BOUNDARY_INFO_REFS.append((all_nodes, nodes_by_name, nodes_by_ref_id))
+  return result
+
+
+def collect_switch_callback_names(
+  all_nodes: list[Node],
+  cargo_labels: object = None,
+) -> dict[str, SwitchCallbackContext]:
+  key = (id(all_nodes), id(cargo_labels))
+  cached = _CALLBACK_NAME_CACHE.get(key)
+  if cached is not None:
+    return cached
+  result = _collect_switch_callback_names_uncached(all_nodes, cargo_labels)
+  _CALLBACK_NAME_CACHE[key] = result
+  _CALLBACK_NAME_REFS.append((all_nodes, cargo_labels))
+  return result
+
+
+def collect_switch_naming_diagnostics(
+  all_nodes: list[Node],
+  switch_callback_contexts: dict[str, SwitchCallbackContext] | None,
+  object_new_names: dict[str, str] | None,
+) -> dict[str, str]:
+  key = (id(all_nodes), id(switch_callback_contexts), id(object_new_names))
+  cached = _NAMING_DIAGNOSTICS_CACHE.get(key)
+  if cached is not None:
+    return cached
+  result = _collect_switch_naming_diagnostics_uncached(
+    all_nodes, switch_callback_contexts, object_new_names
+  )
+  _NAMING_DIAGNOSTICS_CACHE[key] = result
+  _NAMING_DIAGNOSTICS_REFS.append((all_nodes, switch_callback_contexts, object_new_names))
+  return result
+
+
+def collect_switch_callback_contexts(
+  all_nodes: list[Node],
+  object_new_names: dict[str, str] | None = None,
+) -> dict[str, dict[str, str]]:
+  key = (id(all_nodes), id(object_new_names))
+  cached = _CALLBACK_CONTEXT_CACHE.get(key)
+  if cached is not None:
+    # Return a shallow copy so callers can safely attach per-node entries
+    # without mutating the cached analysis result.
+    return dict(cached)
+  result = _collect_switch_callback_contexts_uncached(all_nodes, object_new_names)
+  _CALLBACK_CONTEXT_CACHE[key] = result
+  _CALLBACK_CONTEXT_REFS.append((all_nodes, object_new_names))
+  return result
