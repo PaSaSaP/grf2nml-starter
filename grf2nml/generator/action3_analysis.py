@@ -405,6 +405,15 @@ def _plan_callback_name_seeds(
         callback_name = _callback_name_for_feature(feature, callback_id)
         if callback_name is None and callback_id == 0:
           callback_name = "default"
+        if callback_name is None and feature == "FEAT_TRAINS" and callback_id == 0x10:
+          has_create_effect = any(
+            0xA0 in range(
+              _switch_range_bounds(kn)[0], _switch_range_bounds(kn)[1] + 1
+            )
+            for kn, _ in callback_ranges
+            if _switch_range_bounds(kn) is not None
+          )
+          callback_name = "effect_spawn_model_and_powered" if has_create_effect else "visual_effect_and_powered"
         seeds.append((target_name, callback_name))
   if dispatcher is None and feature == "FEAT_HOUSES":
     # Dla FEAT_HOUSES cel domyślny Action3 zawsze jest grafikią domyślną
