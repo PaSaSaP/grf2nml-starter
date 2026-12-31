@@ -462,6 +462,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 - **Comments in code:** English only.
 - **Docstrings/comments in modules:** Polish is used in many module docstrings; code identifiers and comments are mixed. New code should use English comments.
 - **NewGRF/NFO/NML documentation:** `external_doc/` (read-only reference). Runtime tables: `grf2nml/generator/data/`.
+- **MCP tools:** Before starting work, inspect available MCP tools and their descriptions/schemas. Use relevant tools whenever they can help with the task, especially for searching, reading, editing and navigating project files. Prefer MCP file operations over shell commands that modify source code or tests through complex quoting/escaping. Do not abandon implementation or tests because of command-line quoting problems; use MCP editing or another suitable method instead. If no suitable MCP tool is available, use another method. Regardless of the editing method, always run the required tests and report their actual results.
 
 ### 7.2 Running the project
 

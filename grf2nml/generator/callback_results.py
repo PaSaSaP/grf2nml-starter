@@ -408,6 +408,40 @@ def _format_house_cargo_production_return(
   return f"return ({text} << 8) | {amount};"
 
 
+_VISUAL_EFFECT_CALLBACK_NAMES = frozenset({"visual_effect_and_powered", "effect_spawn_model_and_powered"})
+
+_VISUAL_EFFECT_RANGES = (
+  (0x00, 0x0F, "VISUAL_EFFECT_DEFAULT"),
+  (0x10, 0x1F, "VISUAL_EFFECT_STEAM"),
+  (0x20, 0x2F, "VISUAL_EFFECT_DIESEL"),
+  (0x30, 0x3F, "VISUAL_EFFECT_ELECTRIC"),
+  (0x40, 0x4F, "VISUAL_EFFECT_DISABLE"),
+)
+
+
+def _format_visual_effect_return(
+  value: int,
+  callback_names: Collection[str] | None,
+) -> str | None:
+  if not callback_names:
+    return None
+  if not all(name in _VISUAL_EFFECT_CALLBACK_NAMES for name in callback_names):
+    return None
+  if value < 0 or value > 0xFF:
+    return None
+  powered = "DISABLE_WAGON_POWER" if (value & 0x80) else "ENABLE_WAGON_POWER"
+  base = value & 0x7F
+  effect_name = None
+  for low, high, name in _VISUAL_EFFECT_RANGES:
+    if low <= base <= high:
+      effect_name = name
+      break
+  if effect_name is None:
+    return None
+  offset = (value & 0x0F) - 8
+  return "return visual_effect_and_powered(%s, %d, %s);" % (effect_name, offset, powered)
+
+
 def apply_callback_return_codes(
   return_value: str,
   callback_names: Collection[str] | None,
@@ -440,6 +474,9 @@ def apply_callback_return_codes(
   house_cargo = _format_house_cargo_production_return(value, callback_names, cargo_labels)
   if house_cargo is not None:
     return house_cargo
+  visual_effect = _format_visual_effect_return(value, callback_names)
+  if visual_effect is not None:
+    return visual_effect
   constant = callback_return_constant(value, callback_names)
   if constant is not None:
     return f"return {constant};"

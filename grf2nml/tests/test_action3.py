@@ -1,3 +1,4 @@
+import os
 import ast
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1368,6 +1369,70 @@ Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)
     output = self._convert(source)
     self.assertIn("effect_spawn_model_and_powered: cb_visual_effect_and_powered_switch_veh_ref_241_1;", output)
     self.assertNotIn("visual_effect_and_powered:", output)
+
+
+class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
+  def _convert(self, source):
+      with TemporaryDirectory() as tmpdir:
+        input_path = os.path.join(tmpdir, "input.py")
+        output_path = os.path.join(tmpdir, "out.nml")
+        with open(input_path, "w", encoding="utf-8") as handle:
+          handle.write(source)
+        convert(input_path, output_path)
+        with open(output_path, "r", encoding="utf-8") as handle:
+          return handle.read()
+
+  def test_visual_effect_return_56_and_200(self):
+    source = (
+      "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={0: CB(56), 1: CB(200)}, default=CB(0))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n"
+    )
+    output = self._convert(source)
+    self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_ELECTRIC, 0, ENABLE_WAGON_POWER)", output)
+    self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DISABLE, 0, DISABLE_WAGON_POWER)", output)
+
+  def test_visual_effect_all_effects(self):
+    cases = [(0x00, "VISUAL_EFFECT_DEFAULT"), (0x10, "VISUAL_EFFECT_STEAM"), (0x20, "VISUAL_EFFECT_DIESEL"), (0x30, "VISUAL_EFFECT_ELECTRIC"), (0x40, "VISUAL_EFFECT_DISABLE")]
+    for val, effect in cases:
+      source = (
+        "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
+        "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(%d))\n"
+        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
+      )
+      output = self._convert(source)
+      offset = (val & 0x0F) - 8
+      self.assertIn("visual_effect_and_powered(%s, %d, ENABLE_WAGON_POWER)" % (effect, offset), output)
+
+  def test_visual_effect_offsets(self):
+    for val in (0x00, 0x08, 0x0F):
+      source = (
+        "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
+        "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(%d))\n"
+        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
+      )
+      output = self._convert(source)
+      offset = (val & 0x0F) - 8
+      self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, %d, ENABLE_WAGON_POWER)" % offset, output)
+
+  def test_visual_effect_wagon_power(self):
+    for val, powered in ((0x00, "ENABLE_WAGON_POWER"), (0x80, "DISABLE_WAGON_POWER")):
+      source = (
+        "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
+        "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(%d))\n"
+        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
+      )
+      output = self._convert(source)
+      self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, -8, %s)" % powered, output)
+
+  def test_visual_effect_default_switch_branch(self):
+    source = (
+      "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(56))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n"
+    )
+    output = self._convert(source)
+    self.assertIn("default: return 56;", output)
 
 
 if __name__ == "__main__":
