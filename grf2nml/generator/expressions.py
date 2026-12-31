@@ -72,7 +72,7 @@ from .expression_stores import (
 
 # Re-export names imported into the original expressions.py from other modules,
 # preserving backward-compatible import paths (from .expressions import ...).
-from .ast_helpers import (  # noqa: E402
+from .ast_helpers import (
   ast_integer,
   decode_action2_parameter,
   find_call_end,
@@ -84,12 +84,12 @@ from .ast_helpers import (  # noqa: E402
   split_expression_arguments,
   split_top_level_operator,
 )
-from ..cargotable import (  # noqa: E402
+from ..cargotable import (
   CargoTable,
   coerce_cargo_table,
   resolve_cargo_label,
 )
-from .constants import (  # noqa: E402
+from .constants import (
   ACTION2_FEATURE_PARENTS,
   CALLBACK_VARIABLE_CONSTANT_CONTEXTS,
   CONSTANT_CONTEXT_PREFERENCES,
@@ -97,14 +97,14 @@ from .constants import (  # noqa: E402
   INDUSTRY_VARIABLE_ALIASES,
   VARIABLE_CONSTANT_CONTEXTS,
 )
-from .global_variables import resolve_global_var  # noqa: E402
-from .loader import (  # noqa: E402
+from .global_variables import resolve_global_var
+from .loader import (
   ACTION2_VARIABLE_TABLES,
   GLOBAL_CONSTANT_NUMBERS,
   GLOBAL_CONSTANT_NUMERIC_NAMES,
   VA2_VARIABLE_TABLES,
 )
-from .variables import (  # noqa: E402
+from .variables import (
   format_va2_variable_names,
   format_var_expression,
   format_var_inner,

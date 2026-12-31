@@ -5,7 +5,7 @@
 import ast
 import json
 import logging
-from typing import Mapping
+from collections.abc import Mapping
 
 from ..cargotable import CargoTable, coerce_cargo_table, resolve_cargo_label
 from .ast_helpers import integer_expression, expression_value, ast_integer, format_register_address
@@ -637,7 +637,7 @@ def emit_industry_properties(
   cargo_types_emitted: list[bool],
 ) -> None:
   """Koordynuje emisję właściwości przemysłu w ustalonej kolejności."""
-  table = ctx["table"]
+  ctx["table"]
   cargo_warning = ctx["cargo_warning"]
 
   cargo_skip_names = {
@@ -710,7 +710,7 @@ def generate_industry_define(
 
   ctx = prepare_industry_definition(industry_id, props, declared_items, cargo_labels)
   prop_values = ctx["prop_values"]
-  table = ctx["table"]
+  ctx["table"]
   layout_blocks = ctx["layout_blocks"]
   layouts_property = ctx["layouts_property"]
 

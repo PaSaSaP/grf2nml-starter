@@ -371,35 +371,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertNotIn("generate_stub", output)
 
   def test_maps_extra_callback_info_from_action3_callbacks(self) -> None:
-    source = "\n".join(
-      [
-        "ref_loc_child = Switch(feature=INDUSTRY, ref_id=20, "
-        "related_scope=False, code='extra_callback_info2', "
-        "ranges={0: CB(42), 1: ref_rand, 2: ref_fund, 3: ref_prosp}, "
-        "default=CB(0))",
-        "ref_loc = Switch(feature=INDUSTRY, ref_id=21, "
-        "related_scope=False, code='build_type', "
-        "ranges={1: ref_loc_child}, default=CB(0))",
-        "ref_cb = Switch(feature=INDUSTRY, ref_id=22, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x28: ref_loc}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[1], default=ref_cb)",
-        "ref_snd = Switch(feature=TRAIN, ref_id=30, "
-        "related_scope=False, code='getbits(extra_callback_info1, 0, 8)', "
-        "ranges={1: CB(5), 2: CB(42)}, default=CB(0))",
-        "ref_snd_cb = Switch(feature=TRAIN, ref_id=31, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x33: ref_snd}, default=CB(0))",
-        "Action3(feature=TRAIN, ids=[2], default=ref_snd_cb)",
-        "ref_shared = Switch(feature=INDUSTRY, ref_id=40, "
-        "related_scope=False, code='extra_callback_info2', "
-        "ranges={0: ref_a}, default=ref_b)",
-        "ref_shared_cb = Switch(feature=INDUSTRY, ref_id=41, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x28: ref_shared, 0x2F: ref_shared}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[3], default=ref_shared_cb)",
-      ]
-    )
+    source = "ref_loc_child = Switch(feature=INDUSTRY, ref_id=20, related_scope=False, code='extra_callback_info2', ranges={0: CB(42), 1: ref_rand, 2: ref_fund, 3: ref_prosp}, default=CB(0))\nref_loc = Switch(feature=INDUSTRY, ref_id=21, related_scope=False, code='build_type', ranges={1: ref_loc_child}, default=CB(0))\nref_cb = Switch(feature=INDUSTRY, ref_id=22, related_scope=False, code='current_callback', ranges={0x28: ref_loc}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[1], default=ref_cb)\nref_snd = Switch(feature=TRAIN, ref_id=30, related_scope=False, code='getbits(extra_callback_info1, 0, 8)', ranges={1: CB(5), 2: CB(42)}, default=CB(0))\nref_snd_cb = Switch(feature=TRAIN, ref_id=31, related_scope=False, code='current_callback', ranges={0x33: ref_snd}, default=CB(0))\nAction3(feature=TRAIN, ids=[2], default=ref_snd_cb)\nref_shared = Switch(feature=INDUSTRY, ref_id=40, related_scope=False, code='extra_callback_info2', ranges={0: ref_a}, default=ref_b)\nref_shared_cb = Switch(feature=INDUSTRY, ref_id=41, related_scope=False, code='current_callback', ranges={0x28: ref_shared, 0x2F: ref_shared}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[3], default=ref_shared_cb)"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "callbacks.py"
       input_path.write_text(source, encoding="utf-8")
@@ -422,18 +394,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
   def test_omits_item_id_on_subsequent_blocks_for_same_item(self) -> None:
     from grf2nml.main import convert
 
-    source = "\n".join(
-      [
-        "Define(feature=INDUSTRY, id=29, props={'substitute_type': 5})",
-        "ref_255_1 = Switch(feature=INDUSTRY, ref_id=255, related_scope=False, code='1', ranges={}, default=CB(0))",
-        "Action3(feature=INDUSTRY, wagon_override=False, ids=[29], maps={}, default=ref_255_1)",
-        "Define(feature=INDUSTRY_TILE, id=29, props={'substitute_type': 1})",
-        "Define(feature=INDUSTRY_TILE, id=29, props={'anim_speed': 2})",
-        "ref_255_2 = Switch(feature=INDUSTRY_TILE, ref_id=255, "
-        "related_scope=False, code='1', ranges={}, default=CB(0))",
-        "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[29, 29], maps={}, default=ref_255_2)",
-      ]
-    )
+    source = "Define(feature=INDUSTRY, id=29, props={'substitute_type': 5})\nref_255_1 = Switch(feature=INDUSTRY, ref_id=255, related_scope=False, code='1', ranges={}, default=CB(0))\nAction3(feature=INDUSTRY, wagon_override=False, ids=[29], maps={}, default=ref_255_1)\nDefine(feature=INDUSTRY_TILE, id=29, props={'substitute_type': 1})\nDefine(feature=INDUSTRY_TILE, id=29, props={'anim_speed': 2})\nref_255_2 = Switch(feature=INDUSTRY_TILE, ref_id=255, related_scope=False, code='1', ranges={}, default=CB(0))\nAction3(feature=INDUSTRY_TILE, wagon_override=False, ids=[29, 29], maps={}, default=ref_255_2)"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "items.py"
       output_path = Path(directory) / "items.nml"
@@ -811,17 +772,7 @@ class DirectReturnValueConversionTests(unittest.TestCase):
     )
 
   def test_switch_reference_still_converted(self) -> None:
-    source = "\n".join(
-      [
-        "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x26: ref_child}, default=CB(0))",
-        "ref_child = Switch(feature=INDUSTRY_TILE, ref_id=241, "
-        "related_scope=False, code='1', "
-        "ranges={0xFE: CB(0xFE)}, default=CB(0))",
-        "Action3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)",
-      ]
-    )
+    source = "ref_240_1 = Switch(feature=INDUSTRY_TILE, ref_id=240, related_scope=False, code='current_callback', ranges={0x26: ref_child}, default=CB(0))\nref_child = Switch(feature=INDUSTRY_TILE, ref_id=241, related_scope=False, code='1', ranges={0xFE: CB(0xFE)}, default=CB(0))\nAction3(feature=INDUSTRY_TILE, wagon_override=False, ids=[1], maps={}, default=ref_240_1)"
     output = convert_source(source)
     self.assertIn(
       "anim_next_frame: cb_anim_next_frame_switch_it_ref_child;",
@@ -1427,7 +1378,7 @@ class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
         "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
       )
       output = self._convert(source)
-      self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, -8, %s)" % powered, output)
+      self.assertIn(f"visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, -8, {powered})", output)
 
   def test_visual_effect_default_switch_branch(self):
     source = (

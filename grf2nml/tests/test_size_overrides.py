@@ -199,9 +199,8 @@ class SizeOverrideSetTests(unittest.TestCase):
 
   def test_rejects_invalid_mapping_values(self) -> None:
     for value in (0, -1, "16", True):
-      with self.subTest(value=value):
-        with self.assertRaises(SizeOverrideError):
-          resolve_size_override_set({"other_house_count_town": value})
+      with self.subTest(value=value), self.assertRaises(SizeOverrideError):
+        resolve_size_override_set({"other_house_count_town": value})
 
   def test_rejects_unknown_mapping_name(self) -> None:
     with self.assertRaises(SizeOverrideError) as context:
@@ -459,27 +458,25 @@ class SizeOverrideGenerationTests(unittest.TestCase):
       "definitely_not_a_variable = 8\n",
       "other_house_count_town 16\n",
     ):
-      with self.subTest(bad_config=bad_config):
-        with TemporaryDirectory() as tmp:
-          tmp_path = Path(tmp)
-          input_path = tmp_path / "input.py"
-          input_path.write_text(input_source, encoding="utf-8")
-          config = tmp_path / "bad.txt"
-          config.write_text(bad_config, encoding="utf-8")
-          output = tmp_path / "out.nml"
-          argv = [
-            "grf2nml",
-            str(input_path),
-            "-o",
-            str(output),
-            "--size-config",
-            str(config),
-          ]
-          with mock.patch.object(sys, "argv", argv):
-            with self.assertRaises(SystemExit) as context:
-              main()
-          self.assertNotEqual(context.exception.code, 0)
-          self.assertFalse(output.exists())
+      with self.subTest(bad_config=bad_config), TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        input_path = tmp_path / "input.py"
+        input_path.write_text(input_source, encoding="utf-8")
+        config = tmp_path / "bad.txt"
+        config.write_text(bad_config, encoding="utf-8")
+        output = tmp_path / "out.nml"
+        argv = [
+          "grf2nml",
+          str(input_path),
+          "-o",
+          str(output),
+          "--size-config",
+          str(config),
+        ]
+        with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as context:
+          main()
+        self.assertNotEqual(context.exception.code, 0)
+        self.assertFalse(output.exists())
 
   def test_cli_missing_size_config_exits_nonzero_without_output(self) -> None:
     input_source = (
@@ -500,35 +497,14 @@ class SizeOverrideGenerationTests(unittest.TestCase):
         "--size-config",
         str(tmp_path / "missing.txt"),
       ]
-      with mock.patch.object(sys, "argv", argv):
-        with self.assertRaises(SystemExit) as context:
-          main()
+      with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as context:
+        main()
       self.assertNotEqual(context.exception.code, 0)
       self.assertFalse(output.exists())
 
 
 class FullPipelineGlobalTests(unittest.TestCase):
-  SOURCE = "\n".join(
-    [
-      "ref_loc_child = Switch(feature=INDUSTRY, ref_id=20, "
-      "related_scope=False, code='extra_callback_info2', "
-      "ranges={0: CB(42), 1: ref_rand, 2: ref_fund, 3: ref_prosp}, "
-      "default=CB(0))",
-      "ref_loc = Switch(feature=INDUSTRY, ref_id=21, "
-      "related_scope=False, code='build_type', "
-      "ranges={1: ref_loc_child}, default=CB(0))",
-      "ref_cb = Switch(feature=INDUSTRY, ref_id=22, "
-      "related_scope=False, code='current_callback', "
-      "ranges={0x28: ref_loc}, default=CB(0))",
-      "Action3(feature=INDUSTRY, ids=[1], default=ref_cb)",
-      "climate = Switch(feature=FEAT_GLOBALVARS, ref_id=300, "
-      "related_scope=False, code='var(0x03, 0, 0xFF)', "
-      "ranges={1: CB(1024)}, default=CB(0))",
-      "house = Switch(feature=HOUSE, ref_id=400, related_scope=False, "
-      "code='var(0x61, 0, 0xFFFF)', ranges={0xFFFF: CB(0)}, "
-      "default=CB(1))",
-    ]
-  )
+  SOURCE = "ref_loc_child = Switch(feature=INDUSTRY, ref_id=20, related_scope=False, code='extra_callback_info2', ranges={0: CB(42), 1: ref_rand, 2: ref_fund, 3: ref_prosp}, default=CB(0))\nref_loc = Switch(feature=INDUSTRY, ref_id=21, related_scope=False, code='build_type', ranges={1: ref_loc_child}, default=CB(0))\nref_cb = Switch(feature=INDUSTRY, ref_id=22, related_scope=False, code='current_callback', ranges={0x28: ref_loc}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[1], default=ref_cb)\nclimate = Switch(feature=FEAT_GLOBALVARS, ref_id=300, related_scope=False, code='var(0x03, 0, 0xFF)', ranges={1: CB(1024)}, default=CB(0))\nhouse = Switch(feature=HOUSE, ref_id=400, related_scope=False, code='var(0x61, 0, 0xFFFF)', ranges={0xFFFF: CB(0)}, default=CB(1))"
 
   def _convert(self, tmp: Path, size_config=None) -> str:
     input_path = tmp / "input.py"

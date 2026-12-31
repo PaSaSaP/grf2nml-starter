@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Mapping
+from collections.abc import Mapping
 
 from .loader import ACTION2_VARIABLE_TABLES, VA2_VARIABLE_TABLES
 
@@ -137,11 +137,11 @@ class SizeOverrideSet:
     self._variable_index: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] | None = None
 
   @classmethod
-  def from_path(cls, path: str | Path) -> "SizeOverrideSet":
+  def from_path(cls, path: str | Path) -> SizeOverrideSet:
     return cls(load_size_overrides(path))
 
   @classmethod
-  def from_mapping(cls, mapping: Mapping[str, int]) -> "SizeOverrideSet":
+  def from_mapping(cls, mapping: Mapping[str, int]) -> SizeOverrideSet:
     overrides: dict[str, int] = {}
     known_names = known_variable_names()
     for name, size in mapping.items():

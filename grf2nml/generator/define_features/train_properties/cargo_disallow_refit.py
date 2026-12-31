@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 def _format_train_cargo_disallow_refit(
-  value: object, cargo_table: "CargoTable | None"
+  value: object, cargo_table: CargoTable | None
 ) -> tuple[str | None, str | None]:
   if not isinstance(value, (list, tuple)):
     return None, f"// TODO: cargo_disallow_refit must be a list: {value!r}"

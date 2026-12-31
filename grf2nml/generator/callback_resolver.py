@@ -43,7 +43,7 @@ class CallbackUsage:
   feat_feature: str = ""
   name: str | None = None
 
-  def resolved_name(self, resolver: "CallbackResolver") -> str | None:
+  def resolved_name(self, resolver: CallbackResolver) -> str | None:
     if self.callback_id is not None and self.feat_feature:
       resolved = resolver.resolve(
         self.feat_feature,

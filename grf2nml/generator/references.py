@@ -1,7 +1,7 @@
 """Wspólne rozwiązywanie referencji do obiektów Action2."""
 
 import ast
-from typing import Mapping
+from collections.abc import Mapping
 
 from ..parser import Node, NodeArguments
 from .ast_helpers import ast_integer

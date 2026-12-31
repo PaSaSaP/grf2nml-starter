@@ -352,9 +352,7 @@ def parse_var_spec(expression: object, default_mask: int = 0xFF) -> tuple[int, i
     return None
   stripped = expression.strip()
 
-  if stripped.startswith("var(") and stripped.endswith(")"):
-    inner = stripped[4:-1].strip()
-  elif stripped.startswith("var[") and stripped.endswith("]"):
+  if stripped.startswith("var(") and stripped.endswith(")") or stripped.startswith("var[") and stripped.endswith("]"):
     inner = stripped[4:-1].strip()
   else:
     inner = stripped
@@ -694,9 +692,7 @@ def _emit_raw_variable(
   action2_tables: dict[str, dict[str, dict[str, object]]] | None,
 ) -> str:
   """Buduje surowe wyrażenie zmiennej z komentarzem podstawy."""
-  if isinstance(param, str):
-    param_text = str(param)
-  elif isinstance(param, int):
+  if isinstance(param, (str, int)):
     param_text = str(param)
   else:
     param_text = None
@@ -826,7 +822,6 @@ def format_var_expression(
   action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
 ) -> str:
   table = coerce_cargo_table(cargo_labels)
-  spec = (variable_id, shift, mask, None)
   inner = f"0x{variable_id:X}, shift={shift}, and=0x{mask:X}"
   return format_var_inner(
     inner,

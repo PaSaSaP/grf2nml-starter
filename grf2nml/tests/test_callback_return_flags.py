@@ -46,10 +46,10 @@ def production_source(
   entries = ", ".join(f"{callback_id}: target" for callback_id in callback_ids)
   return "\n".join(
     [
-      "disp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
-      f"code='current_callback', ranges={{{entries}}}, default=CB(0))",
-      "target = Switch(feature=INDUSTRY, ref_id=8, related_scope=False, "
-      f"code='build_type', ranges={ranges}, default={default})",
+      ("disp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, "
+      f"code='current_callback', ranges={{{entries}}}, default=CB(0))"),
+      ("target = Switch(feature=INDUSTRY, ref_id=8, related_scope=False, "
+      f"code='build_type', ranges={ranges}, default={default})"),
       "Action3(feature=INDUSTRY, ids=[7], default=disp)",
     ]
   )
@@ -160,24 +160,7 @@ class ProductionCallbackFlagTests(unittest.TestCase):
     self.assertNotIn("bitmask(8)", block)
 
   def test_identical_numeric_values_different_callback_contexts(self) -> None:
-    source = "\n".join(
-      [
-        "prod_disp = Switch(feature=INDUSTRY, ref_id=7, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x29: prod_target}, default=CB(0))",
-        "prod_target = Switch(feature=INDUSTRY, ref_id=8, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: CB(0x102)}, default=CB(0))",
-        "cargo_disp = Switch(feature=INDUSTRY, ref_id=9, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x37: cargo_target}, default=CB(0))",
-        "cargo_target = Switch(feature=INDUSTRY, ref_id=10, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: CB(0x102)}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[7], default=prod_disp)",
-        "Action3(feature=INDUSTRY, ids=[9], default=cargo_disp)",
-      ]
-    )
+    source = "prod_disp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, code='current_callback', ranges={0x29: prod_target}, default=CB(0))\nprod_target = Switch(feature=INDUSTRY, ref_id=8, related_scope=False, code='build_type', ranges={0x02: CB(0x102)}, default=CB(0))\ncargo_disp = Switch(feature=INDUSTRY, ref_id=9, related_scope=False, code='current_callback', ranges={0x37: cargo_target}, default=CB(0))\ncargo_target = Switch(feature=INDUSTRY, ref_id=10, related_scope=False, code='build_type', ranges={0x02: CB(0x102)}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[7], default=prod_disp)\nAction3(feature=INDUSTRY, ids=[9], default=cargo_disp)"
     output = convert_source(source)
     self.assertIn(
       "CB_RESULT_IND_PROD_DOUBLE | bitmask(8);",
@@ -189,24 +172,7 @@ class ProductionCallbackFlagTests(unittest.TestCase):
   def test_identical_numeric_values_different_callbacks_get_different_constants(
     self,
   ) -> None:
-    source = "\n".join(
-      [
-        "prod_disp = Switch(feature=INDUSTRY, ref_id=7, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x29: prod_target}, default=CB(0))",
-        "prod_target = Switch(feature=INDUSTRY, ref_id=8, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x01: CB(0x01)}, default=CB(0))",
-        "found_disp = Switch(feature=INDUSTRY_TILE, ref_id=9, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x30: found_target}, default=CB(0))",
-        "found_target = Switch(feature=INDUSTRY_TILE, ref_id=10, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x01: CB(0x01)}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[7], default=prod_disp)",
-        "Action3(feature=INDUSTRY_TILE, ids=[9], default=found_disp)",
-      ]
-    )
+    source = "prod_disp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, code='current_callback', ranges={0x29: prod_target}, default=CB(0))\nprod_target = Switch(feature=INDUSTRY, ref_id=8, related_scope=False, code='build_type', ranges={0x01: CB(0x01)}, default=CB(0))\nfound_disp = Switch(feature=INDUSTRY_TILE, ref_id=9, related_scope=False, code='current_callback', ranges={0x30: found_target}, default=CB(0))\nfound_target = Switch(feature=INDUSTRY_TILE, ref_id=10, related_scope=False, code='build_type', ranges={0x01: CB(0x01)}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[7], default=prod_disp)\nAction3(feature=INDUSTRY_TILE, ids=[9], default=found_disp)"
     output = convert_source(source)
     prod_block = switch_block(output, "prod_target")
     found_block = switch_block(output, "found_target", feature="FEAT_INDUSTRYTILES")
@@ -216,13 +182,7 @@ class ProductionCallbackFlagTests(unittest.TestCase):
     self.assertIn("CB_RESULT_NO_FOUNDATIONS;", found_block)
 
   def test_no_callback_context_keeps_numeric(self) -> None:
-    source = "\n".join(
-      [
-        "target = Switch(feature=INDUSTRY, ref_id=8, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: CB(0x102)}, default=CB(0))",
-      ]
-    )
+    source = "target = Switch(feature=INDUSTRY, ref_id=8, related_scope=False, code='build_type', ranges={0x02: CB(0x102)}, default=CB(0))"
     output = convert_source(source)
     block = switch_block(output, "target")
     self.assertIn("return 258;", block)
@@ -252,18 +212,7 @@ class ProductionCallbackFlagTests(unittest.TestCase):
     )
 
   def test_random_switch_propagates_flags(self) -> None:
-    source = "\n".join(
-      [
-        "rand = RandomSwitch(feature=INDUSTRY, ref_id=5, groups=[rand_target])",
-        "rand_target = Switch(feature=INDUSTRY, ref_id=6, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: CB(0x182)}, default=CB(0))",
-        "disp = Switch(feature=INDUSTRY, ref_id=7, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x29: rand}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[7], default=disp)",
-      ]
-    )
+    source = "rand = RandomSwitch(feature=INDUSTRY, ref_id=5, groups=[rand_target])\nrand_target = Switch(feature=INDUSTRY, ref_id=6, related_scope=False, code='build_type', ranges={0x02: CB(0x182)}, default=CB(0))\ndisp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, code='current_callback', ranges={0x29: rand}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[7], default=disp)"
     output = convert_source(source)
     self.assertIn(
       "CB_RESULT_IND_PROD_DOUBLE | bitmask(7) | bitmask(8);",
@@ -276,20 +225,7 @@ class ProductionCallbackFlagTests(unittest.TestCase):
     self.assertIn("CB_RESULT_IND_PROD_DOUBLE | bitmask(7) | bitmask(8);", block)
 
   def test_multi_level_switch_propagates_flags(self) -> None:
-    source = "\n".join(
-      [
-        "disp = Switch(feature=INDUSTRY, ref_id=7, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x29: mid}, default=CB(0))",
-        "mid = Switch(feature=INDUSTRY, ref_id=8, "
-        "related_scope=False, code='build_type', "
-        "ranges={1: target}, default=CB(0))",
-        "target = Switch(feature=INDUSTRY, ref_id=9, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: CB(0x182)}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[7], default=disp)",
-      ]
-    )
+    source = "disp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, code='current_callback', ranges={0x29: mid}, default=CB(0))\nmid = Switch(feature=INDUSTRY, ref_id=8, related_scope=False, code='build_type', ranges={1: target}, default=CB(0))\ntarget = Switch(feature=INDUSTRY, ref_id=9, related_scope=False, code='build_type', ranges={0x02: CB(0x182)}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[7], default=disp)"
     output = convert_source(source)
     self.assertIn(
       "CB_RESULT_IND_PROD_DOUBLE | bitmask(7) | bitmask(8);",
@@ -297,20 +233,7 @@ class ProductionCallbackFlagTests(unittest.TestCase):
     )
 
   def test_cycle_propagates_flags(self) -> None:
-    source = "\n".join(
-      [
-        "cycle_a = Switch(feature=INDUSTRY, ref_id=11, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: cycle_b}, default=CB(0))",
-        "cycle_b = Switch(feature=INDUSTRY, ref_id=12, "
-        "related_scope=False, code='build_type', "
-        "ranges={0x02: CB(0x182)}, default=CB(0))",
-        "disp = Switch(feature=INDUSTRY, ref_id=7, "
-        "related_scope=False, code='current_callback', "
-        "ranges={0x29: cycle_a}, default=CB(0))",
-        "Action3(feature=INDUSTRY, ids=[7], default=disp)",
-      ]
-    )
+    source = "cycle_a = Switch(feature=INDUSTRY, ref_id=11, related_scope=False, code='build_type', ranges={0x02: cycle_b}, default=CB(0))\ncycle_b = Switch(feature=INDUSTRY, ref_id=12, related_scope=False, code='build_type', ranges={0x02: CB(0x182)}, default=CB(0))\ndisp = Switch(feature=INDUSTRY, ref_id=7, related_scope=False, code='current_callback', ranges={0x29: cycle_a}, default=CB(0))\nAction3(feature=INDUSTRY, ids=[7], default=disp)"
     output = convert_source(source)
     self.assertIn(
       "CB_RESULT_IND_PROD_DOUBLE | bitmask(7) | bitmask(8);",

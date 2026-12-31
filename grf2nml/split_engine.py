@@ -74,9 +74,8 @@ def build_elements(
   węzłów — jeden element per węzeł.
   """
   slave_map: dict[int, tuple[int, str]] = {}
-  entries: dict[int, list[tuple[str, str]]] = {}
   if house_graphics_data is not None:
-    slave_map, entries, _ = house_graphics_data
+    slave_map, _entries, _ = house_graphics_data
 
   elements: list[SplitElement] = []
   seen_element_ids: set[str] = set()
@@ -472,10 +471,9 @@ def _sprite_ref_to_action1_deps(
               first_set = None
           if first_set is None:
             continue
-          if first_set <= sprite_id < first_set + set_count:
-            if candidate.line > best_line:
-              best_line = candidate.line
-              best_action1 = candidate
+          if first_set <= sprite_id < first_set + set_count and candidate.line > best_line:
+            best_line = candidate.line
+            best_action1 = candidate
         if best_action1 is not None:
           if best_action1.name:
             deps.update(resolve_to_element_ids(best_action1.name))
@@ -562,12 +560,11 @@ def assign_initial_owners(elements: list[SplitElement]) -> None:
       if master_id is not None:
         element.owners.add(house_owner(master_id))
 
-    elif element.kind in {"industry", "industry_tile"}:
-      if element.sub_id is not None:
-        if element.kind == "industry":
-          element.owners.add(industry_owner(element.sub_id))
-        else:
-          element.owners.add(industry_tile_owner(element.sub_id))
+    elif element.kind in {"industry", "industry_tile"} and element.sub_id is not None:
+      if element.kind == "industry":
+        element.owners.add(industry_owner(element.sub_id))
+      else:
+        element.owners.add(industry_tile_owner(element.sub_id))
 
 
 def propagate_owners(elements: list[SplitElement]) -> None:

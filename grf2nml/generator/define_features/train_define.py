@@ -5,7 +5,7 @@ Generowanie bloków item/property dla konstrukcji Define (NML) dla feature TRAIN
 
 from __future__ import annotations
 
-from typing import Callable, Mapping
+from collections.abc import Callable, Mapping
 
 from ..property_specs import PropertyContext
 
@@ -76,7 +76,7 @@ def _emit_introduction_date(
   from ..property_specs import PropertyContext
 
   spec = TRAIN_REGISTRY.get_property("introduction_date")
-  res = get_handler(spec.handler).format(value, spec, PropertyContext(values=prop_values))
+  get_handler(spec.handler).format(value, spec, PropertyContext(values=prop_values))
   # The introduction_date formatter needs the is_long flag; use the
   # module-level formatter directly for correct date conversion.
   from .train_properties.introduction_date import format_train_introduction_date
@@ -188,7 +188,7 @@ def generate_train_define(
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
 
   format_property = get_format_property(property_context)
-  value_lines = get_property_lines(format_property)
+  get_property_lines(format_property)
 
   def build_introduction_date() -> list[str]:
     out: list[str] = []

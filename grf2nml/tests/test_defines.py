@@ -54,17 +54,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     self.assertEqual(
       generate_define(node),
-      "\n".join(
-        [
-          "item(FEAT_INDUSTRYTILES, industry_tile_12, 12) {",
-          "    property {",
-          "        substitute: 3;",
-          "        land_shape_flags: bitmask(LSF_CANNOT_LOWER_NW_EDGE, LSF_CANNOT_LOWER_NE_EDGE);",
-          "        /// TODO: Unsupported property 'unmapped_prop': 7",
-          "    }",
-          "}",
-        ]
-      ),
+      "item(FEAT_INDUSTRYTILES, industry_tile_12, 12) {\n    property {\n        substitute: 3;\n        land_shape_flags: bitmask(LSF_CANNOT_LOWER_NW_EDGE, LSF_CANNOT_LOWER_NE_EDGE);\n        /// TODO: Unsupported property 'unmapped_prop': 7\n    }\n}",
     )
 
   def test_converts_numeric_land_shape_flags_to_named_constants(self) -> None:

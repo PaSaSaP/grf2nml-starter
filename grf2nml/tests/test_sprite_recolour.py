@@ -148,16 +148,7 @@ class ReplaceOldSpritesRecolourTests(unittest.TestCase):
     self.assertNotIn("no generator for kind 'PaletteRemap'", output)
 
   def test_pair_without_recolour_keeps_previous_output(self) -> None:
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 3}]",
-        ")",
-        "ReplaceOldSprites(sets=[(0, 1)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 3}]\n)\nReplaceOldSprites(sets=[(0, 1)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = convert_source(source)
     self.assertIn(
       'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',
@@ -166,13 +157,7 @@ class ReplaceOldSpritesRecolourTests(unittest.TestCase):
     self.assertNotIn("recolour_sprite", output)
 
   def test_plain_replace_old_sprites_without_recolour(self) -> None:
-    source = "\n".join(
-      [
-        "ReplaceOldSprites(sets=[(1, 1)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ReplaceOldSprites(sets=[(1, 1)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = convert_source(source)
     self.assertIn('replace old_sprites_1_0(1, "resources/action_a_2.png") {', output)
     self.assertNotIn("recolour_sprite", output)

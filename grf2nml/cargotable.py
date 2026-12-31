@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Mapping
+from collections.abc import Mapping
 
 logger = logging.getLogger("grf2nml.cargotable")
 
@@ -45,11 +45,11 @@ class CargoTable:
     self._warned: set[int] = set()
 
   @classmethod
-  def parse(cls, source: str, source_name: str = "<cargotable>") -> "CargoTable":
+  def parse(cls, source: str, source_name: str = "<cargotable>") -> CargoTable:
     return parse_cargotable(source, source_name=source_name)
 
   @classmethod
-  def load(cls, path: str | Path) -> "CargoTable":
+  def load(cls, path: str | Path) -> CargoTable:
     return load_cargotable(path)
 
   def lookup(self, cargo_id: int) -> str | None:

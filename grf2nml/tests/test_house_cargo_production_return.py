@@ -22,11 +22,11 @@ def cargo_production_source(return_value: int) -> str:
   """
   return "\n".join(
     [
-      "ref_161_7 = Switch(feature=HOUSE, ref_id=161, related_scope=False, "
+      ("ref_161_7 = Switch(feature=HOUSE, ref_id=161, related_scope=False, "
       "code='getbits(extra_callback_info1, 0, 4)', "
-      f"ranges={{0: {return_value}}}, default={return_value})",
-      "disp = Switch(feature=HOUSE, ref_id=159, related_scope=False, "
-      "code='current_callback', ranges={0x2E: ref_161_7}, default=CB(0))",
+      f"ranges={{0: {return_value}}}, default={return_value})"),
+      ("disp = Switch(feature=HOUSE, ref_id=159, related_scope=False, "
+      "code='current_callback', ranges={0x2E: ref_161_7}, default=CB(0))"),
       "Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=disp)",
     ]
   )
@@ -94,15 +94,7 @@ class HouseCargoProductionReturnTests(unittest.TestCase):
   def test_other_callback_context_unaffected(self) -> None:
     # construction_check (0x17) is not cargo_production, so a raw return
     # value stays unchanged even when it equals the special value.
-    source = "\n".join(
-      [
-        "ref_161_7 = Switch(feature=HOUSE, ref_id=161, related_scope=False, "
-        "code='getbits(extra_callback_info1, 0, 4)', ranges={0: 8447}, default=8447)",
-        "disp = Switch(feature=HOUSE, ref_id=159, related_scope=False, "
-        "code='current_callback', ranges={0x17: ref_161_7}, default=CB(0))",
-        "Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=disp)",
-      ]
-    )
+    source = "ref_161_7 = Switch(feature=HOUSE, ref_id=161, related_scope=False, code='getbits(extra_callback_info1, 0, 4)', ranges={0: 8447}, default=8447)\ndisp = Switch(feature=HOUSE, ref_id=159, related_scope=False, code='current_callback', ranges={0x17: ref_161_7}, default=CB(0))\nAction3(feature=HOUSE, wagon_override=False, ids=[1], maps={}, default=disp)"
     output = convert_source(source)
     # Find the block that returns 8447 and assert it is not rewritten.
     marker = "return 8447;"

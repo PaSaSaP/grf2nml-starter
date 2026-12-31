@@ -351,11 +351,7 @@ def load_action3_callback_names() -> tuple[
             continue
           if key_node.value == "type" and isinstance(value_node, ast.Constant):
             properties[key_node.value] = value_node.value
-          elif key_node.value == "num":
-            properties[key_node.value] = ast_integer(value_node)
-          elif key_node.value == "var10":
-            properties[key_node.value] = ast_integer(value_node)
-          elif key_node.value == "flag_bit":
+          elif key_node.value == "num" or key_node.value == "var10" or key_node.value == "flag_bit":
             properties[key_node.value] = ast_integer(value_node)
           elif key_node.value == "purchase":
             if isinstance(value_node, ast.Constant):

@@ -14,9 +14,7 @@ from ...property_specs import (
 def _format_house_random_colours(value: object) -> tuple[str | None, str | None]:
   if isinstance(value, int) and not isinstance(value, bool):
     colours = [(value >> (8 * index)) & 0xFF for index in range(4)]
-  elif isinstance(value, bytes) and len(value) == 4:
-    colours = list(value)
-  elif (
+  elif isinstance(value, bytes) and len(value) == 4 or (
     isinstance(value, (list, tuple))
     and len(value) == 4
     and all(isinstance(colour, int) and not isinstance(colour, bool) for colour in value)

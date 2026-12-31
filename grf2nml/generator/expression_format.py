@@ -526,7 +526,7 @@ def split_and_build_stores(
       depth -= 1
     elif char == "=" and depth == 0:
       before = expression[index - 1] if index > 0 else ""
-      after = expression[index + 1] if index + 1 < len(expression) else ""
+      expression[index + 1] if index + 1 < len(expression) else ""
       if before not in "=!<>":
         assignment_split.append(expression[start:index].strip())
         start = index + 1
@@ -1221,7 +1221,7 @@ def transform_assignments_to_calls(expression: str, include_top_level: bool = Fa
     result = find_assignment_boundary(expression, include_top_level)
     if result is None:
       break
-    target_start, target_end, rhs_start, rhs_end, storage, address_str = result
+    target_start, _target_end, rhs_start, rhs_end, storage, address_str = result
     rhs = expression[rhs_start:rhs_end]
     func_name = "_assign_temp" if storage == "TEMP" else "_assign_perm"
     replacement = f"{func_name}({address_str}, {rhs})"
@@ -1386,7 +1386,7 @@ def normalize_temp_perm_addresses(expression: str) -> str:
       index += 1
       continue
     keyword = match.group(1)
-    storage = match.group(2)
+    match.group(2)
     open_paren = match.end() - 1
     depth = 0
     quote = None
@@ -1445,7 +1445,7 @@ def is_store_sequence(part: str) -> bool:
   if not inner:
     return False
   first = split_expression_arguments(inner)[0].strip()
-  return first.startswith("STORE_") or first.startswith("LOAD_")
+  return first.startswith(("STORE_", "LOAD_"))
 
 
 def flatten_store_sequences(parts: list[str]) -> list[str]:

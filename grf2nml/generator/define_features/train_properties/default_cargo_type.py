@@ -19,7 +19,7 @@ if TYPE_CHECKING:
   from ....cargotable import CargoTable
 
 
-def _format_train_default_cargo_type(value: object, cargo_table: "CargoTable | None") -> tuple[str | None, str | None]:
+def _format_train_default_cargo_type(value: object, cargo_table: CargoTable | None) -> tuple[str | None, str | None]:
   if isinstance(value, bool) or not isinstance(value, int):
     return None, f"// TODO: Cannot decode default_cargo_type: {value!r}"
   if value == 0xFF:

@@ -647,8 +647,8 @@ class SplitCycleTests(unittest.TestCase):
     source = "\n".join(
       [
         _define_house(8, 0),
-        "ref_cycle = Switch(feature=HOUSE, ref_id=240, related_scope=False, "
-        "code='current_callback', ranges={0: ref_cycle}, default=CB(10))",
+        ("ref_cycle = Switch(feature=HOUSE, ref_id=240, related_scope=False, "
+        "code='current_callback', ranges={0: ref_cycle}, default=CB(10))"),
         _action3([8], "ref_cycle"),
       ]
     )
@@ -991,27 +991,14 @@ class SplitSpritesetTests(unittest.TestCase):
   def test_action1_following_deps_no_nameerror(self) -> None:
     """Action1 followed by ImageFile/FileSprite must not raise NameError
     in --split mode (compute_dependencies → _action1_following_deps)."""
-    source = "\n".join(
-      [
-        "sprite_a = Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-        "img_a = ImageFile('resources/a.png')",
-        "g.add(FileSprite(img_a, 5, 5, 16, 16))",
-      ]
-    )
+    source = "sprite_a = Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})\nimg_a = ImageFile('resources/a.png')\ng.add(FileSprite(img_a, 5, 5, 16, 16))"
     with tempfile.TemporaryDirectory() as tmp:
       files = self._run(source, tmp)
     self.assertTrue(len(files) > 0)
 
   def test_action1_with_comment_between_no_nameerror(self) -> None:
     """Comment between Action1 and FileSprite must be skipped, not break."""
-    source = "\n".join(
-      [
-        "sprite_a = Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-        "# comment between action1 and sprite",
-        "img_a = ImageFile('resources/a.png')",
-        "g.add(FileSprite(img_a, 5, 5, 16, 16))",
-      ]
-    )
+    source = "sprite_a = Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})\n# comment between action1 and sprite\nimg_a = ImageFile('resources/a.png')\ng.add(FileSprite(img_a, 5, 5, 16, 16))"
     with tempfile.TemporaryDirectory() as tmp:
       files = self._run(source, tmp)
     self.assertTrue(len(files) > 0)
@@ -1024,8 +1011,8 @@ class SplitSpritesetTests(unittest.TestCase):
         _define_house(0, 0),
         # Unnamed Action1 — no variable assignment
         "Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
+        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1042,8 +1029,8 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("house_0_sprites"),
-        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})",
+        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1059,9 +1046,9 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("child_sprites"),
-        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
         "ground={'sprite': 123}, "
-        "childsprite={'sprite': child_sprites(0)})",
+        "childsprite={'sprite': child_sprites(0)})"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1079,9 +1066,9 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("building_sprites"),
-        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
         "ground={'sprite': 123}, "
-        "building={'sprite': building_sprites(0)})",
+        "building={'sprite': building_sprites(0)})"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1099,10 +1086,10 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("ext_sprites"),
-        "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
+        ("ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
         "ground={'sprite': 123}, "
         "buildings=[{'sprite': ext_sprites(0), 'offset': (0, 0, 0), "
-        "'extent': (1, 1, 1)}])",
+        "'extent': (1, 1, 1)}])"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1121,9 +1108,9 @@ class SplitSpritesetTests(unittest.TestCase):
         _define_house(0, 0),
         self._spriteset("ground_sprites"),
         self._spriteset("child_sprites"),
-        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
         "ground={'sprite': ground_sprites(0)}, "
-        "childsprite={'sprite': child_sprites(0)})",
+        "childsprite={'sprite': child_sprites(0)})"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1141,9 +1128,9 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("shared_element_sprites"),
-        "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
         "ground={'sprite': shared_element_sprites(0)}, "
-        "childsprite={'sprite': shared_element_sprites(1)})",
+        "childsprite={'sprite': shared_element_sprites(1)})"),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]

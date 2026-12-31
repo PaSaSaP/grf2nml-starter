@@ -468,9 +468,8 @@ class CompatibilityAndCliTests(unittest.TestCase):
         "--cargotable",
         str(SAMPLES / "bad_cargotable.txt"),
       ]
-      with mock.patch.object(sys, "argv", argv):
-        with self.assertRaises(SystemExit) as context:
-          main()
+      with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as context:
+        main()
       self.assertNotEqual(context.exception.code, 0)
       self.assertFalse(output.exists())
 
@@ -485,9 +484,8 @@ class CompatibilityAndCliTests(unittest.TestCase):
         "--cargotable",
         str(Path(tmp) / "missing.txt"),
       ]
-      with mock.patch.object(sys, "argv", argv):
-        with self.assertRaises(SystemExit) as context:
-          main()
+      with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as context:
+        main()
       self.assertNotEqual(context.exception.code, 0)
       self.assertFalse(output.exists())
 

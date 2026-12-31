@@ -27,41 +27,7 @@ def make_node(source: str, line: int = 1) -> Node:
 
 class GenerateIndustryTileDefineTests(unittest.TestCase):
   def test_generates_basic_and_extended_sprite_layouts(self) -> None:
-    source = "\n".join(
-      [
-        "Action1(feature=INDUSTRY_TILE, set_count=7, sprite_count=1, first_set=None)",
-        "industry_tile_0_png = ImageFile('resources/industry_tile_0.png')",
-        "g.add(FileSprite(industry_tile_0_png, 5, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 111, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 217, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 323, 5, 44, 31, xofs=-11, yofs=-10, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 377, 5, 44, 44, xofs=-11, yofs=-23, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 431, 5, 44, 41, xofs=-11, yofs=-20, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 485, 5, 96, 47, xofs=-63, yofs=0, zoom=ZOOM_NORMAL))",
-        "ref_143_1 = BasicSpriteLayout(feature=INDUSTRY_TILE, "
-        "ref_id=143, ground={'sprite': SpriteRef(id=4061, pal=0, "
-        "is_global=True, use_recolour=False, always_transparent=False, "
-        "no_transparent=False)}, building={'sprite': "
-        "SpriteRef(id=0, pal=0, is_global=True, use_recolour=False, "
-        "always_transparent=False, no_transparent=False), "
-        "'offset': (0, 0, 0), 'extent': (0, 0, 0)})",
-        "ref_112_7 = ExtendedSpriteLayout(feature=INDUSTRY_TILE, "
-        "ref_id=112, ground={'sprite': SpriteRef(id=4061, pal=0, "
-        "is_global=True, use_recolour=False, always_transparent=False, "
-        "no_transparent=False)}, buildings=["
-        "{'sprite': SpriteRef(id=6, pal=0, is_global=False, "
-        "use_recolour=False, always_transparent=False, "
-        "no_transparent=True), 'offset': (241, 0, 241), "
-        "'extent': (32, 16, 1)}, "
-        "{'sprite': SpriteRef(id=0, pal=0, is_global=False, "
-        "use_recolour=False, always_transparent=False, "
-        "no_transparent=True), 'pixel_offset': (241, 254)}, "
-        "{'sprite': SpriteRef(id=3, pal=0, is_global=False, "
-        "use_recolour=True, always_transparent=False, "
-        "no_transparent=False), 'offset': (254, 0, 241), "
-        "'extent': (6, 16, 20)}])",
-      ]
-    )
+    source = "Action1(feature=INDUSTRY_TILE, set_count=7, sprite_count=1, first_set=None)\nindustry_tile_0_png = ImageFile('resources/industry_tile_0.png')\ng.add(FileSprite(industry_tile_0_png, 5, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 111, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 217, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 323, 5, 44, 31, xofs=-11, yofs=-10, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 377, 5, 44, 44, xofs=-11, yofs=-23, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 431, 5, 44, 41, xofs=-11, yofs=-20, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 485, 5, 96, 47, xofs=-63, yofs=0, zoom=ZOOM_NORMAL))\nref_143_1 = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=143, ground={'sprite': SpriteRef(id=4061, pal=0, is_global=True, use_recolour=False, always_transparent=False, no_transparent=False)}, building={'sprite': SpriteRef(id=0, pal=0, is_global=True, use_recolour=False, always_transparent=False, no_transparent=False), 'offset': (0, 0, 0), 'extent': (0, 0, 0)})\nref_112_7 = ExtendedSpriteLayout(feature=INDUSTRY_TILE, ref_id=112, ground={'sprite': SpriteRef(id=4061, pal=0, is_global=True, use_recolour=False, always_transparent=False, no_transparent=False)}, buildings=[{'sprite': SpriteRef(id=6, pal=0, is_global=False, use_recolour=False, always_transparent=False, no_transparent=True), 'offset': (241, 0, 241), 'extent': (32, 16, 1)}, {'sprite': SpriteRef(id=0, pal=0, is_global=False, use_recolour=False, always_transparent=False, no_transparent=True), 'pixel_offset': (241, 254)}, {'sprite': SpriteRef(id=3, pal=0, is_global=False, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (254, 0, 241), 'extent': (6, 16, 20)}])"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "layouts.py"
       input_path.write_text(source, encoding="utf-8")
@@ -72,54 +38,11 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     self.assertEqual(
       basic_output,
-      "\n".join(
-        [
-          "spritelayout ref_143_1 {",
-          "    ground {",
-          "        sprite: GROUNDSPRITE_WATER;",
-          "    }",
-          "}",
-        ]
-      ),
+      "spritelayout ref_143_1 {\n    ground {\n        sprite: GROUNDSPRITE_WATER;\n    }\n}",
     )
     self.assertEqual(
       extended_output,
-      "\n".join(
-        [
-          "spritelayout ref_112_7 {",
-          "    ground {",
-          "        sprite: GROUNDSPRITE_WATER;",
-          "    }",
-          "    building {",
-          "        sprite: industry_tile_0_sprites(6);",
-          "        xoffset: -15;",
-          "        yoffset: 0;",
-          "        zoffset: 241;",
-          "        xextent: 32;",
-          "        yextent: 16;",
-          "        zextent: 1;",
-          "        always_draw: 1;",
-          "    }",
-          "    childsprite {",
-          "        sprite: industry_tile_0_sprites(0);",
-          "        xoffset: 241;",
-          "        yoffset: 254;",
-          "        always_draw: 1;",
-          "    }",
-          "    building {",
-          "        sprite: industry_tile_0_sprites(3);",
-          "        xoffset: -2;",
-          "        yoffset: 0;",
-          "        zoffset: 241;",
-          "        xextent: 6;",
-          "        yextent: 16;",
-          "        zextent: 20;",
-          "        recolour_mode: RECOLOUR_REMAP;",
-          "        palette: PALETTE_USE_DEFAULT;",
-          "    }",
-          "}",
-        ]
-      ),
+      "spritelayout ref_112_7 {\n    ground {\n        sprite: GROUNDSPRITE_WATER;\n    }\n    building {\n        sprite: industry_tile_0_sprites(6);\n        xoffset: -15;\n        yoffset: 0;\n        zoffset: 241;\n        xextent: 32;\n        yextent: 16;\n        zextent: 1;\n        always_draw: 1;\n    }\n    childsprite {\n        sprite: industry_tile_0_sprites(0);\n        xoffset: 241;\n        yoffset: 254;\n        always_draw: 1;\n    }\n    building {\n        sprite: industry_tile_0_sprites(3);\n        xoffset: -2;\n        yoffset: 0;\n        zoffset: 241;\n        xextent: 6;\n        yextent: 16;\n        zextent: 20;\n        recolour_mode: RECOLOUR_REMAP;\n        palette: PALETTE_USE_DEFAULT;\n    }\n}",
     )
 
   def test_preserves_named_palette_constants_in_sprite_refs(self) -> None:
@@ -152,20 +75,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertNotIn("spritelayout layout {", output)
 
   def test_selects_construction_sprite_within_an_action1_set(self) -> None:
-    source = "\n".join(
-      [
-        "Action1(feature=INDUSTRY_TILE, set_count=1, sprite_count=2, first_set=None)",
-        "sheet = ImageFile('industry_stage.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16))",
-        "g.add(FileSprite(sheet, 16, 0, 16, 16))",
-        "layout = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=1, "
-        "ground={'sprite': SpriteRef(id=4061, pal=0, is_global=True, "
-        "use_recolour=False, always_transparent=False, no_transparent=False)}, "
-        "building={'sprite': SpriteRef(id=0, pal=0, is_global=False, "
-        "use_recolour=False, always_transparent=False, no_transparent=False), "
-        "'offset': (0, 0, 0), 'extent': (16, 16, 8)})",
-      ]
-    )
+    source = "Action1(feature=INDUSTRY_TILE, set_count=1, sprite_count=2, first_set=None)\nsheet = ImageFile('industry_stage.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16))\ng.add(FileSprite(sheet, 16, 0, 16, 16))\nlayout = BasicSpriteLayout(feature=INDUSTRY_TILE, ref_id=1, ground={'sprite': SpriteRef(id=4061, pal=0, is_global=True, use_recolour=False, always_transparent=False, no_transparent=False)}, building={'sprite': SpriteRef(id=0, pal=0, is_global=False, use_recolour=False, always_transparent=False, no_transparent=False), 'offset': (0, 0, 0), 'extent': (16, 16, 8)})"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "stages.py"
       input_path.write_text(source, encoding="utf-8")
@@ -179,19 +89,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     )
 
   def test_generates_spriteset_from_action1_file_sprites(self) -> None:
-    source = "\n".join(
-      [
-        "Action1(feature=INDUSTRY_TILE, set_count=7, sprite_count=1, first_set=None)",
-        "industry_tile_0_png = ImageFile('resources/industry_tile_0.png')",
-        "g.add(FileSprite(industry_tile_0_png, 5, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 111, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 217, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 323, 5, 44, 31, xofs=-11, yofs=-10, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 377, 5, 44, 44, xofs=-11, yofs=-23, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 431, 5, 44, 41, xofs=-11, yofs=-20, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(industry_tile_0_png, 485, 5, 96, 47, xofs=-63, yofs=0, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "Action1(feature=INDUSTRY_TILE, set_count=7, sprite_count=1, first_set=None)\nindustry_tile_0_png = ImageFile('resources/industry_tile_0.png')\ng.add(FileSprite(industry_tile_0_png, 5, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 111, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 217, 5, 96, 47, xofs=0, yofs=0, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 323, 5, 44, 31, xofs=-11, yofs=-10, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 377, 5, 44, 44, xofs=-11, yofs=-23, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 431, 5, 44, 41, xofs=-11, yofs=-20, zoom=ZOOM_NORMAL))\ng.add(FileSprite(industry_tile_0_png, 485, 5, 96, 47, xofs=-63, yofs=0, zoom=ZOOM_NORMAL))"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "sprites.py"
       input_path.write_text(source, encoding="utf-8")
@@ -206,29 +104,11 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     self.assertEqual(
       output,
-      "\n".join(
-        [
-          'spriteset(industry_tile_0_sprites, "resources/industry_tile_0.png") {',
-          "    [5,   5, 96, 47,   0,   0]",
-          "    [111, 5, 96, 47,   0,   0]",
-          "    [217, 5, 96, 47,   0,   0]",
-          "    [323, 5, 44, 31, -11, -10]",
-          "    [377, 5, 44, 44, -11, -23]",
-          "    [431, 5, 44, 41, -11, -20]",
-          "    [485, 5, 96, 47, -63,   0]",
-          "}",
-        ]
-      ),
+      'spriteset(industry_tile_0_sprites, "resources/industry_tile_0.png") {\n    [5,   5, 96, 47,   0,   0]\n    [111, 5, 96, 47,   0,   0]\n    [217, 5, 96, 47,   0,   0]\n    [323, 5, 44, 31, -11, -10]\n    [377, 5, 44, 44, -11, -23]\n    [431, 5, 44, 41, -11, -20]\n    [485, 5, 96, 47, -63,   0]\n}',
     )
 
   def test_parses_action_a_and_external_file_sprite(self) -> None:
-    source = "\n".join(
-      [
-        "ReplaceOldSprites(sets=[(1, 2)])",
-        "action_a_3_png = ImageFile('resources/action_a_3.png')",
-        "g.add(FileSprite(action_a_3_png, 5, 5, 540, 1, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ReplaceOldSprites(sets=[(1, 2)])\naction_a_3_png = ImageFile('resources/action_a_3.png')\ng.add(FileSprite(action_a_3_png, 5, 5, 540, 1, xofs=0, yofs=0, zoom=ZOOM_NORMAL))"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "sprites.py"
       input_path.write_text(source, encoding="utf-8")
@@ -249,18 +129,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertEqual(generate_node(nodes[2], nodes), "")
 
   def test_maps_action_a_ranges_and_named_zoom_levels(self) -> None:
-    source = "\n".join(
-      [
-        "ReplaceOldSprites(sets=[(10, 1), (20, 2)])",
-        "sheet = ImageFile('sprites.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_OUT_2X))",
-        "g.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_OUT_2X))",
-        "g.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_OUT_2X))",
-      ]
-    )
+    source = "ReplaceOldSprites(sets=[(10, 1), (20, 2)])\nsheet = ImageFile('sprites.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_OUT_2X))\ng.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_OUT_2X))\ng.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_OUT_2X))"
     with TemporaryDirectory() as directory:
       input_path = Path(directory) / "sprites.py"
       input_path.write_text(source, encoding="utf-8")
@@ -302,16 +171,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
 
   def test_offset_3_replaces_first_param_of_first_set(self) -> None:
     """offset==3 zastępuje pierwszy parametr pierwszego zestawu param[0x11]."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 3}]",
-        ")",
-        "ReplaceOldSprites(sets=[(1, 1)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 3}]\n)\nReplaceOldSprites(sets=[(1, 1)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = self._convert(source)
     self.assertIn(
       'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',
@@ -321,20 +181,7 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
 
   def test_offset_3_preserves_remaining_parameters(self) -> None:
     """Pozostałe parametry i zawartość ReplaceOldSprites pozostają bez zmian."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 3}]",
-        ")",
-        "ReplaceOldSprites(sets=[(1, 3), (10, 2)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 48, 0, 16, 16, zoom=ZOOM_NORMAL))",
-        "g.add(FileSprite(sheet, 64, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 3}]\n)\nReplaceOldSprites(sets=[(1, 3), (10, 2)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 16, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 32, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 48, 0, 16, 16, zoom=ZOOM_NORMAL))\ng.add(FileSprite(sheet, 64, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = self._convert(source)
     self.assertIn(
       'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',
@@ -344,30 +191,14 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
 
   def test_offset_not_3_generates_todo(self) -> None:
     """offset != 3 generuje TODO."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 5}]",
-        ")",
-        "ReplaceOldSprites(sets=[(1, 1)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 5}]\n)\nReplaceOldSprites(sets=[(1, 1)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = self._convert(source)
     self.assertIn("TODO", output)
     self.assertIn("ModifySprites", output)
 
   def test_modify_sprites_switch_without_replace_old_sprites_maps_first_range(self) -> None:
     """ModifySprites przed Switch mapuje gałąź nawet bez ReplaceOldSprites."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 2, 'offset': 11}]",
-        ")",
-        "Switch(feature=INDUSTRY, ref_id=1, related_scope=False, code='1', ranges={0: 1}, default=1)",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 2, 'offset': 11}]\n)\nSwitch(feature=INDUSTRY, ref_id=1, related_scope=False, code='1', ranges={0: 1}, default=1)"
     output = self._convert(source)
     self.assertNotIn("// TODO", output)
     self.assertIn("0: param[0x11];", output)
@@ -375,57 +206,28 @@ class ModifySpritesReplaceOldSpritesTests(unittest.TestCase):
 
   def test_modify_sprites_before_action3_generates_todo(self) -> None:
     """ModifySprites przed niepopartym Action3 bez ReplaceOldSprites generuje TODO."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 3}]",
-        ")",
-        "Action3(feature=INDUSTRY_TILE, ref_id=1, code='a', ranges={0: 1}, default=1)",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 3}]\n)\nAction3(feature=INDUSTRY_TILE, ref_id=1, code='a', ranges={0: 1}, default=1)"
     output = self._convert(source)
     self.assertIn("// TODO", output)
     self.assertIn("ModifySprites", output)
 
   def test_unexpected_data_structure_generates_todo(self) -> None:
     """Nieoczekiwana struktura danych ModifySprites generuje TODO."""
-    source = "\n".join(
-      [
-        "ModifySprites(not_a_list)",
-        "ReplaceOldSprites(sets=[(1, 1)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ModifySprites(not_a_list)\nReplaceOldSprites(sets=[(1, 1)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = self._convert(source)
     self.assertIn("TODO", output)
     self.assertIn("ModifySprites", output)
 
   def test_plain_replace_old_sprites_without_modify_sprites(self) -> None:
     """Zwykły ReplaceOldSprites bez ModifySprites działa jak dotychczas."""
-    source = "\n".join(
-      [
-        "ReplaceOldSprites(sets=[(1, 1)])",
-        "sheet = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ReplaceOldSprites(sets=[(1, 1)])\nsheet = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))"
     output = self._convert(source)
     self.assertIn('replace old_sprites_1_0(1, "resources/action_a_2.png") {', output)
     self.assertNotIn("param[0x10]", output)
 
   def test_modify_sprites_offset_3_replaces_zero_first_param(self) -> None:
     """Regresja: ModifySprites offset=3 zastępuje (0, 18) na (param[0x11], 18)."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 3}]",
-        ")",
-        "ReplaceOldSprites(sets=[(0, 18)])",
-        "action_a_2_png = ImageFile('resources/action_a_2.png')",
-        "g.add(FileSprite(action_a_2_png, 5, 5, 24, 17, xofs=-11, yofs=-5, zoom=ZOOM_NORMAL))",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 3}]\n)\nReplaceOldSprites(sets=[(0, 18)])\naction_a_2_png = ImageFile('resources/action_a_2.png')\ng.add(FileSprite(action_a_2_png, 5, 5, 24, 17, xofs=-11, yofs=-5, zoom=ZOOM_NORMAL))"
     output = self._convert(source)
     self.assertIn(
       'replace old_sprites_4_0(param[0x11], "resources/action_a_2.png") {',

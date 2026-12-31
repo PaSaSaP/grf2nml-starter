@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Mapping
+from collections.abc import Mapping
 
 from ...cargo_define import format_cargo_id
 from ....cargotable import CargoTable

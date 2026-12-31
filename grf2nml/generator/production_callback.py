@@ -5,7 +5,7 @@
 import ast
 import json
 import logging
-from typing import Mapping
+from collections.abc import Mapping
 
 from ..cargotable import CargoTable, coerce_cargo_table, resolve_cargo_label
 from .ast_helpers import integer_expression, expression_value, ast_integer, format_register_address

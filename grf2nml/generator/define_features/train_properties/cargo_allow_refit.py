@@ -18,7 +18,7 @@ if TYPE_CHECKING:
   from ....cargotable import CargoTable
 
 
-def _format_train_cargo_allow_refit(value: object, cargo_table: "CargoTable | None") -> tuple[str | None, str | None]:
+def _format_train_cargo_allow_refit(value: object, cargo_table: CargoTable | None) -> tuple[str | None, str | None]:
   if not isinstance(value, (list, tuple)):
     return None, f"// TODO: cargo_allow_refit must be a list: {value!r}"
   labels: list[str] = []

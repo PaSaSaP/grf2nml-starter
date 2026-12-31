@@ -17,15 +17,12 @@ class HouseGraphicsConflictError(ValueError):
 
 def _describe_callback_target(target: str, key: str | None = None) -> str:
   ref = target.strip()
-  if ref.endswith(";"):
-    ref = ref[:-1]
+  ref = ref.removesuffix(";")
   if key is not None:
     prefix = f"cb_{key}_switch_obj_"
-    if ref.startswith(prefix):
-      ref = ref[len(prefix) :]
+    ref = ref.removeprefix(prefix)
   prefix = "cb_default_switch_obj_"
-  if ref.startswith(prefix):
-    ref = ref[len(prefix) :]
+  ref = ref.removeprefix(prefix)
   if ref.isidentifier() and not ref[0].isdigit():
     return f"switch '{ref}'"
   return f"'{ref}'"
@@ -292,6 +289,5 @@ def _generate_house_action3(
 
   if not chunks:
     return ""
-  from .comments import mark_generator_comments
 
   return mark_generator_comments("\n".join(chunks))

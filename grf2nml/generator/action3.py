@@ -2,7 +2,7 @@
 
 import ast
 import logging
-from typing import Mapping
+from collections.abc import Mapping
 
 from .ast_helpers import ast_integer
 from .action3_entries import build_action3_entries
@@ -453,8 +453,6 @@ def generate_action3(
   only_item_id: int | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
-  from .inputs import Action3Inputs
-  from .node_context import MutationContext, ResolutionContext
 
   resolution = ResolutionContext(
     action2_nodes_by_name=action2_nodes_by_name,

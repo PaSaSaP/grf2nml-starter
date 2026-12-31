@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Callable, Union
+from typing import Union
+from collections.abc import Callable
 
 PropertyValue = (
   None
@@ -53,7 +54,7 @@ class PropertyResult:
     return []
 
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -63,7 +64,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class PropertyContext:
   values: dict[str, PropertyValue] = field(default_factory=dict)
-  cargo_table: "CargoTable | None" = None
+  cargo_table: CargoTable | None = None
   missing: list[int] = field(default_factory=list)
   value: str | None = None
   todo: str | None = None
@@ -98,7 +99,7 @@ class NumericConfig:
 
 @dataclass(frozen=True)
 class SpecialConfig:
-  formatter: Callable[[PropertyValue, "PropertySpec", PropertyContext], PropertyResult]
+  formatter: Callable[[PropertyValue, PropertySpec, PropertyContext], PropertyResult]
 
 
 HandlerConfig = DirectConfig | BitmaskConfig | MultiFieldBitmaskConfig | EnumConfig | NumericConfig | SpecialConfig

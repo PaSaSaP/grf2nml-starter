@@ -52,7 +52,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
       self.assertIn(expected, output)
       self.assertNotIn("cmpu(", output)
-      if expression.startswith("minu") or expression.startswith("maxs"):
+      if expression.startswith(("minu", "maxs")):
         self.assertNotIn("minu(", output)
         self.assertNotIn("maxs(", output)
 

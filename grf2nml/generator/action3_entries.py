@@ -6,7 +6,7 @@ dispatcher / default emission logic.
 """
 
 import ast
-from typing import Mapping
+from collections.abc import Mapping
 
 from ..cargotable import CargoTable
 from ..parser import Node, NodeArguments
@@ -43,7 +43,7 @@ def build_action3_entries(
   """
   from .action3 import action3_target, build_action3_map_entries
 
-  args = NodeArguments(node).normalized
+  NodeArguments(node).normalized
   if dispatcher is None:
     dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
 
@@ -131,8 +131,8 @@ def build_action3_entries(
         entries.append(
           (
             "__comment__",
-            f"// TODO: No unique NML callback name for {feat_feature} callback ID 0x{callback_id:X}: "
-            f"{callback_name_resolution_diagnostic(feat_feature, callback_id)}",
+            (f"// TODO: No unique NML callback name for {feat_feature} callback ID 0x{callback_id:X}: "
+            f"{callback_name_resolution_diagnostic(feat_feature, callback_id)}"),
           )
         )
         continue

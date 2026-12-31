@@ -57,7 +57,7 @@ class GroundSpriteSlopeConversionTests(unittest.TestCase):
     }
     for off, expr in cases.items():
       out = self._convert(3981 + off)
-      self.assertIn("sprite: %s;" % expr, out, msg="offset %d" % off)
+      self.assertIn(f"sprite: {expr};", out, msg="offset %d" % off)
 
   def test_steep_slopes(self):
     steep = {
@@ -68,7 +68,7 @@ class GroundSpriteSlopeConversionTests(unittest.TestCase):
     }
     for off, expr in steep.items():
       out = self._convert(3981 + off)
-      self.assertIn("sprite: %s;" % expr, out, msg="offset %d" % off)
+      self.assertIn(f"sprite: {expr};", out, msg="offset %d" % off)
 
   def test_other_families(self):
     for base in (3924, 3943, 3962, 4493, 4512, 4531, 4550):

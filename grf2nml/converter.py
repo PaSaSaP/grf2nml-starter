@@ -338,7 +338,7 @@ def _convert_impl(
   (
     callback_diagnostics,
     industry_to_callback_paths,
-    callback_to_industry_paths,
+    _callback_to_industry_paths,
     industry_unresolved,
     name_to_industry,
     callback_ref_ids,
@@ -464,38 +464,8 @@ def _convert_impl(
       consumed_node_indices.update(following_palette_remap_indices(tree_nodes, index))
       chunk = _modify_sprites_replace_pair(node, tree_nodes[index], tree_nodes)
     # Modyfikacje GLOBAL_VAR dla Define(GLOBAL_VAR) / DefineMultiple(GLOBAL_VAR).
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define":
+    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple":
       modify_sprites = _extract_modify_sprites(node)
-      chunk = generate_node(
-        tree_nodes[index],
-        tree_nodes,
-        switch_callback_contexts,
-        declared_items,
-        cargo_labels=cargo_table_obj,
-        action2_nodes_by_name=action2_nodes_by_name,
-        action2_by_ref_id=action2_by_ref_id,
-        size_config=size_overrides,
-        switch_callback_names=switch_callback_names,
-        object_new_names=object_new_names,
-        switch_naming_diagnostics=switch_naming_diagnostics,
-        sprite_index=sprite_index,
-        sorted_sprites=sorted_sprites,
-        label_sprite_map=label_sprite_map,
-        consumed_sprites=consumed_sprites,
-        node_index=index,
-        consumed_node_indices=consumed_node_indices,
-        industry_cargos=industry_cargos,
-        name_to_industry=name_to_industry,
-        production_callback_diagnostics=production_callback_diagnostics,
-        modify_sprites=modify_sprites,
-        house_graphics_data=house_graphics_data,
-        house_graphics_emitted=house_graphics_emitted,
-      )
-      consumed_node_indices.add(index)
-    # Modyfikacje basecost/railtype_table dla DefineMultiple(GLOBAL_VAR).
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple":
-      modify_sprites = _extract_modify_sprites(node)
-
       chunk = generate_node(
         tree_nodes[index],
         tree_nodes,
@@ -551,15 +521,7 @@ def _convert_impl(
       if node.kind == "ReplaceOldSprites":
         consumed_node_indices.add(node_index)
         consumed_node_indices.update(following_palette_remap_indices(tree_nodes, node_index))
-    if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout":
-      _paired = True
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":
-      _paired = True
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple":
-      _paired = True
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define":
-      _paired = True
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind in {"Switch", "RandomSwitch"}:
+    if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind in {"Switch", "RandomSwitch"}:
       _paired = True
     else:
       _paired = False

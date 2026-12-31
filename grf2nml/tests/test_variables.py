@@ -499,9 +499,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
               source_start,
               source_end,
             )
-            if exact and target_transform == source_transform:
-              candidates.append((target_name, target, target_start, target_end))
-            elif source_transform == (None, None, None, None) and target_transform == (
+            if exact and target_transform == source_transform or source_transform == (None, None, None, None) and target_transform == (
               None,
               None,
               None,

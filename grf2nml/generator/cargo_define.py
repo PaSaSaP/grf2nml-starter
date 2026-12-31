@@ -5,7 +5,7 @@
 import ast
 import json
 import logging
-from typing import Mapping
+from collections.abc import Mapping
 
 from ..cargotable import CargoTable, coerce_cargo_table, format_cargo_label, resolve_cargo_label
 from .ast_helpers import integer_expression, expression_value, ast_integer, format_register_address
@@ -471,9 +471,8 @@ def emit_cargo_properties(
       "town_production_multiplier",
     ):
       continue
-    if source_name in _TEXT_CARGO_PROPERTIES:
-      if emit_cargo_text_property(lines, source_name, value, target_name):
-        continue
+    if source_name in _TEXT_CARGO_PROPERTIES and emit_cargo_text_property(lines, source_name, value, target_name):
+      continue
     if source_name in _NUMERIC_CARGO_PROPERTIES:
       if emit_cargo_numeric_property(lines, source_name, value, target_name):
         continue
@@ -503,7 +502,7 @@ def build_cargo_definition(
     "    property {",
   ]
 
-  sprite_source, sprite_value = prepare_cargo_sprite(props)
+  _sprite_source, sprite_value = prepare_cargo_sprite(props)
   cargo_action3_target, cargo_action3_error = prepare_cargo_action3(cargo_id, sprite_value, all_nodes)
 
   emit_cargo_properties(

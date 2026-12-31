@@ -158,72 +158,34 @@ def _indent_of(output: str, marker: str) -> int:
 
 class SpriteNumberingTests(unittest.TestCase):
   def test_consecutive_sprites_get_sequential_numbers(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff)",
-        "ReplaceOldSprites(sets=[(2, 1)])",
-        "",
-        "# 101: Sprite(5, ff)",
-        "ReplaceOldSprites(sets=[(0, 1)])",
-        "",
-        "# 102: Sprite(5, ff)",
-        "ModifySprites([{'num': 1, 'size': 10, 'offset': 3}])",
-      ]
-    )
+    source = "# 100: Sprite(5, ff)\nReplaceOldSprites(sets=[(2, 1)])\n\n# 101: Sprite(5, ff)\nReplaceOldSprites(sets=[(0, 1)])\n\n# 102: Sprite(5, ff)\nModifySprites([{'num': 1, 'size': 10, 'offset': 3}])"
     nodes = parse_source(source)
     sprite_nodes = [n for n in nodes if n.sprite_number is not None]
     self.assertEqual([n.sprite_number for n in sprite_nodes], [100, 101, 102])
 
   def test_comment_nodes_have_no_sprite_number(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff)",
-        "ReplaceOldSprites(sets=[(2, 1)])",
-      ]
-    )
+    source = "# 100: Sprite(5, ff)\nReplaceOldSprites(sets=[(2, 1)])"
     nodes = parse_source(source)
     comment_nodes = [n for n in nodes if n.kind == "Comment"]
     for n in comment_nodes:
       self.assertIsNone(n.sprite_number)
 
   def test_image_file_has_no_sprite_number(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff)",
-        "action_a_png = ImageFile('resources/a.png')",
-        "g.add(FileSprite())",
-      ]
-    )
+    source = "# 100: Sprite(5, ff)\naction_a_png = ImageFile('resources/a.png')\ng.add(FileSprite())"
     nodes = parse_source(source)
     image_nodes = [n for n in nodes if n.kind == "ImageFile"]
     for n in image_nodes:
       self.assertIsNone(n.sprite_number)
 
   def test_image_file_and_file_sprite_share_number(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff)",
-        "action_a_png = ImageFile('resources/a.png')",
-        "g.add(FileSprite())",
-      ]
-    )
+    source = "# 100: Sprite(5, ff)\naction_a_png = ImageFile('resources/a.png')\ng.add(FileSprite())"
     nodes = parse_source(source)
     file_sprites = [n for n in nodes if n.kind == "FileSprite"]
     self.assertEqual(len(file_sprites), 1)
     self.assertEqual(file_sprites[0].sprite_number, 100)
 
   def test_multiple_image_files_each_associated_with_sprite(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff)",
-        "a_png = ImageFile('resources/a.png')",
-        "g.add(FileSprite())",
-        "",
-        "# 101: Sprite(5, ff)",
-        "b_png = ImageFile('resources/b.png')",
-        "g.add(FileSprite())",
-      ]
-    )
+    source = "# 100: Sprite(5, ff)\na_png = ImageFile('resources/a.png')\ng.add(FileSprite())\n\n# 101: Sprite(5, ff)\nb_png = ImageFile('resources/b.png')\ng.add(FileSprite())"
     nodes = parse_source(source)
     file_sprites = [n for n in nodes if n.kind == "FileSprite"]
     self.assertEqual([n.sprite_number for n in file_sprites], [100, 101])
@@ -232,71 +194,40 @@ class SpriteNumberingTests(unittest.TestCase):
       self.assertIsNone(n.sprite_number)
 
   def test_elements_without_comments_get_auto_numbers(self):
-    source = "\n".join(
-      [
-        "ReplaceOldSprites(sets=[(2, 1)])",
-        "ReplaceOldSprites(sets=[(0, 1)])",
-      ]
-    )
+    source = "ReplaceOldSprites(sets=[(2, 1)])\nReplaceOldSprites(sets=[(0, 1)])"
     nodes = parse_source(source)
     sprite_nodes = [n for n in nodes if n.sprite_number is not None]
     self.assertEqual([n.sprite_number for n in sprite_nodes], [1, 2])
 
   def test_mixed_comments_and_auto_numbers(self):
-    source = "\n".join(
-      [
-        "# 50: Sprite(5, ff)",
-        "ReplaceOldSprites(sets=[(2, 1)])",
-        "ReplaceOldSprites(sets=[(0, 1)])",
-      ]
-    )
+    source = "# 50: Sprite(5, ff)\nReplaceOldSprites(sets=[(2, 1)])\nReplaceOldSprites(sets=[(0, 1)])"
     nodes = parse_source(source)
     sprite_nodes = [n for n in nodes if n.sprite_number is not None]
     self.assertEqual([n.sprite_number for n in sprite_nodes], [50, 51])
 
   def test_unsupported_nodes_still_get_sprite_numbers(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff)",
-        "QuxQux(param=1)",
-      ]
-    )
+    source = "# 100: Sprite(5, ff)\nQuxQux(param=1)"
     nodes = parse_source(source)
     qux_nodes = [n for n in nodes if n.kind == "QuxQux"]
     self.assertEqual(len(qux_nodes), 1)
     self.assertEqual(qux_nodes[0].sprite_number, 100)
 
   def test_replace_old_sprites_gets_sprite_number(self):
-    source = "\n".join(
-      [
-        "# 1362: Sprite(5, ff) <0a>",
-        "ReplaceOldSprites(sets=[(2, 1)])",
-      ]
-    )
+    source = "# 1362: Sprite(5, ff) <0a>\nReplaceOldSprites(sets=[(2, 1)])"
     nodes = parse_source(source)
     ros_nodes = [n for n in nodes if n.kind == "ReplaceOldSprites"]
     self.assertEqual(len(ros_nodes), 1)
     self.assertEqual(ros_nodes[0].sprite_number, 1362)
 
   def test_if_gets_sprite_number(self):
-    source = "\n".join(
-      [
-        "# 1362: Sprite(5, ff) <0a>",
-        "If(variable=161, varsize=4, condition=5, value=0, skip=1)",
-      ]
-    )
+    source = "# 1362: Sprite(5, ff) <0a>\nIf(variable=161, varsize=4, condition=5, value=0, skip=1)"
     nodes = parse_source(source)
     if_nodes = [n for n in nodes if n.kind == "If"]
     self.assertEqual(len(if_nodes), 1)
     self.assertEqual(if_nodes[0].sprite_number, 1362)
 
   def test_error_message_gets_sprite_number(self):
-    source = "\n".join(
-      [
-        "# 1363: Sprite(5, ff) <0b>",
-        "ErrorMessage(severity=3, lang=127, message=255, text_param=None, params=[])",
-      ]
-    )
+    source = "# 1363: Sprite(5, ff) <0b>\nErrorMessage(severity=3, lang=127, message=255, text_param=None, params=[])"
     nodes = parse_source(source)
     em_nodes = [n for n in nodes if n.kind == "ErrorMessage"]
     self.assertEqual(len(em_nodes), 1)
@@ -405,13 +336,13 @@ class IfGenerationTests(unittest.TestCase):
     # Variable 131 resolves to "climate" in this project's variable map.
     self.assertEqual(
       second,
-      f"if (climate != 4) {{ /* skip=224 sprites */ }}\n",
+      "if (climate != 4) { /* skip=224 sprites */ }\n",
     )
 
   def test_adjacent_ifs_in_convert(self):
     meo = chr(0x91)
     source = source_with_sprites(
-      (100, f"If(variable=136, varsize=4, condition=8, value=2439996749, skip=1)"),
+      (100, "If(variable=136, varsize=4, condition=8, value=2439996749, skip=1)"),
       (101, "If(variable=131, varsize=1, condition=3, value=4, skip=224)"),
     )
     output = _convert(source)
@@ -422,7 +353,7 @@ class IfGenerationTests(unittest.TestCase):
     self.assertIn("if (climate != 4) { /* skip=224 sprites */ }", output)
     # Two independent blocks, neither nested in the other.
     self.assertLess(
-      output.index(f"if (!grf_current_status"),
+      output.index("if (!grf_current_status"),
       output.index("if (climate != 4)"),
     )
 
@@ -592,16 +523,7 @@ class LabelGenerationTests(unittest.TestCase):
     )
 
   def test_label_in_convert_preserves_position(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff) <10>",
-        "Label(label=42)",
-        "# 101: Sprite(5, ff) <07>",
-        "If(variable=100, varsize=1, condition=3, value=1, skip=42)",
-        "# 102: Sprite(5, ff)",
-        "ErrorMessage(severity=3, lang=127, message=255, text_param=b'After', params=[])",
-      ]
-    )
+    source = "# 100: Sprite(5, ff) <10>\nLabel(label=42)\n# 101: Sprite(5, ff) <07>\nIf(variable=100, varsize=1, condition=3, value=1, skip=42)\n# 102: Sprite(5, ff)\nErrorMessage(severity=3, lang=127, message=255, text_param=b'After', params=[])"
     output = _convert(source)
     self.assertIn('/// Label 42: ""', output)
     self.assertIn("if ((param[0x64] & 0xFF) != 1) { /* skip=42, existing label above */ }", output)
@@ -614,16 +536,7 @@ class LabelGenerationTests(unittest.TestCase):
 
 class LabelInSkipRangeTests(unittest.TestCase):
   def test_label_inside_skip_range_still_emitted(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff) <07>",
-        "If(variable=100, varsize=1, condition=3, value=1, skip=3)",
-        "# 101: Sprite(5, ff)",
-        "ErrorMessage(severity=3, lang=127, message=255, text_param=b'Inside', params=[])",
-        "# 102: Sprite(5, ff) <10>",
-        "Label(label=3)",
-      ]
-    )
+    source = "# 100: Sprite(5, ff) <07>\nIf(variable=100, varsize=1, condition=3, value=1, skip=3)\n# 101: Sprite(5, ff)\nErrorMessage(severity=3, lang=127, message=255, text_param=b'Inside', params=[])\n# 102: Sprite(5, ff) <10>\nLabel(label=3)"
     output = _convert(source)
     # skip=3 matches the Label below, so the comment reports the label.
     self.assertIn("if ((param[0x64] & 0xFF) != 1) { /* skip=3, existing label below */ }", output)
@@ -681,14 +594,7 @@ class LabelPositionalArgsTests(unittest.TestCase):
     )
 
   def test_label_positional_in_convert(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff) <07>",
-        "If(variable=100, varsize=1, condition=3, value=1, skip=224)",
-        "# 101: Sprite(5, ff) <10>",
-        "Label(224, b'')",
-      ]
-    )
+    source = "# 100: Sprite(5, ff) <07>\nIf(variable=100, varsize=1, condition=3, value=1, skip=224)\n# 101: Sprite(5, ff) <10>\nLabel(224, b'')"
     output = _convert(source)
     self.assertIn('/// Label 224: ""', output)
     self.assertIn("if ((param[0x64] & 0xFF) != 1) { /* skip=224, existing label below */ }", output)
@@ -757,18 +663,7 @@ class LabelLookupPriorityTests(unittest.TestCase):
     self.assertEqual(output, "if (openttd_version > 0) { /* skip=42 sprites */ }\n")
 
   def test_all_labels_emitted_in_order(self):
-    source = "\n".join(
-      [
-        "# 100: Sprite(5, ff) <10>",
-        "Label(224, b'first')",
-        "# 101: Sprite(5, ff) <07>",
-        "If(variable=100, varsize=1, condition=3, value=1, skip=224)",
-        "# 102: Sprite(5, ff) <10>",
-        "Label(224, b'')",
-        "# 103: Sprite(5, ff) <10>",
-        "Label(224, b'last')",
-      ]
-    )
+    source = "# 100: Sprite(5, ff) <10>\nLabel(224, b'first')\n# 101: Sprite(5, ff) <07>\nIf(variable=100, varsize=1, condition=3, value=1, skip=224)\n# 102: Sprite(5, ff) <10>\nLabel(224, b'')\n# 103: Sprite(5, ff) <10>\nLabel(224, b'last')"
     output = _convert(source)
     # All three Labels generate comments in original order.
     label_comments = [line for line in output.splitlines() if line.strip().startswith("/// Label 224:")]
@@ -1021,9 +916,9 @@ class StaticClimateTests(unittest.TestCase):
     source = source_with_sprites(
       (
         100,
-        "ref_1 = Switch(feature=HOUSE, ref_id=1, "
+        ("ref_1 = Switch(feature=HOUSE, ref_id=1, "
         "related_scope=False, code='var(0x03, shift=0, and=0xf)', "
-        "ranges={2: 10, 0: 20}, default=30)",
+        "ranges={2: 10, 0: 20}, default=30)"),
       )
     )
     output = _convert(source)

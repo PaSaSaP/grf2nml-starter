@@ -132,13 +132,11 @@ def _prepare_node_context(
 
 
 def _handle_comment(node: Node) -> str:
-  from .comments import generate_comment
 
   return generate_comment(node)
 
 
 def _handle_define(node: Node, ctx: NodeBuildContext) -> str:
-  from .defines import generate_define
 
   return generate_define(
     node,
@@ -150,7 +148,6 @@ def _handle_define(node: Node, ctx: NodeBuildContext) -> str:
 
 
 def _handle_define_multiple(node: Node, ctx: NodeBuildContext) -> str:
-  from .defines import generate_define_multiple
 
   return generate_define_multiple(
     node,
@@ -162,13 +159,11 @@ def _handle_define_multiple(node: Node, ctx: NodeBuildContext) -> str:
 
 
 def _handle_compute_parameters(node: Node) -> str:
-  from .defines import generate_compute_parameters
 
   return generate_compute_parameters(node)
 
 
 def _handle_set_description(node: Node) -> str:
-  from .defines import generate_set_description
 
   return generate_set_description(node)
 
@@ -272,7 +267,6 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
 
 
 def _handle_random_switch(node: Node, ctx: NodeBuildContext) -> str:
-  from .random_switches import generate_random_switch
 
   r = ctx.resolution
   s = ctx.sprite
@@ -295,13 +289,11 @@ def _handle_random_switch(node: Node, ctx: NodeBuildContext) -> str:
 
 
 def _handle_action1(node: Node, ctx: NodeBuildContext) -> str:
-  from .sprites import generate_action1
 
   return generate_action1(node, ctx.all_nodes)
 
 
 def _handle_sprite_layout(node: Node, ctx: NodeBuildContext) -> str:
-  from .sprites import generate_sprite_layout
 
   r = ctx.resolution
   s = ctx.sprite
@@ -314,13 +306,11 @@ def _handle_sprite_layout(node: Node, ctx: NodeBuildContext) -> str:
 
 
 def _handle_replace_old_sprites(node: Node, ctx: NodeBuildContext) -> str:
-  from .sprites import generate_replace_old_sprites
 
   return generate_replace_old_sprites(node, ctx.all_nodes)
 
 
 def _handle_industry_production_callback(node: Node, ctx: NodeBuildContext) -> str:
-  from .defines import generate_industry_production_callback
 
   r = ctx.resolution
   industry_id = r.name_to_industry.get(node.name) if r.name_to_industry is not None and node.name is not None else None
@@ -340,16 +330,14 @@ def _handle_industry_production_callback(node: Node, ctx: NodeBuildContext) -> s
 
 
 def _handle_if(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -> str:
-  from .action79 import generate_if_action
 
   r = ctx.resolution
   s = ctx.sprite
   m = ctx.mutation
   all_nodes = ctx.all_nodes
 
-  if s.consumed_sprites is not None and node_sprite is not None:
-    if node_sprite in s.consumed_sprites:
-      return ""
+  if s.consumed_sprites is not None and node_sprite is not None and node_sprite in s.consumed_sprites:
+    return ""
   # Lazy build sprite indexes
   if s.sprite_index is None:
     s.sprite_index = build_sprite_index(all_nodes) if all_nodes else {}
@@ -408,12 +396,10 @@ def _handle_if(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -> st
 
 
 def _handle_label(node: Node, ctx: NodeBuildContext, node_sprite) -> str:
-  from .action79 import generate_label_action
 
   s = ctx.sprite
-  if s.consumed_sprites is not None and node_sprite is not None:
-    if node_sprite in s.consumed_sprites:
-      return ""
+  if s.consumed_sprites is not None and node_sprite is not None and node_sprite in s.consumed_sprites:
+    return ""
   return generate_label_action(node)
 
 
@@ -459,7 +445,6 @@ def generate_node(
   (consumed_node_indices) i deleguje do handlera per-kind.
   Lazy buildy i mutacje zachowują dotychczasową semantykę.
   """
-  from .comments import generate_stub
 
   kind = node.kind
   ctx = _prepare_node_context(
@@ -509,9 +494,8 @@ def generate_node(
   # ErrorMessage
   if kind == "ErrorMessage":
     s = ctx.sprite
-    if s.consumed_sprites is not None and node_sprite is not None:
-      if node_sprite in s.consumed_sprites:
-        return ""
+    if s.consumed_sprites is not None and node_sprite is not None and node_sprite in s.consumed_sprites:
+      return ""
     from .error_messages import generate_error_message
 
     return generate_error_message(node, ctx.all_nodes)

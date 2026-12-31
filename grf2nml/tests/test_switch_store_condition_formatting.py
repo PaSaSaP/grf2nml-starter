@@ -304,8 +304,8 @@ def _convert_source(switches: str) -> str:
 
 def _convert_switch(code: str) -> str:
   source = (
-    "ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, related_scope=False, code={!r}, ranges={{0: 1}}, default=1)"
-  ).format(code)
+    f"ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, related_scope=False, code={code!r}, ranges={{0: 1}}, default=1)"
+  )
   return _convert_source(source)
 
 

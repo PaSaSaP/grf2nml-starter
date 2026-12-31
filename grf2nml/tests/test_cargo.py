@@ -289,18 +289,7 @@ class CargoConvertIntegrationTests(unittest.TestCase):
       return output_path.read_text(encoding="utf-8")
 
   def test_convert_cargo_define_and_action3(self) -> None:
-    source = "\n".join(
-      [
-        "Define(feature='CARGO', id=12, props={"
-        "'weight': 48, 'base_price': 4322, "
-        "'cargo_classes': 0x000A | 0x0014, "
-        "'town_growth_effect': 0x0B, "
-        "'town_growth_multiplier': 512, "
-        "'sprite': 1001})",
-        "ref_200_1 = Switch(feature='VEHICLE', ref_id=200, code='1', ranges={0: 1}, default=1)",
-        "Action3(feature='CARGO', ids=[12], default=ref_200_1)",
-      ]
-    )
+    source = "Define(feature='CARGO', id=12, props={'weight': 48, 'base_price': 4322, 'cargo_classes': 0x000A | 0x0014, 'town_growth_effect': 0x0B, 'town_growth_multiplier': 512, 'sprite': 1001})\nref_200_1 = Switch(feature='VEHICLE', ref_id=200, code='1', ranges={0: 1}, default=1)\nAction3(feature='CARGO', ids=[12], default=ref_200_1)"
     output = self._convert(source)
     self.assertIn("item(FEAT_CARGOS, cargo_12, 12) {", output)
     self.assertIn("price_factor: 105.1054;", output)
@@ -310,13 +299,7 @@ class CargoConvertIntegrationTests(unittest.TestCase):
     self.assertIn("sprite: 1001;", output)
 
   def test_convert_cargo_new_cargo_sprite_with_action3(self) -> None:
-    source = "\n".join(
-      [
-        "Define(feature='CARGO', id=13, props={'sprite': 65535})",
-        "ref_300_1 = Switch(feature='VEHICLE', ref_id=300, code='1', ranges={0: 1}, default=1)",
-        "Action3(feature='CARGO', ids=[13], default=ref_300_1)",
-      ]
-    )
+    source = "Define(feature='CARGO', id=13, props={'sprite': 65535})\nref_300_1 = Switch(feature='VEHICLE', ref_id=300, code='1', ranges={0: 1}, default=1)\nAction3(feature='CARGO', ids=[13], default=ref_300_1)"
     output = self._convert(source)
     self.assertIn("item(FEAT_CARGOS, cargo_13, 13) {", output)
     self.assertIn("sprite: NEW_CARGO_SPRITE;", output)
@@ -696,12 +679,7 @@ class ErrorMessageConvertTests(unittest.TestCase):
 
   def test_error_message_between_other_elements(self) -> None:
     """Obecność ErrorMessage nie wpływa na inne elementy."""
-    source = "\n".join(
-      [
-        "ErrorMessage(severity=3, lang=127, message=255, text_param=b'Error', params=[])",
-        "Define(feature='CARGO', id=5, props={'weight': 32})",
-      ]
-    )
+    source = "ErrorMessage(severity=3, lang=127, message=255, text_param=b'Error', params=[])\nDefine(feature='CARGO', id=5, props={'weight': 32})"
     output = self._convert(source)
     self.assertIn('error(FATAL, "Error");', output)
     self.assertIn("item(FEAT_CARGOS, cargo_5, 5) {", output)

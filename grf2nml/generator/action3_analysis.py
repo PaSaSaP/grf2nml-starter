@@ -42,20 +42,7 @@ def is_current_callback_expression(code: object) -> bool:
     and ast_integer(expression.args[2]) == 8
   ):
     return True
-  if (
-    isinstance(expression, ast.Call)
-    and isinstance(expression.func, ast.Name)
-    and expression.func.id == "var"
-    and len(expression.args) == 1
-    and ast_integer(expression.args[0]) == 0x0C
-    and all(
-      (keyword.arg == "shift" and ast_integer(keyword.value) == 0)
-      or (keyword.arg == "and" and ast_integer(keyword.value) in {0xFF, 0xFFFF})
-      for keyword in expression.keywords
-    )
-  ):
-    return True
-  return False
+  return bool(isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name) and expression.func.id == "var" and len(expression.args) == 1 and ast_integer(expression.args[0]) == 12 and all(keyword.arg == "shift" and ast_integer(keyword.value) == 0 or keyword.arg == "and" and ast_integer(keyword.value) in {255, 65535} for keyword in expression.keywords))
 
 
 def action3_dispatcher(
@@ -693,7 +680,7 @@ def collect_object_callback_names(
   for name, ctx in switch_contexts.items():
     names_by_object.setdefault(name, set()).update(ctx.usages)
 
-  node_by_name = {n.name: n for n in all_nodes if n.name is not None}
+  {n.name: n for n in all_nodes if n.name is not None}
 
   for node in all_nodes:
     if node.kind not in {"Switch", "RandomSwitch"}:

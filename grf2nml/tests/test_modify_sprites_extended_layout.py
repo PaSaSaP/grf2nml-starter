@@ -380,45 +380,7 @@ class ModifySpritesExtendedLayoutRegressionTests(unittest.TestCase):
 
   def test_real_data_reproducer(self) -> None:
     """Offsety 15, 25, 35, 45 przypisane do sprite ID buildingów 2-5."""
-    source = "\n".join(
-      [
-        "ModifySprites(",
-        "    [{'num': 17, 'size': 130, 'offset': 15},",
-        "     {'num': 17, 'size': 130, 'offset': 25},",
-        "     {'num': 17, 'size': 130, 'offset': 35},",
-        "     {'num': 17, 'size': 130, 'offset': 45}]",
-        ")",
-        "ExtendedSpriteLayout(",
-        "    feature=INDUSTRY_TILE,",
-        "    ref_id=2,",
-        "    ground={'sprite': SpriteRef(id=3981, pal=0, is_global=True, "
-        "use_recolour=False, always_transparent=False, no_transparent=False)},",
-        "    buildings=[",
-        "        {'sprite': SpriteRef(id=4, pal=0, is_global=True, "
-        "use_recolour=False, always_transparent=False, no_transparent=True), "
-        "'pixel_offset': (0, 0)},",
-        "        {'sprite': SpriteRef(id=1, pal=0, is_global=True, "
-        "use_recolour=True, always_transparent=False, no_transparent=False), "
-        "'offset': (3, 8, 0), 'extent': (6, 6, 12)},",
-        "        {'sprite': SpriteRef(id=3, pal=0, is_global=True, "
-        "use_recolour=True, always_transparent=False, no_transparent=False), "
-        "'offset': (3, 3, 0), 'extent': (5, 3, 12)},",
-        "        {'sprite': SpriteRef(id=3, pal=0, is_global=True, "
-        "use_recolour=True, always_transparent=False, no_transparent=False), "
-        "'offset': (2, 253, 0), 'extent': (5, 3, 12)},",
-        "        {'sprite': SpriteRef(id=2, pal=0, is_global=True, "
-        "use_recolour=True, always_transparent=False, no_transparent=False), "
-        "'offset': (10, 253, 0), 'extent': (3, 5, 12)},",
-        "        {'sprite': SpriteRef(id=9, pal=0, is_global=True, "
-        "use_recolour=True, always_transparent=False, no_transparent=False), "
-        "'offset': (0, 0, 0), 'extent': (1, 16, 4)},",
-        "        {'sprite': SpriteRef(id=10, pal=0, is_global=True, "
-        "use_recolour=True, always_transparent=False, no_transparent=False), "
-        "'offset': (0, 15, 0), 'extent': (16, 1, 4)},",
-        "    ],",
-        ")",
-      ]
-    )
+    source = "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 15},\n     {'num': 17, 'size': 130, 'offset': 25},\n     {'num': 17, 'size': 130, 'offset': 35},\n     {'num': 17, 'size': 130, 'offset': 45}]\n)\nExtendedSpriteLayout(\n    feature=INDUSTRY_TILE,\n    ref_id=2,\n    ground={'sprite': SpriteRef(id=3981, pal=0, is_global=True, use_recolour=False, always_transparent=False, no_transparent=False)},\n    buildings=[\n        {'sprite': SpriteRef(id=4, pal=0, is_global=True, use_recolour=False, always_transparent=False, no_transparent=True), 'pixel_offset': (0, 0)},\n        {'sprite': SpriteRef(id=1, pal=0, is_global=True, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (3, 8, 0), 'extent': (6, 6, 12)},\n        {'sprite': SpriteRef(id=3, pal=0, is_global=True, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (3, 3, 0), 'extent': (5, 3, 12)},\n        {'sprite': SpriteRef(id=3, pal=0, is_global=True, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (2, 253, 0), 'extent': (5, 3, 12)},\n        {'sprite': SpriteRef(id=2, pal=0, is_global=True, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (10, 253, 0), 'extent': (3, 5, 12)},\n        {'sprite': SpriteRef(id=9, pal=0, is_global=True, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (0, 0, 0), 'extent': (1, 16, 4)},\n        {'sprite': SpriteRef(id=10, pal=0, is_global=True, use_recolour=True, always_transparent=False, no_transparent=False), 'offset': (0, 15, 0), 'extent': (16, 1, 4)},\n    ],\n)"
     output = _convert(source)
     # Layout jest generowany
     self.assertIn("spritelayout sprite_layout_2 {", output)

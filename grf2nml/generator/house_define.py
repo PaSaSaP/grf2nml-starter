@@ -2,7 +2,7 @@
 
 """Generowanie bloków item/property dla konstrukcji Define (NML)."""
 
-from typing import Callable, Mapping
+from collections.abc import Callable, Mapping
 
 from .property_specs import PropertyContext
 
@@ -94,9 +94,8 @@ def build_house_slave_map(
       elif size == "HOUSE_SIZE_2X1":
         if substitute - master_substitute == 1:
           slot = "graphics_west"
-      elif size == "HOUSE_SIZE_1X2":
-        if substitute - master_substitute == 1:
-          slot = "graphics_east"
+      elif size == "HOUSE_SIZE_1X2" and substitute - master_substitute == 1:
+        slot = "graphics_east"
       if slot is not None:
         slaves[item_id] = (master_id, slot)
   return slaves

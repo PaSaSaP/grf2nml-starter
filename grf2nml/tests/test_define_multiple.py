@@ -552,7 +552,7 @@ class HouseSizeMappingTests(unittest.TestCase):
   def test_all_ids_minus_one(self):
     for substitute in (0, 7, 20, 74, 99):
       out = self._define(46, substitute)
-      self.assertIn(f"item(FEAT_HOUSES, house_46, -1", out)
+      self.assertIn("item(FEAT_HOUSES, house_46, -1", out)
 
   def test_define_multiple_separate_sizes(self):
     src = "DefineMultiple(feature=HOUSE, first_id=8, count=3, props={'substitute': [7, 20, 74], 'flags': [0, 0, 0]})"
