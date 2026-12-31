@@ -282,6 +282,22 @@ def _generate_feature_action3(
         if callback_id is None:
           lines.append(f"        // TODO: Unsupported callback range {ast.unparse(key_node)}")
           continue
+
+        # TRAIN visual effect callback (0x10): choose property name based on
+        # whether create_effect (0x160) is defined for this vehicle. The
+        # target stays a switch reference or return value, like other callbacks.
+        if feature == "FEAT_TRAINS" and callback_id == 0x10:
+          has_create_effect = any(_ast_integer(k) == 0x160 for k, _ in callback_ranges)
+          callback_name = "effect_spawn_model_and_powered" if has_create_effect else "visual_effect_and_powered"
+          callback_target = _action3_target(
+            target_node,
+            nodes_by_name,
+            action2_by_ref_id,
+            object_new_names,
+          )
+          lines.append(f"        {callback_name}: {callback_target}")
+          continue
+
         callback_name = callback_names.get(callback_id)
         if callback_name is None:
           lines.append(
