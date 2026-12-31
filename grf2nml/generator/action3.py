@@ -10,7 +10,7 @@ from .callback_results import apply_callback_return_codes
 from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _build_house_slave_map, _format_item_header
-from ..cargotable import CargoTable, format_cargo_label
+from ..cargotable import CargoTable, format_cargo_label, resolve_cargo_label
 from .house_define import (
   DEFAULT_HOUSE_SIZES,
   _OLD_HOUSE_ADDITIONAL_TILES,
@@ -98,6 +98,28 @@ def _action3_map_callback_name(
     return format_cargo_label(cid, cargo_labels)
   if feature in _ACTION3_MAP_CARGO_WAITING_FEATURES and 0 <= cid <= 0xFD:
     return format_cargo_label(cid, cargo_labels)
+  return None
+
+
+def _map_switch_context_name(
+  feature: str,
+  cid: int,
+  cargo_labels: CargoTable | Mapping[int, str] | None,
+) -> str | None:
+  if cid == 0xFF and feature in _ACTION3_MAP_PURCHASE_FEATURES:
+    return "purchase"
+  if cid == 0xFE and feature in _ACTION3_MAP_CARGO_WAITING_FEATURES:
+    return f"0x{cid:02X}"
+  if feature in _ACTION3_MAP_CARGO_FEATURES and 0 <= cid <= 0xFE:
+    label = resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=None)
+    if label[0] is not None:
+      return label[0]
+    return f"cargo_{cid:02X}"
+  if feature in _ACTION3_MAP_CARGO_WAITING_FEATURES and 0 <= cid <= 0xFD:
+    label = resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=None)
+    if label[0] is not None:
+      return label[0]
+    return f"cargo_{cid:02X}"
   return None
 
 

@@ -930,7 +930,7 @@ Action3(feature=HOUSE, wagon_override=False, ids=[1], maps={0xFF: ref_39_19}, de
 """
     output = self._convert(source)
     self.assertIn("switch(FEAT_HOUSES, SELF, ref_240_1, current_callback)", output)
-    self.assertIn("purchase: ref_39_19;", output)
+    self.assertIn("purchase: cb_purchase_switch_obj_ref_39_19;", output)
     self.assertNotIn("/// TODO:", output)
     self.assertNotIn("// TODO:", output)
     self.assertIn("item(FEAT_HOUSES, house_1, -1) {", output)
@@ -943,7 +943,7 @@ Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0xFF: ref_39_19}, de
 """
     output = self._convert(source)
     self.assertIn("switch(FEAT_TRAINS, SELF, ref_240_1, current_callback)", output)
-    self.assertIn("purchase: ref_39_19;", output)
+    self.assertIn("purchase: cb_purchase_switch_veh_ref_39_19;", output)
     self.assertNotIn("/// TODO:", output)
     self.assertNotIn("// TODO:", output)
 
@@ -1373,14 +1373,14 @@ Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)
 
 class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
   def _convert(self, source):
-      with TemporaryDirectory() as tmpdir:
-        input_path = os.path.join(tmpdir, "input.py")
-        output_path = os.path.join(tmpdir, "out.nml")
-        with open(input_path, "w", encoding="utf-8") as handle:
-          handle.write(source)
-        convert(input_path, output_path)
-        with open(output_path, "r", encoding="utf-8") as handle:
-          return handle.read()
+    with TemporaryDirectory() as tmpdir:
+      input_path = os.path.join(tmpdir, "input.py")
+      output_path = os.path.join(tmpdir, "out.nml")
+      with open(input_path, "w", encoding="utf-8") as handle:
+        handle.write(source)
+      convert(input_path, output_path)
+      with open(output_path, "r", encoding="utf-8") as handle:
+        return handle.read()
 
   def test_visual_effect_return_56_and_200(self):
     source = (
@@ -1393,7 +1393,13 @@ class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
     self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DISABLE, 0, DISABLE_WAGON_POWER)", output)
 
   def test_visual_effect_all_effects(self):
-    cases = [(0x00, "VISUAL_EFFECT_DEFAULT"), (0x10, "VISUAL_EFFECT_STEAM"), (0x20, "VISUAL_EFFECT_DIESEL"), (0x30, "VISUAL_EFFECT_ELECTRIC"), (0x40, "VISUAL_EFFECT_DISABLE")]
+    cases = [
+      (0x00, "VISUAL_EFFECT_DEFAULT"),
+      (0x10, "VISUAL_EFFECT_STEAM"),
+      (0x20, "VISUAL_EFFECT_DIESEL"),
+      (0x30, "VISUAL_EFFECT_ELECTRIC"),
+      (0x40, "VISUAL_EFFECT_DISABLE"),
+    ]
     for val, effect in cases:
       source = (
         "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
@@ -1433,6 +1439,59 @@ class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
     )
     output = self._convert(source)
     self.assertIn("default: return 56;", output)
+
+
+class ConvertAction3MapsContextualNamingTests(unittest.TestCase):
+  def _convert(self, source, cargo_labels=None):
+    with TemporaryDirectory() as tmpdir:
+      input_path = os.path.join(tmpdir, "input.py")
+      output_path = os.path.join(tmpdir, "out.nml")
+      with open(input_path, "w", encoding="utf-8") as handle:
+        handle.write(source)
+      convert(input_path, output_path, cargo_labels=cargo_labels)
+      with open(output_path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+  def test_maps_purchase_dedicated_switch(self):
+    source = (
+      "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))\n"
+      "ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0xFF: ref_39_19}, default=ref_240_1)\n"
+    )
+    output = self._convert(source)
+    self.assertIn("purchase: cb_purchase_switch_veh_ref_39_19;", output)
+
+  def test_maps_cargo_with_label(self):
+    source = (
+      "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))\n"
+      "ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0: ref_39_19}, default=ref_240_1)\n"
+    )
+    output = self._convert(source, cargo_labels={0: "GOOD"})
+    self.assertIn("GOOD: cb_GOOD_switch_veh_ref_39_19;", output)
+
+  def test_maps_cargo_without_label(self):
+    source = (
+      "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))\n"
+      "ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0x0A: ref_39_19}, default=ref_240_1)\n"
+    )
+    output = self._convert(source)
+    self.assertIn("cb_cargo_0A_switch_veh_ref_39_19;", output)
+
+  def test_maps_shared_switch_not_renamed(self):
+    source = (
+      "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={1: ref_241_1}, default=CB(0))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(1))\n"
+      "ref_39_19 = Switch(feature=TRAIN, ref_id=39, related_scope=False, code='1', ranges={}, default=CB(4))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0: ref_39_19, 0xFF: ref_39_19}, default=ref_240_1)\n"
+    )
+    output = self._convert(source, cargo_labels={0: "GOOD"})
+    self.assertIn("GOOD: ref_39_19;", output)
+    self.assertIn("purchase: ref_39_19;", output)
 
 
 if __name__ == "__main__":

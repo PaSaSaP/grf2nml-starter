@@ -258,8 +258,8 @@ def _convert_impl(
   # Etap 2: zbieranie kontekstów callbacków Action3 (postęp w action3.py)
   logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
   switch_callback_contexts = _collect_switch_callback_contexts(tree_nodes)
-  switch_callback_names = _collect_switch_callback_names(tree_nodes)
-  object_callback_names = _collect_object_callback_names(tree_nodes)
+  switch_callback_names = _collect_switch_callback_names(tree_nodes, cargo_table_obj)
+  object_callback_names = _collect_object_callback_names(tree_nodes, cargo_table_obj)
   object_new_names = _build_object_new_names(tree_nodes, object_callback_names)
   switch_naming_diagnostics = _collect_switch_naming_diagnostics(tree_nodes, switch_callback_names, object_new_names)
   logger.debug(

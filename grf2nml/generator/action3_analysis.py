@@ -375,6 +375,7 @@ def _plan_callback_name_seeds(
   action3: Node,
   nodes_by_name: dict[str, Node],
   nodes_by_ref_id: dict[int, list[str]],
+  cargo_labels: object = None,
 ):
   args = NodeArguments(action3).normalized
   feature = _feature(args.get("feature", "UNKNOWN"))
@@ -407,14 +408,28 @@ def _plan_callback_name_seeds(
           callback_name = "default"
         if callback_name is None and feature == "FEAT_TRAINS" and callback_id == 0x10:
           has_create_effect = any(
-            0xA0 in range(
-              _switch_range_bounds(kn)[0], _switch_range_bounds(kn)[1] + 1
-            )
+            0xA0 in range(_switch_range_bounds(kn)[0], _switch_range_bounds(kn)[1] + 1)
             for kn, _ in callback_ranges
             if _switch_range_bounds(kn) is not None
           )
           callback_name = "effect_spawn_model_and_powered" if has_create_effect else "visual_effect_and_powered"
         seeds.append((target_name, callback_name))
+  raw_maps = NodeArguments(action3).raw.get("maps")
+  if isinstance(raw_maps, ast.Dict):
+    from .action3 import _map_switch_context_name
+
+    for key_node, value_node in zip(raw_maps.keys, raw_maps.values):
+      cid = _ast_integer(key_node) if isinstance(key_node, ast.AST) else key_node
+      if not isinstance(cid, int) or isinstance(cid, bool):
+        continue
+      context_name = _map_switch_context_name(feature, cid, cargo_labels)
+      if context_name is None:
+        continue
+      if not isinstance(value_node, ast.AST):
+        continue
+      target_name = resolve_reference_name(value_node, nodes_by_name, nodes_by_ref_id)
+      if target_name is not None:
+        seeds.append((target_name, context_name))
   if dispatcher is None and feature == "FEAT_HOUSES":
     # Dla FEAT_HOUSES cel domyślny Action3 zawsze jest grafikią domyślną
     # („default”) nawet jeśli switch docelowy nie jest dyspozytorem
@@ -441,9 +456,10 @@ def _plan_callback_name_seeds(
 
 def _collect_switch_callback_names(
   all_nodes: list[Node],
+  cargo_labels: object = None,
 ) -> dict[str, frozenset[str | None]]:
   def plan(action3, nodes_by_name, nodes_by_ref_id):
-    return _plan_callback_name_seeds(action3, nodes_by_name, nodes_by_ref_id)
+    return _plan_callback_name_seeds(action3, nodes_by_name, nodes_by_ref_id, cargo_labels)
 
   from .action3 import _build_house_graphics_data
 
@@ -601,6 +617,7 @@ def _collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
 
 def _collect_object_callback_names(
   all_nodes: list[Node],
+  cargo_labels: object = None,
 ) -> dict[str, frozenset[str | None]]:
   """Build a mapping of object name -> set of callback names.
 
@@ -610,7 +627,7 @@ def _collect_object_callback_names(
   reference the same spritelayout, all names are collected (ambiguity is
   resolved later by the caller).
   """
-  switch_names = _collect_switch_callback_names(all_nodes)
+  switch_names = _collect_switch_callback_names(all_nodes, cargo_labels)
   spritelayout_names = _collect_spritelayout_names(all_nodes)
 
   names_by_object: dict[str, set[str | None]] = {}
