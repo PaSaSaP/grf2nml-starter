@@ -6,7 +6,10 @@ long form). Property 0x2A overrides 0x00 when present.
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
+
+_DATETIME_DATE_RE = re.compile(r"^(?:datetime\.)?date\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$")
 
 from ...property_specs import (
   PropertyContext,
@@ -29,6 +32,13 @@ def _days_to_nml_date(offset_from_1920: int) -> str | None:
 
 
 def format_train_introduction_date(value: object, is_long: bool = False) -> tuple[str | None, str | None]:
+  if isinstance(value, date):
+    return f"date({value.year}, {value.month}, {value.day})", None
+  if isinstance(value, str):
+    match = _DATETIME_DATE_RE.fullmatch(value.strip())
+    if match is not None:
+      year, month, day = (int(match.group(i)) for i in (1, 2, 3))
+      return f"date({year}, {month}, {day})", None
   if isinstance(value, bool) or not isinstance(value, int):
     return None, f"// TODO: Cannot decode introduction_date: {value!r}"
   offset = value - _DAYS_1920_FROM_YEAR0 if is_long else value
@@ -39,9 +49,8 @@ def format_train_introduction_date(value: object, is_long: bool = False) -> tupl
 
 
 def _adapt_train_introduction_date(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
-  return PropertyResult(
-    todo="// TODO: introduction_date handled by group builder (date_of_introduction / long_introduction_date)"
-  )
+  formatted, todo = format_train_introduction_date(value)
+  return PropertyResult(value=formatted, todo=todo)
 
 
 INTRODUCTION_DATE_SPEC = PropertySpec(
