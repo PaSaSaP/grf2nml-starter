@@ -1,5 +1,12 @@
 """Formatowanie i generowanie wyrażeń przełączników (switch) na składnię NML."""
 
+from .expression_utils import (
+  format_store_value,
+  map_cargo_token,
+  map_cargo_tokens_in_expr,
+  top_level_comma,
+)
+
 import ast
 
 import copy
@@ -7,6 +14,7 @@ import copy
 import re
 
 from ..cargotable import CargoTable, coerce_cargo_table, resolve_cargo_label
+
 
 
 from .ast_helpers import (
@@ -961,14 +969,7 @@ def direct_store_call(expression: ast.AST) -> ast.Call | None:
   return None
 
 
-def format_store_value(value: int) -> str:
-  if -0xFFF <= value <= 0xFFF:
-    formatted = str(value)
-    if abs(value) > 9:
-      formatted += f" /* 0x{value & 0xFFFFFFFF:X} */"
-  else:
-    formatted = f"0x{value & 0xFFFFFFFF:X}"
-  return formatted
+
 
 
 def unparse_preserving_hex(source: str, node: ast.AST) -> str:
@@ -1130,54 +1131,7 @@ def is_store_condition(code: object) -> bool:
   return contains_store_or_assignment(code)
 
 
-def map_cargo_token(
-  token: str,
-  acceptance_cargo_ids: list[int] | None,
-  production_cargo_ids: list[int] | None,
-  cargo_labels: CargoTable | dict[int, str] | None,
-) -> str:
-  """Map a CARGO_INPUT_N/CARGO_OUTPUT_N token to a cargo label.
 
-  N is 1-based: INPUT_N uses ``acceptance_cargo_ids[N-1]`` and
-  OUTPUT_N uses ``production_cargo_ids[N-1]`` (the same position
-  semantics as the produce() mapping). Returns the original token when
-  the cargo list is missing, the index is out of range, the cargo id is
-  not an integer, or the cargotable has no label for it.
-  """
-  match = re.fullmatch(r"CARGO_(INPUT|OUTPUT)_(\d+)", token)
-  if match is None:
-    return token
-  kind, index = match.group(1), int(match.group(2))
-  cargo_ids = acceptance_cargo_ids if kind == "INPUT" else production_cargo_ids
-  if not cargo_ids or index - 1 >= len(cargo_ids):
-    return token
-  cargo_id = cargo_ids[index - 1]
-  if not isinstance(cargo_id, int) or isinstance(cargo_id, bool):
-    return token
-  text, replaced = resolve_cargo_label(cargo_labels, cargo_id, quoted=True, fallback="")
-  if not replaced:
-    return token
-  return text
-
-
-def map_cargo_tokens_in_expr(
-  expression: str,
-  acceptance_cargo_ids: list[int] | None,
-  production_cargo_ids: list[int] | None,
-  cargo_labels: CargoTable | dict[int, str] | None,
-) -> str:
-  """Replace every resolvable CARGO_INPUT_N/CARGO_OUTPUT_N token."""
-  if acceptance_cargo_ids is None and production_cargo_ids is None:
-    return expression
-  return _CARGO_TOKEN_RE.sub(
-    lambda match: map_cargo_token(
-      match.group(0),
-      acceptance_cargo_ids,
-      production_cargo_ids,
-      cargo_labels,
-    ),
-    expression,
-  )
 
 
 def find_assignment_boundary(expression: str, include_top_level: bool = False):
@@ -1472,25 +1426,7 @@ def normalize_temp_perm_addresses(expression: str) -> str:
   return "".join(out)
 
 
-def top_level_comma(text: str) -> int:
-  """Return the index of the last top-level comma in a CALL argument list."""
-  depth = 0
-  quote = None
-  last_comma = -1
-  for i, ch in enumerate(text):
-    if quote is not None:
-      if ch == quote:
-        quote = None
-      continue
-    if ch in {"'", '"'}:
-      quote = ch
-    elif ch == "(":
-      depth += 1
-    elif ch == ")":
-      depth -= 1
-    elif ch == "," and depth == 0:
-      last_comma = i
-  return last_comma
+
 
 
 def original_expression_todo(original_code: str) -> str:
