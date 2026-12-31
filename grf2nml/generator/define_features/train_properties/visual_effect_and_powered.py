@@ -15,21 +15,34 @@ from ...property_specs import (
 )
 
 
+_VISUAL_EFFECT_RANGES = (
+  (0x00, 0x0F, "VISUAL_EFFECT_DEFAULT"),
+  (0x10, 0x1F, "VISUAL_EFFECT_STEAM"),
+  (0x20, 0x2F, "VISUAL_EFFECT_DIESEL"),
+  (0x30, 0x3F, "VISUAL_EFFECT_ELECTRIC"),
+)
+
+
 def _format_train_visual_effect_and_powered(value: object) -> tuple[str | None, str | None]:
   if isinstance(value, bool) or not isinstance(value, int):
     return None, f"// TODO: Cannot decode visual_effect_and_powered: {value!r}"
   if not 0 <= value <= 0xFF:
     return None, f"// TODO: visual_effect_and_powered out of range: {value!r}"
-  disable_wagon_power = bool(value & 0x80)
-  effect_code = value & 0x7F
-  if effect_code == 0x40:
-    return (
-      "visual_effect_and_powered(VISUAL_EFFECT_NONE, 0, DISABLE_WAGON_POWER)"
-      if disable_wagon_power
-      else "visual_effect_and_powered(VISUAL_EFFECT_NONE, 0, ENABLE_WAGON_POWER)",
-      None,
+  powered = "DISABLE_WAGON_POWER" if (value & 0x80) else "ENABLE_WAGON_POWER"
+  base = value & 0x7F
+  if base == 0x40:
+    return f"visual_effect_and_powered(VISUAL_EFFECT_DISABLE, 0, {powered})", None
+  effect_name = None
+  for low, high, name in _VISUAL_EFFECT_RANGES:
+    if low <= base <= high:
+      effect_name = name
+      break
+  if effect_name is None:
+    return None, (
+      f"// TODO: effect_spawn_model_and_powered 0x{value:02X} requires create_effect callback"
     )
-  return None, f"// TODO: visual_effect_and_powered 0x{value:02X} requires create_effect callback"
+  offset = (value & 0x0F) - 8
+  return f"visual_effect_and_powered({effect_name}, {offset}, {powered})", None
 
 
 def _adapt_train_visual_effect_and_powered(
