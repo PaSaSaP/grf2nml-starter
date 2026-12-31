@@ -12,15 +12,11 @@ from ...property_specs import (
   PropertySpec,
   SpecialConfig,
 )
+from .normalized_coefficient import format_normalized_byte
 
 
 def _format_train_tractive_effort_coefficient(value: object) -> tuple[str | None, str | None]:
-  if isinstance(value, bool) or not isinstance(value, int):
-    return None, f"// TODO: Cannot decode tractive_effort_coefficient: {value!r}"
-  if not 0 <= value <= 0xFF:
-    return None, f"// TODO: tractive_effort_coefficient out of range: {value!r}"
-  coeff = value / 255
-  return f"{coeff:.4f}".rstrip("0").rstrip("."), None
+  return format_normalized_byte(value, "tractive_effort_coefficient")
 
 
 def _adapt_train_tractive_effort_coefficient(
