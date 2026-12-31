@@ -46,7 +46,24 @@ def sprite_helpers(node, all_nodes):
   return helpers
 
 
+_FILE_SPRITE_INFO_CACHE: dict[tuple[int, int], tuple["FileSpriteInfo | None", list[str]]] = {}
+_FILE_SPRITE_INFO_CACHE_REFS: list[tuple[object, object]] = []
+_IMAGE_FILE_PATHS_CACHE: dict[int, dict[str, str]] = {}
+_IMAGE_FILE_PATHS_CACHE_REFS: list[object] = []
+
+
+def reset_sprite_caches() -> None:
+  _FILE_SPRITE_INFO_CACHE.clear()
+  _FILE_SPRITE_INFO_CACHE_REFS.clear()
+  _IMAGE_FILE_PATHS_CACHE.clear()
+  _IMAGE_FILE_PATHS_CACHE_REFS.clear()
+
+
 def image_file_paths(nodes):
+  key = id(nodes)
+  cached = _IMAGE_FILE_PATHS_CACHE.get(key)
+  if cached is not None:
+    return cached
   image_paths = {}
   for node in nodes:
     if node.kind != "ImageFile" or node.name is None or not node.call.args:
@@ -54,10 +71,23 @@ def image_file_paths(nodes):
     path_node = node.call.args[0]
     if isinstance(path_node, ast.Constant) and isinstance(path_node.value, str):
       image_paths[node.name] = path_node.value
+  _IMAGE_FILE_PATHS_CACHE[key] = image_paths
+  _IMAGE_FILE_PATHS_CACHE_REFS.append(nodes)
   return image_paths
 
 
 def file_sprite_info(node, image_paths):
+  cache_key = (id(node), id(image_paths))
+  cached = _FILE_SPRITE_INFO_CACHE.get(cache_key)
+  if cached is not None:
+    return cached[0], list(cached[1])
+  result = _file_sprite_info_uncached(node, image_paths)
+  _FILE_SPRITE_INFO_CACHE[cache_key] = (result[0], list(result[1]))
+  _FILE_SPRITE_INFO_CACHE_REFS.append((node, image_paths))
+  return result
+
+
+def _file_sprite_info_uncached(node, image_paths):
   call = node.call
   if len(call.args) < 5:
     return None, ["FileSprite requires an image and four source rectangle values"]
