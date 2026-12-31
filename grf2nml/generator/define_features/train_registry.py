@@ -30,6 +30,7 @@ try:
         "ai_special_flag": _tp.AI_SPECIAL_FLAG_SPEC,
         "engine_class": _tp.ENGINE_CLASS_SPEC,
         "introduction_date": _tp.INTRODUCTION_DATE_SPEC,
+        "max_speed": _tp.SPEED_SPEC,
         "speed": _tp.SPEED_SPEC,
         "power": _tp.POWER_SPEC,
         "running_cost_base": _tp.RUNNING_COST_BASE_SPEC,

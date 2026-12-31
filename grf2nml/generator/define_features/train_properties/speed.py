@@ -17,9 +17,9 @@ from ...property_specs import (
 def _format_train_speed(value: object) -> tuple[str | None, str | None]:
   if isinstance(value, bool) or not isinstance(value, int):
     return None, f"// TODO: Cannot decode speed: {value!r}"
-  if value == 0xFFFF:
-    return None, "// TODO: speed 0xFFFF (no limit for wagons) has no direct NML equivalent"
-  return str(value), None
+  if not 0 <= value <= 0xFFFF:
+    return None, f"// TODO: speed out of range: {value!r}"
+  return f"{value} km/h", None
 
 
 def _adapt_train_speed(value: object, spec: PropertySpec, context: PropertyContext) -> PropertyResult:
@@ -28,7 +28,7 @@ def _adapt_train_speed(value: object, spec: PropertySpec, context: PropertyConte
 
 
 SPEED_SPEC = PropertySpec(
-  "speed",
+  "max_speed",
   "speed",
   "special",
   SpecialConfig(formatter=_adapt_train_speed),
