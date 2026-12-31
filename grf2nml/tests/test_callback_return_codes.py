@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 
 from grf2nml.converter import convert
 from grf2nml.generator.action3 import _collect_switch_callback_names
+from grf2nml.generator.loader import CALLBACK_RESOLVER
 from grf2nml.parser import parse_file
 
 
@@ -327,11 +328,14 @@ class CallbackContextCollectorTests(unittest.TestCase):
       nodes = list(parse_file(str(source_path)))
     names = _collect_switch_callback_names(nodes)
     self.assertEqual(
-      set(names["shared"]),
+      {u.resolved_name(CALLBACK_RESOLVER) for u in names["shared"].usages},
       {"location_check", "cargo_subtype_display"},
     )
     self.assertNotIn("plain", names)
-    self.assertEqual(set(names["noncb_child"]), {"produce_256_ticks", "location_check"})
+    self.assertEqual(
+      {u.resolved_name(CALLBACK_RESOLVER) for u in names["noncb_child"].usages},
+      {"produce_256_ticks", "location_check"},
+    )
 
 
 class TileCheckLocationCheckTests(unittest.TestCase):

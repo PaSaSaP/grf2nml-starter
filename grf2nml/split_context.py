@@ -32,7 +32,7 @@ class SplitContext:
   nodes_by_name: dict[str, Node]
   action2_nodes_by_name: dict[str, Node]
   action2_by_ref_id: dict[int, list[str]]
-  switch_callback_names: dict[str, frozenset] | None = None
+  switch_callback_names: dict[str, SwitchCallbackContext] | None = None
   object_new_names: dict[str, str] | None = None
   switch_naming_diagnostics: dict[str, str] | None = None
   house_graphics_data: (
@@ -90,7 +90,7 @@ def build_split_context(
   tree_nodes: list[Node],
   action2_nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
-  switch_callback_names: dict[str, frozenset] | None = None,
+  switch_callback_names: dict[str, SwitchCallbackContext] | None = None,
   object_new_names: dict[str, str] | None = None,
   switch_naming_diagnostics: dict[str, str] | None = None,
   house_graphics_data: tuple[

@@ -6,7 +6,8 @@ import re
 from .ast_helpers import _ast_integer
 from .comments import _feature
 from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
-from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES
+from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext
+from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK_RESOLVER
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import _switch_range_bounds
 from ..project_logging import get_logger
@@ -311,7 +312,14 @@ def _collect_contexts_by_node(
         ref_name = entry_match.group(2)
         if ref_name not in nodes_by_name:
           continue
-        context = "default" if key == "default" else key
+        if house_synthetic_callback_names:
+          context = CallbackUsage(
+            source="define_graphics",
+            callback_id=None,
+            name="default" if key == "default" else key,
+          )
+        else:
+          context = "default" if key == "default" else key
         walk(ref_name, context)
 
   # Synthetic graphics_* entries from merged slave tiles also reference
@@ -331,7 +339,11 @@ def _collect_contexts_by_node(
         if target_name not in nodes_by_name:
           continue
         if house_synthetic_callback_names:
-          context = "default" if key == "default" else key
+          context = CallbackUsage(
+            source="house_graphics",
+            callback_id=None,
+            name="default" if key == "default" else key,
+          )
         else:
           context = {}
         walk(target_name, context)
@@ -380,7 +392,9 @@ def _plan_callback_name_seeds(
   args = NodeArguments(action3).normalized
   feature = _feature(args.get("feature", "UNKNOWN"))
   dispatcher = _action3_dispatcher(action3, feature, nodes_by_name)
-  seeds: list[tuple[str, str | None]] = []
+  seeds: list[tuple[str, CallbackUsage]] = []
+
+  candidates: list[tuple[ast.AST, CallbackUsage]] = []
 
   if dispatcher is not None:
     _, callback_ranges, dispatcher_default = dispatcher
@@ -392,60 +406,93 @@ def _plan_callback_name_seeds(
           has_produce_256_ticks = any(_ast_integer(key_node) == 0 for key_node, _ in callback_ranges)
           if not has_produce_256_ticks:
             default_name = "produce_256_ticks"
-        seeds.append((default_target, default_name))
+        seeds.append(
+          (
+            default_target,
+            CallbackUsage(source="default", callback_id=None, name=default_name, feature=feature),
+          )
+        )
     for key_node, target_node in callback_ranges:
-      target_name = resolve_reference_name(target_node, nodes_by_name, nodes_by_ref_id)
-      if target_name is None:
-        continue
       bounds = _switch_range_bounds(key_node)
       if bounds is None or bounds[1] - bounds[0] > 0xFFFF:
-        seeds.append((target_name, None))
+        candidates.append((target_node, CallbackUsage(source="action3", callback_id=None, name=None, feature=feature)))
         continue
       low, high = bounds
       for callback_id in range(low, high + 1):
-        callback_name = _callback_name_for_feature(feature, callback_id)
-        if callback_name is None and callback_id == 0:
-          callback_name = "default"
-        if callback_name is None and feature == "FEAT_TRAINS" and callback_id == 0x10:
+        if feature == "FEAT_TRAINS" and callback_id == 0x10:
           has_create_effect = any(
             0xA0 in range(_switch_range_bounds(kn)[0], _switch_range_bounds(kn)[1] + 1)
             for kn, _ in callback_ranges
             if _switch_range_bounds(kn) is not None
           )
-          callback_name = "effect_spawn_model_and_powered" if has_create_effect else "visual_effect_and_powered"
-        seeds.append((target_name, callback_name))
+          candidates.append(
+            (
+              target_node,
+              CallbackUsage(
+                source="action3",
+                callback_id=0x10,
+                resolution_context=CallbackResolutionContext(has_create_effect=has_create_effect),
+                feature=feature,
+              ),
+            )
+          )
+        elif callback_id == 0 and _callback_name_for_feature(feature, 0) is None:
+          candidates.append(
+            (
+              target_node,
+              CallbackUsage(source="action3", callback_id=None, name="default", feature=feature),
+            )
+          )
+        else:
+          candidates.append(
+            (
+              target_node,
+              CallbackUsage(
+                source="action3",
+                callback_id=callback_id,
+                resolution_context=CallbackResolutionContext(),
+                feature=feature,
+              ),
+            )
+          )
+
   raw_maps = NodeArguments(action3).raw.get("maps")
   if isinstance(raw_maps, ast.Dict):
-    from .action3 import _map_switch_context_name
+    from .action3 import _action3_map_callback_name
 
     for key_node, value_node in zip(raw_maps.keys, raw_maps.values):
       cid = _ast_integer(key_node) if isinstance(key_node, ast.AST) else key_node
       if not isinstance(cid, int) or isinstance(cid, bool):
         continue
-      context_name = _map_switch_context_name(feature, cid, cargo_labels)
+      context_name = _action3_map_callback_name(
+        feature,
+        cid,
+        cargo_labels,
+        fallback=f"cargo_{cid:02X}",
+      )
       if context_name is None:
         continue
-      if not isinstance(value_node, ast.AST):
-        continue
-      target_name = resolve_reference_name(value_node, nodes_by_name, nodes_by_ref_id)
-      if target_name is not None:
-        seeds.append((target_name, context_name))
+      candidates.append(
+        (value_node, CallbackUsage(source="maps", callback_id=None, name=context_name, feature=feature))
+      )
+
+  # Single loop: resolve the target name once and record every seed.
+  for target_node, usage in candidates:
+    target_name = resolve_reference_name(target_node, nodes_by_name, nodes_by_ref_id)
+    if target_name is not None:
+      seeds.append((target_name, usage))
   if dispatcher is None and feature == "FEAT_HOUSES":
-    # Dla FEAT_HOUSES cel domyślny Action3 zawsze jest grafikią domyślną
-    # („default”) nawet jeśli switch docelowy nie jest dyspozytorem
-    # current_callback. Traktuj go na równych zasadach z pozostałymi
-    # źródłami kontekstu callbacku.
     default_node = NodeArguments(action3).raw.get("default")
     if isinstance(default_node, ast.Name):
       default_target = resolve_reference_name(default_node, nodes_by_name, nodes_by_ref_id)
       if default_target is not None:
-        seeds.append((default_target, "default"))
+        seeds.append(
+          (
+            default_target,
+            CallbackUsage(source="default", callback_id=None, name="default", feature=feature),
+          )
+        )
   elif dispatcher is None:
-    # Action3 bez rozpoznawanego dyspozytora (nie jest current_callback
-    # dispatcherem) nie wyznacza kontekstu callbacku: jego 'default' nie
-    # jest konkretnym callbackiem i nie powinien tworzyć kontekstu
-    # "default" dla współdzielonych switchy (zgodnie z
-    # _plan_variable_context_seeds, który dla takich Action3 nie ma seedów).
     logger.debug(
       "Action3 %s: brak dyspozytora - brak kontekstu callbacku",
       getattr(action3, "name", None),
@@ -457,7 +504,7 @@ def _plan_callback_name_seeds(
 def _collect_switch_callback_names(
   all_nodes: list[Node],
   cargo_labels: object = None,
-) -> dict[str, frozenset[str | None]]:
+) -> dict[str, SwitchCallbackContext]:
   def plan(action3, nodes_by_name, nodes_by_ref_id):
     return _plan_callback_name_seeds(action3, nodes_by_name, nodes_by_ref_id, cargo_labels)
 
@@ -474,7 +521,13 @@ def _collect_switch_callback_names(
     house_entries=house_entries,
     house_synthetic_callback_names=True,
   )
-  return {name: frozenset(contexts) for name, contexts in contexts_by_node.items()}
+  resolved: dict[str, SwitchCallbackContext] = {}
+  for action2_name, usage_list in contexts_by_node.items():
+    usages = {u for u in usage_list if isinstance(u, CallbackUsage)}
+    if not usages:
+      continue
+    resolved[action2_name] = SwitchCallbackContext(usages=frozenset(usages))
+  return resolved
 
 
 def _plan_variable_context_seeds(
@@ -515,12 +568,12 @@ def _plan_variable_context_seeds(
 
 def _collect_switch_naming_diagnostics(
   all_nodes: list[Node],
-  switch_callback_names: dict[str, frozenset[str | None]] | None,
+  switch_callback_contexts: dict[str, SwitchCallbackContext] | None,
   object_new_names: dict[str, str] | None,
 ) -> dict[str, str]:
   """Return a reason string for every Switch that did not receive a callback name."""
-  if switch_callback_names is None:
-    switch_callback_names = {}
+  if switch_callback_contexts is None:
+    switch_callback_contexts = {}
   if object_new_names is None:
     object_new_names = {}
 
@@ -531,8 +584,12 @@ def _collect_switch_naming_diagnostics(
     name = node.name
     if name in object_new_names:
       continue
-    contexts = switch_callback_names.get(name, frozenset())
-    non_none = {c for c in contexts if c is not None}
+    ctx = switch_callback_contexts.get(name)
+    usages = ctx.usages if ctx is not None else frozenset()
+    resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in usages}
+    resolved.discard(None)
+    contexts = usages
+    non_none = resolved
     if not contexts:
       diagnostics[name] = "no callback context"
     elif len(non_none) == 0:
@@ -618,7 +675,7 @@ def _collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
 def _collect_object_callback_names(
   all_nodes: list[Node],
   cargo_labels: object = None,
-) -> dict[str, frozenset[str | None]]:
+) -> dict[str, SwitchCallbackContext]:
   """Build a mapping of object name -> set of callback names.
 
   Extends :func:`_collect_switch_callback_names` with spritelayouts.
@@ -627,23 +684,23 @@ def _collect_object_callback_names(
   reference the same spritelayout, all names are collected (ambiguity is
   resolved later by the caller).
   """
-  switch_names = _collect_switch_callback_names(all_nodes, cargo_labels)
+  switch_contexts = _collect_switch_callback_names(all_nodes, cargo_labels)
   spritelayout_names = _collect_spritelayout_names(all_nodes)
 
-  names_by_object: dict[str, set[str | None]] = {}
-  for name, names in switch_names.items():
-    names_by_object.setdefault(name, set()).update(names)
+  names_by_object: dict[str, set[CallbackUsage]] = {}
+  for name, ctx in switch_contexts.items():
+    names_by_object.setdefault(name, set()).update(ctx.usages)
 
   node_by_name = {n.name: n for n in all_nodes if n.name is not None}
 
   for node in all_nodes:
     if node.kind not in {"Switch", "RandomSwitch"}:
       continue
-    obj_names = switch_names.get(node.name)
-    if obj_names is None:
+    obj_ctx = switch_contexts.get(node.name)
+    if obj_ctx is None:
       continue
-    callback_names = {n for n in obj_names if n is not None}
-    if not callback_names:
+    callback_usages = {u for u in obj_ctx.usages}
+    if not callback_usages:
       continue
 
     referenced: set[str] = set()
@@ -658,10 +715,10 @@ def _collect_object_callback_names(
       referenced |= _extract_names_from_ast(default_node)
 
     for ref in referenced & spritelayout_names:
-      for cb in callback_names:
-        names_by_object.setdefault(ref, set()).add(cb)
+      for usage in callback_usages:
+        names_by_object.setdefault(ref, set()).add(usage)
 
-  return {name: frozenset(names) for name, names in names_by_object.items()}
+  return {name: SwitchCallbackContext(usages=frozenset(usages)) for name, usages in names_by_object.items()}
 
 
 def _code_from_node(node: Node) -> str | None:
@@ -692,21 +749,22 @@ def _feature_abbreviation(feature: str) -> str:
 
 def _build_object_new_names(
   all_nodes: list[Node],
-  object_callback_names: dict[str, frozenset[str | None]],
+  object_callback_contexts: dict[str, SwitchCallbackContext],
 ) -> dict[str, str]:
   """Build a mapping of original object name -> callback-qualified new name.
 
-  Only objects with exactly one non-None callback name are renamed.
+  Only objects with exactly one non-None resolved callback name are renamed.
   Objects with no callback context or ambiguous context keep their original
   name (i.e. they are not included in the mapping).
   """
   node_by_name = {n.name: n for n in all_nodes if n.name is not None}
   new_names: dict[str, str] = {}
-  for name, names in object_callback_names.items():
-    non_none = {n for n in names if n is not None}
-    if len(non_none) != 1:
+  for name, ctx in object_callback_contexts.items():
+    resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in ctx.usages}
+    resolved.discard(None)
+    if len(resolved) != 1:
       continue
-    callback_name = non_none.pop()
+    callback_name = resolved.pop()
     node = node_by_name.get(name)
     if node is None:
       continue

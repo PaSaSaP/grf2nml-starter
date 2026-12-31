@@ -20,7 +20,7 @@ class ResolutionContext:
   action2_nodes_by_name: dict[str, Any] | None = None
   action2_by_ref_id: dict[int, list[str]] | None = None
   switch_callback_contexts: dict[str, dict[str, str]] | None = None
-  switch_callback_names: dict[str, frozenset[str | None]] | None = None
+  switch_callback_names: dict[str, SwitchCallbackContext] | None = None
   object_new_names: dict[str, str] | None = None
   switch_naming_diagnostics: dict[str, str] | None = None
   industry_cargos: dict[int, dict[str, list[int]] | None] | None = None

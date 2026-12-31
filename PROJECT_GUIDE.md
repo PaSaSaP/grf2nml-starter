@@ -213,7 +213,7 @@ Large modules were split into companion modules while preserving the public API 
 
 ---
 
-## 3. Mapowania GRF → NML (implemented)
+## 3. GRF → NML Mappings (Implemented)
 
 The table below reflects the **actual** implementation. "Partially" means only a subset of variants/values is handled; the rest emit TODO.
 
@@ -317,7 +317,7 @@ The generator prefers Action2 table entries over VA2 entries; VA2 entries produc
 
 ---
 
-## 5. Dokumentacja zewnętrzna — `external_doc/`
+## 5. External Documentation — external_doc/
 
 `external_doc/` is **read-only reference material** (untracked, has its own nested `.git`). Never modify it. It is not loaded at runtime: the four source tables below are vendored under `grf2nml/generator/data/` and parsed by `generator/loader.py` with `ast` (no execution). `external_doc/GRFSpecs/` remains the reference for semantics.
 
@@ -415,7 +415,7 @@ The replacement is represented using `param[0x0A]` in the generated NML `replace
 
 ---
 
-## 6. Testy
+## 6. Tests
 
 ### 6.1 Organization
 
@@ -453,7 +453,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ---
 
-## 7. Konwencje i środowisko pracy
+## 7. Conventions and Development Environment
 
 - **OS:** Windows; terminal: PowerShell 5.1.
 - **Python:** 3.14.2; pytest run globally; package not installed — tests rely on `sys.path` (root added by `main.py` and pytest rootdir).
@@ -494,7 +494,7 @@ ruff format
 2. **Verify the current implementation.** Do not assume the documentation is up to date. The code in `grf2nml/` is the source of truth.
 3. **For NewGRF/NFO/NML-related topics, consult `external_doc/` first** (GRFSpecs and the four source-code reference files); runtime tables are vendored under `grf2nml/generator/data/`. Do not guess semantics.
 4. **Do not create a new mechanism if a similar one already exists.** For example: bitmask formatting in `bitmask.py`, variable resolution in `variables.py`, and reference resolution in `references.py`.
-5. **Avoid unrelated refactoring.** Change only what is required by the task.
+5. **Use your judgement when refactoring.** You are allowed and encouraged to refactor existing code when it improves code structure, readability, maintainability, or consistency. This includes splitting large modules, extracting cohesive responsibilities into separate modules, removing duplication, and simplifying overly complex implementations. Do not limit yourself to the smallest possible changes just to avoid touching unrelated-looking code. Keep refactoring relevant to the task, preserve existing behaviour unless intentionally changing it is required, and ensure the test suite remains green.
 6. **Never weaken or remove tests.** Add tests for new behavior. Tests should assert the exact generated NML output.
 7. **Verify the generated NML**, not just the unit test results. Run `convert()` on representative input and inspect the generated output.
 8. **Do not present planned functionality as implemented.** Describe only what is actually supported by the code.

@@ -11,6 +11,7 @@ from grf2nml.generator.action3 import (
   _feature_abbreviation,
 )
 from grf2nml.generator.constants import FEATURE_ABBREVIATIONS
+from grf2nml.generator.loader import CALLBACK_RESOLVER
 from grf2nml.parser import parse_file
 
 
@@ -403,7 +404,7 @@ class CollectorDirectTests(unittest.TestCase):
       nodes = list(parse_file(str(source_path)))
     names = _collect_object_callback_names(nodes)
     self.assertEqual(
-      {n for n in names["shared"] if n is not None},
+      {u.resolved_name(CALLBACK_RESOLVER) for u in names["shared"].usages if u.resolved_name(CALLBACK_RESOLVER) is not None},
       {"location_check", "cargo_subtype_display"},
     )
 
@@ -727,8 +728,18 @@ def _switch_contexts(source: str) -> dict[str, frozenset]:
     input_path = Path(tmp) / "input.py"
     input_path.write_text(source, encoding="utf-8")
     nodes = list(parse_file(str(input_path)))
-  names = _collect_switch_callback_names(nodes)
-  return {node.name: names.get(node.name, frozenset()) for node in nodes if node.kind == "Switch" and node.name}
+  contexts = _collect_switch_callback_names(nodes)
+  result = {}
+  for node in nodes:
+    if node.kind == "Switch" and node.name:
+      ctx = contexts.get(node.name)
+      if ctx is None:
+        result[node.name] = frozenset()
+      else:
+        result[node.name] = frozenset(
+          u.resolved_name(CALLBACK_RESOLVER) for u in ctx.usages
+        )
+  return result
 
 
 class DispatcherBoundaryContextTests(unittest.TestCase):

@@ -6,6 +6,8 @@ import re
 from ..parser import Node, NodeArguments
 from .node_args import RandomSwitchArgs
 from .callback_results import apply_callback_return_codes
+from .callback_resolver import SwitchCallbackContext
+from .loader import CALLBACK_RESOLVER
 from .comments import _feature
 from .expressions import _format_switch_expression
 from .references import resolve_action2_name
@@ -89,7 +91,7 @@ def generate_random_switch(
   nodes_by_name: dict[str, Node] | None = None,
   action2_by_ref_id: dict[int, list[str]] | None = None,
   size_config=None,
-  switch_callback_names: dict[str, frozenset[str | None]] | None = None,
+  switch_callback_names: dict[str, SwitchCallbackContext] | None = None,
   object_new_names: dict[str, str] | None = None,
   modify_sprites: list[dict[str, int]] | None = None,
 ) -> str:
@@ -125,7 +127,13 @@ def generate_random_switch(
 
   groups_node = args_node.get("groups")
   group_entries: list[tuple[str, str]] = []
-  callback_names = switch_callback_names.get(node.name) if switch_callback_names and node.name else None
+  _raw_ctx = switch_callback_names.get(node.name) if switch_callback_names and node.name else None
+  callback_names = None
+  if _raw_ctx is not None:
+    _resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in _raw_ctx.usages}
+    _resolved.discard(None)
+    if _resolved and None not in _resolved:
+      callback_names = frozenset(_resolved)
   if isinstance(groups_node, ast.List):
     for elt in groups_node.elts:
       return_value = _random_switch_return_value(

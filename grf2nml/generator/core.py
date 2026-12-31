@@ -6,6 +6,8 @@ from .action3 import (
   _collect_switch_naming_diagnostics,
   generate_action3,
 )
+from .callback_resolver import SwitchCallbackContext
+from .loader import CALLBACK_RESOLVER
 from .action79 import (
   build_label_sprite_map,
   build_sprite_index,
@@ -68,7 +70,7 @@ def _prepare_node_context(
   action2_nodes_by_name: dict[str, Node] | None,
   action2_by_ref_id: dict[int, list[str]] | None,
   size_config,
-  switch_callback_names: dict[str, frozenset[str | None]] | None,
+  switch_callback_names: dict[str, SwitchCallbackContext] | None,
   object_new_names: dict[str, str] | None,
   switch_naming_diagnostics: dict[str, str] | None,
   sprite_index: dict[int, int] | None,
@@ -231,9 +233,11 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     contexts = r.switch_callback_contexts.get(node.name)
   callback_names = None
   if r.switch_callback_names and node.name:
-    raw_names = r.switch_callback_names.get(node.name)
-    if raw_names is not None and None not in raw_names:
-      callback_names = frozenset(raw_names)
+    raw_ctx = r.switch_callback_names.get(node.name)
+    if raw_ctx is not None:
+      resolved = {u.resolved_name(CALLBACK_RESOLVER) for u in raw_ctx.usages}
+      if None not in resolved and resolved:
+        callback_names = frozenset(resolved)
 
   acceptance_cargo_ids, production_cargo_ids = _determinable_industry_cargo_ids(r.industry_cargos)
 

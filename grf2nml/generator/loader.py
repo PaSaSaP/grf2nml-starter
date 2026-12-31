@@ -10,6 +10,7 @@ import ast
 from pathlib import Path
 
 from .ast_helpers import _ast_integer
+from .callback_resolver import CallbackCandidate, CallbackResolver
 from .constants import ACTION3_FEATURE_NAMES
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -280,6 +281,7 @@ def _load_va2_variable_tables() -> dict[str, dict[str, dict[str, object]]]:
 def _load_action3_callback_names() -> tuple[
   dict[str, dict[int, str | None]],
   dict[str, dict[int, list[str]]],
+  CallbackResolver,
 ]:
   source = _read_data("action3_callbacks.py")
   tree = ast.parse(source, filename="action3_callbacks.py")
@@ -324,6 +326,7 @@ def _load_action3_callback_names() -> tuple[
 
   callback_names_by_feature: dict[str, dict[int, str | None]] = {}
   callback_conflicts: dict[str, dict[int, list[str]]] = {}
+  candidates_by_feature: dict[str, dict[int, tuple[CallbackCandidate, ...]]] = {}
   for callback_feature_id, entries in callback_tables.items():
     feature_name = ACTION3_FEATURE_NAMES.get(callback_feature_id)
     if feature_name is None:
@@ -333,6 +336,7 @@ def _load_action3_callback_names() -> tuple[
     # when more than one DISTINCT name claims it; repeated identical entries
     # are not a conflict and resolve to that single name.
     names_by_id: dict[int, set[str]] = {}
+    candidates_by_id: dict[int, list[CallbackCandidate]] = {}
     for callback_name, callback_value in entries.items():
       definitions = callback_value.elts if isinstance(callback_value, ast.List) else [callback_value]
       for definition in definitions:
@@ -349,11 +353,32 @@ def _load_action3_callback_names() -> tuple[
             properties[key_node.value] = value_node.value
           elif key_node.value == "num":
             properties[key_node.value] = _ast_integer(value_node)
+          elif key_node.value == "var10":
+            properties[key_node.value] = _ast_integer(value_node)
+          elif key_node.value == "flag_bit":
+            properties[key_node.value] = _ast_integer(value_node)
+          elif key_node.value == "purchase":
+            if isinstance(value_node, ast.Constant):
+              properties[key_node.value] = value_node.value
+            elif isinstance(value_node, ast.Name):
+              properties[key_node.value] = value_node.id
 
         callback_id = properties.get("num")
         if properties.get("type") != "cb" or not isinstance(callback_id, int) or callback_id == 0:
           continue
+
+        candidate = CallbackCandidate(
+          feature=feature_name,
+          callback_id=callback_id,
+          nml_name=callback_name,
+          var10=properties.get("var10"),
+          flag_bit=properties.get("flag_bit"),
+          purchase=properties.get("purchase"),
+        )
+        candidates_by_id.setdefault(callback_id, []).append(candidate)
         names_by_id.setdefault(callback_id, set()).add(callback_name)
+
+    candidates_by_feature[feature_name] = {cid: tuple(cands) for cid, cands in candidates_by_id.items()}
 
     callback_names: dict[int, str | None] = {}
     for callback_id, names in names_by_id.items():
@@ -364,11 +389,12 @@ def _load_action3_callback_names() -> tuple[
         callback_conflicts.setdefault(feature_name, {})[callback_id] = sorted(names)
     callback_names_by_feature[feature_name] = callback_names
 
-  return callback_names_by_feature, callback_conflicts
+  resolver = CallbackResolver(candidates_by_feature)
+  return callback_names_by_feature, callback_conflicts, resolver
 
 
 GLOBAL_CONSTANT_NUMBERS, GLOBAL_CONSTANT_NUMERIC_NAMES = _load_global_constants()
 ACTION2_VARIABLE_TABLES = _load_action2_variable_tables()
 VA2_VARIABLE_TABLES = _load_va2_variable_tables()
-ACTION3_CALLBACK_NAMES, ACTION3_CALLBACK_CONFLICTS = _load_action3_callback_names()
+ACTION3_CALLBACK_NAMES, ACTION3_CALLBACK_CONFLICTS, CALLBACK_RESOLVER = _load_action3_callback_names()
 INDUSTRY_CALLBACK_NAMES = ACTION3_CALLBACK_NAMES.get("FEAT_INDUSTRIES", {})

@@ -6,11 +6,12 @@ import re
 from typing import Mapping
 
 from .ast_helpers import _ast_integer
+from .action3_entries import _build_action3_entries
 from .callback_results import apply_callback_return_codes
 from .comments import _feature, _mark_generator_comments, generate_stub
 from .constants import ACTION3_FEATURE_NAMES, CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .defines import _build_house_slave_map, _format_item_header
-from ..cargotable import CargoTable, format_cargo_label, resolve_cargo_label
+from ..cargotable import CargoTable, resolve_cargo_label
 from .house_define import (
   DEFAULT_HOUSE_SIZES,
   _OLD_HOUSE_ADDITIONAL_TILES,
@@ -89,37 +90,26 @@ def _action3_map_callback_name(
   feature: str,
   cid: int,
   cargo_labels: CargoTable | Mapping[int, str] | None,
+  *,
+  fallback: str | None = None,
 ) -> str | None:
+  """Return the Action3 map name for ``feature``/``cid``.
+
+  ``fallback`` is the text used when a cargo ID has no label. The default
+  is the NML map key fallback ``CARGO_0xNN``; callers that embed the name
+  in generated identifiers pass an identifier-safe fallback such as
+  ``cargo_XX``.
+  """
   if cid == 0xFF and feature in _ACTION3_MAP_PURCHASE_FEATURES:
     return "purchase"
   if cid == 0xFE and feature in _ACTION3_MAP_CARGO_WAITING_FEATURES:
     return f"0x{cid:02X}"
+  if fallback is None:
+    fallback = f"CARGO_0x{cid:02X}"
   if feature in _ACTION3_MAP_CARGO_FEATURES and 0 <= cid <= 0xFE:
-    return format_cargo_label(cid, cargo_labels)
+    return resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=fallback)[0]
   if feature in _ACTION3_MAP_CARGO_WAITING_FEATURES and 0 <= cid <= 0xFD:
-    return format_cargo_label(cid, cargo_labels)
-  return None
-
-
-def _map_switch_context_name(
-  feature: str,
-  cid: int,
-  cargo_labels: CargoTable | Mapping[int, str] | None,
-) -> str | None:
-  if cid == 0xFF and feature in _ACTION3_MAP_PURCHASE_FEATURES:
-    return "purchase"
-  if cid == 0xFE and feature in _ACTION3_MAP_CARGO_WAITING_FEATURES:
-    return f"0x{cid:02X}"
-  if feature in _ACTION3_MAP_CARGO_FEATURES and 0 <= cid <= 0xFE:
-    label = resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=None)
-    if label[0] is not None:
-      return label[0]
-    return f"cargo_{cid:02X}"
-  if feature in _ACTION3_MAP_CARGO_WAITING_FEATURES and 0 <= cid <= 0xFD:
-    label = resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=None)
-    if label[0] is not None:
-      return label[0]
-    return f"cargo_{cid:02X}"
+    return resolve_cargo_label(cargo_labels, cid, quoted=False, fallback=fallback)[0]
   return None
 
 
@@ -227,7 +217,6 @@ def _generate_feature_action3(
     ast.AST | None,
   ]
   | None,
-  callback_names: dict[int, str | None],
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
   declared_items: set[tuple[str, str]] | None = None,
@@ -239,31 +228,17 @@ def _generate_feature_action3(
   if not isinstance(ids, (list, tuple)) or not ids:
     return f"/// TODO: {feature} Action3 has no decodable IDs"
 
-  raw_maps = NodeArguments(node).raw.get("maps")
-  map_entries = (
-    _build_action3_map_entries(
-      feature,
-      raw_maps,
-      nodes_by_name,
-      action2_by_ref_id,
-      object_new_names,
-      cargo_labels,
-    )
-    if isinstance(raw_maps, ast.Dict)
-    else []
+  entries = _build_action3_entries(
+    node,
+    feature,
+    nodes_by_name,
+    action2_by_ref_id,
+    object_new_names,
+    cargo_labels=cargo_labels,
+    wagon_override=args.get("wagon_override") is True,
+    dispatcher=dispatcher,
   )
 
-  default_node = NodeArguments(node).raw.get("default")
-  default_target = (
-    _action3_target(
-      default_node,
-      nodes_by_name,
-      action2_by_ref_id,
-      object_new_names,
-    )
-    if default_node is not None
-    else f"// TODO: {feature} Action3 has no default target"
-  )
   lines = []
   for item_id in ids:
     if not isinstance(item_id, int) or isinstance(item_id, bool):
@@ -284,69 +259,7 @@ def _generate_feature_action3(
         "    graphics {",
       ]
     )
-    if args.get("wagon_override") is True:
-      lines.append(f"        // TODO: {feature} wagon overrides are unsupported")
-
-    if dispatcher is None:
-      lines.extend(_format_action3_map_entries(map_entries))
-      if default_target.startswith("// TODO:"):
-        lines.append(f"        {default_target}")
-      elif feature == "FEAT_INDUSTRIES":
-        lines.append(f"        produce_256_ticks: {default_target}")
-      else:
-        lines.append(f"        default: {default_target}")
-    else:
-      lines.extend(_format_action3_map_entries(map_entries))
-      dispatcher_name, callback_ranges, dispatcher_default = dispatcher
-      lines.append(f"        // Callback entries expanded from Action2 dispatcher {dispatcher_name}.")
-      for key_node, target_node in callback_ranges:
-        callback_id = _ast_integer(key_node)
-        if callback_id is None:
-          lines.append(f"        // TODO: Unsupported callback range {ast.unparse(key_node)}")
-          continue
-
-        # TRAIN visual effect callback (0x10): choose property name based on
-        # whether create_effect (0x160) is defined for this vehicle. The
-        # target stays a switch reference or return value, like other callbacks.
-        if feature == "FEAT_TRAINS" and callback_id == 0x10:
-          has_create_effect = any(_ast_integer(k) == 0x160 for k, _ in callback_ranges)
-          callback_name = "effect_spawn_model_and_powered" if has_create_effect else "visual_effect_and_powered"
-          callback_target = _action3_target(
-            target_node,
-            nodes_by_name,
-            action2_by_ref_id,
-            object_new_names,
-          )
-          lines.append(f"        {callback_name}: {callback_target}")
-          continue
-
-        callback_name = callback_names.get(callback_id)
-        if callback_name is None:
-          lines.append(
-            f"        // TODO: No unique NML callback name for {feature} callback ID 0x{callback_id:X}: "
-            f"{_callback_name_resolution_diagnostic(feature, callback_id)}"
-          )
-          continue
-        callback_target = _action3_target(
-          target_node,
-          nodes_by_name,
-          action2_by_ref_id,
-          object_new_names,
-        )
-        callback_target = apply_callback_return_codes(callback_target, {callback_name})
-        lines.append(f"        {callback_name}: {callback_target}")
-      if dispatcher_default is not None:
-        item_default = _action3_target(
-          dispatcher_default,
-          nodes_by_name,
-          action2_by_ref_id,
-          object_new_names,
-        )
-        if feature == "FEAT_INDUSTRIES" and not any(_ast_integer(key_node) == 0 for key_node, _ in callback_ranges):
-          lines.append(f"        produce_256_ticks: {item_default}")
-        else:
-          lines.append(f"        default: {item_default}")
-
+    lines.extend(_format_action3_map_entries(entries))
     lines.extend(["    }", "}"])
   return _mark_generator_comments("\n".join(lines))
 
@@ -361,97 +274,17 @@ def _build_per_id_entries(
   nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
   object_new_names: dict[str, str] | None,
-  callback_names: dict[int, str | None],
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> list[tuple[str, str]]:
   """Buduje per-ID wpisy graphics (pary callback/target) dla jednego węzła Action3."""
-  args: Action3Args = NodeArguments(node).normalized
-  dispatcher = _action3_dispatcher(node, feature, nodes_by_name)
-  per_id: list[tuple[str, str]] = []
-  if args.get("wagon_override") is True:
-    per_id.append(
-      (
-        "__comment__",
-        f"// TODO: {feature} wagon overrides are unsupported",
-      )
-    )
-  raw_maps = NodeArguments(node).raw.get("maps")
-  if isinstance(raw_maps, ast.Dict):
-    per_id.extend(
-      _build_action3_map_entries(
-        feature,
-        raw_maps,
-        nodes_by_name,
-        action2_by_ref_id,
-        object_new_names,
-        cargo_labels,
-      )
-    )
-  if dispatcher is None:
-    default_node = NodeArguments(node).raw.get("default")
-    if default_node is None:
-      per_id.append(
-        (
-          "__comment__",
-          f"// TODO: {feature} Action3 has no default target",
-        )
-      )
-    else:
-      default_target = _action3_target(
-        default_node,
-        nodes_by_name,
-        action2_by_ref_id,
-        object_new_names,
-      )
-      if default_target.startswith("// TODO:"):
-        per_id.append(("__comment__", default_target))
-      else:
-        per_id.append(("default", default_target))
-  else:
-    dispatcher_name, callback_ranges, dispatcher_default = dispatcher
-    per_id.append(
-      (
-        "__comment__",
-        f"/// Callback entries expanded from Action2 dispatcher {dispatcher_name}.",
-      )
-    )
-    for key_node, target_node in callback_ranges:
-      callback_id = _ast_integer(key_node)
-      if callback_id is None:
-        per_id.append(
-          (
-            "__comment__",
-            f"// TODO: Unsupported callback range {ast.unparse(key_node)}",
-          )
-        )
-        continue
-      callback_name = callback_names.get(callback_id)
-      if callback_name is None:
-        per_id.append(
-          (
-            "__comment__",
-            f"// TODO: No unique NML callback name for {feature} callback ID 0x{callback_id:X}: "
-            f"{_callback_name_resolution_diagnostic(feature, callback_id)}",
-          )
-        )
-        continue
-      target = _action3_target(
-        target_node,
-        nodes_by_name,
-        action2_by_ref_id,
-        object_new_names,
-      )
-      target = apply_callback_return_codes(target, {callback_name})
-      per_id.append((callback_name, target))
-    if dispatcher_default is not None:
-      item_default = _action3_target(
-        dispatcher_default,
-        nodes_by_name,
-        action2_by_ref_id,
-        object_new_names,
-      )
-      per_id.append(("default", item_default))
-  return per_id
+  return _build_action3_entries(
+    node,
+    feature,
+    nodes_by_name,
+    action2_by_ref_id,
+    object_new_names,
+    cargo_labels=cargo_labels,
+  )
 
 
 def _build_house_graphics_data(
@@ -476,7 +309,6 @@ def _build_house_graphics_data(
   slave_map = _build_house_slave_map(all_nodes)
   master_sizes: dict[int, str] = {}
   entries: dict[int, list[tuple[str, str]]] = {}
-  callback_names = ACTION3_CALLBACK_NAMES.get("FEAT_HOUSES", {})
 
   for node in all_nodes:
     if node.kind != "Action3":
@@ -495,7 +327,6 @@ def _build_house_graphics_data(
       nodes_by_name,
       action2_by_ref_id,
       object_new_names,
-      callback_names,
     )
 
     for item_id in ids:
@@ -761,7 +592,6 @@ def _generate_cargo_action3(
       args,
       feature,
       dispatcher,
-      ACTION3_CALLBACK_NAMES.get(feature, {}),
       nodes_by_name,
       action2_by_ref_id,
       declared_items,
@@ -868,7 +698,6 @@ def _generate_action3_impl(inputs) -> str:
       args,
       feature,
       dispatcher,
-      ACTION3_CALLBACK_NAMES.get(feature, {}),
       nodes_by_name,
       action2_by_ref_id,
       declared_items,
@@ -889,8 +718,6 @@ def _generate_action3_impl(inputs) -> str:
   if feature not in ACTION3_FEATURE_NAMES.values():
     return generate_stub(node)
 
-  callback_names = ACTION3_CALLBACK_NAMES.get(feature, {})
-
   dispatcher = _action3_dispatcher(
     node,
     feature,
@@ -902,7 +729,6 @@ def _generate_action3_impl(inputs) -> str:
       args,
       feature,
       dispatcher,
-      callback_names,
       nodes_by_name,
       action2_by_ref_id,
       declared_items,

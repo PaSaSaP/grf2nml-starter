@@ -180,7 +180,7 @@ class _ConversionResult:
   node_chunks: dict[int, str]
   action2_nodes_by_name: dict[str, Node]
   action2_by_ref_id: dict[int, list[str]]
-  switch_callback_names: dict[str, frozenset] | None
+  switch_callback_names: dict[str, SwitchCallbackContext] | None
   object_new_names: dict[str, str] | None
   switch_naming_diagnostics: dict[str, str] | None
   house_graphics_data: (
