@@ -28,7 +28,7 @@ def _adapt_train_length(value: object, spec: PropertySpec, context: PropertyCont
 
 
 LENGTH_SPEC = PropertySpec(
-  "length",
+  "shorten_by",
   "length",
   "special",
   SpecialConfig(formatter=_adapt_train_length),

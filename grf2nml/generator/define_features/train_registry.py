@@ -39,6 +39,7 @@ try:
         "callback_flags": _tp.CALLBACK_FLAGS_SPEC,
         "tractive_effort_coefficient": _tp.TRACTIVE_EFFORT_COEFFICIENT_SPEC,
         "air_drag_coefficient": _tp.AIR_DRAG_COEFFICIENT_SPEC,
+        "shorten_by": _tp.LENGTH_SPEC,
         "length": _tp.LENGTH_SPEC,
         "visual_effect_and_powered": _tp.VISUAL_EFFECT_AND_POWERED_SPEC,
         "extra_weight_per_wagon": _tp.EXTRA_WEIGHT_PER_WAGON_SPEC,

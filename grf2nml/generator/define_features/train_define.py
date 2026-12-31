@@ -53,6 +53,7 @@ def _emit_standard_train_property(
     lines.append(f"        // TODO: Unsupported train property {source_name!r}: {value!r}")
     return
   res = get_handler(spec.handler).format(value, spec, property_context)
+  target_name = spec.nml_name
   if res.value is not None:
     lines.append(f"        {target_name}: {res.value};")
   elif res.todo is not None:
