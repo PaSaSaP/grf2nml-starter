@@ -10,6 +10,7 @@ import ast as _ast
 from typing import Any
 
 from ..cargotable import CargoTable
+from ..label_tables import RailtypeTableError
 from .basecost import BASECOST_BASE_OFFSET, BASECOST_ENTRY_SIZE, format_basecost_block
 from .comments import mark_generator_comments
 from .define_utils import format_nml_text, format_entry_string
@@ -168,6 +169,7 @@ def generate_global_var(
   all_nodes: list[Any] | None,
   node_line: int,
   modify_sprites: list[dict] | None = None,
+  conversion_tables: Any = None,
 ) -> str | None:
   """Dispatch for GLOBAL_VAR / FEAT_GLOBAL_VAR feature.
 
@@ -178,12 +180,22 @@ def generate_global_var(
   if feat_feature not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
     return None
 
+  external_railtyable_table = None
+  if conversion_tables is not None:
+    external_railtyable_table = getattr(conversion_tables, "railtyable_table", None)
+
   for name, value in props:
     if name == "cargo_table" and isinstance(value, (list, tuple)):
       return build_cargotable_block(list(value))
 
   for name, value in props:
-    if name == "railtype_table" and isinstance(value, (list, tuple)):
+    if name in {"railtype_table", "railtyable_table"} and isinstance(value, (list, tuple)):
+      if external_railtyable_table is not None:
+        try:
+          entries = external_railtyable_table.entries()
+        except RailtypeTableError as exc:
+          return mark_generator_comments(f"// TODO: {exc}")
+        return build_railtype_table_block(entries, modify_sprites)
       return build_railtype_table_block(value, modify_sprites)
 
   if any(name == "basecost" for name, _ in props):

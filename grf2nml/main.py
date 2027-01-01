@@ -3,6 +3,7 @@ import logging
 import sys
 
 from .cargotable import CargoTableError
+from .label_tables import RailtypeTableError
 from .converter import convert
 from .generator.variable_sizes import SizeOverrideError
 from .project_logging import setup_logging
@@ -19,6 +20,13 @@ def main():
     dest="cargotable",
     default=None,
     help="opcjonalny plik cargotable używany do zamiany ID cargo na etykiety",
+  )
+  parser.add_argument(
+    "--railtyable-table",
+    "--railtype-table",
+    dest="railtyable_table",
+    default=None,
+    help="opcjonalny plik railtyable_table używany do zamiany indeksów railtype na etykiety",
   )
   parser.add_argument(
     "--log-file",
@@ -60,10 +68,14 @@ def main():
       log_file=args.log_file,
       log_level=args.log_level,
       cargotable=args.cargotable,
+      railtyable_table=args.railtyable_table,
       size_config=args.size_config,
       split_dir=args.split,
       line_numbers=args.line_numbers,
     )
+  except RailtypeTableError as exc:
+    logging.getLogger("grf2nml").error(str(exc))
+    raise SystemExit(str(exc))
   except CargoTableError as exc:
     logging.getLogger("grf2nml").error(str(exc))
     raise SystemExit(str(exc))

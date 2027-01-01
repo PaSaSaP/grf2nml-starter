@@ -683,6 +683,7 @@ def generate_element_content(
       all_nodes,
       declared_items=declared_items,
       cargo_labels=ctx.cargo_labels,
+      conversion_tables=ctx.conversion_tables,
       action2_nodes_by_name=ctx.action2_nodes_by_name,
       action2_by_ref_id=ctx.action2_by_ref_id,
       size_config=ctx.size_config,
@@ -740,6 +741,8 @@ def generate_element_content(
       resolution=resolution,
       mutation=mutation,
       only_item_id=element.sub_id,
+      cargo_labels=ctx.cargo_labels,
+      conversion_tables=ctx.conversion_tables,
     )
     return generate_action3_impl(inputs)
 
@@ -748,6 +751,7 @@ def generate_element_content(
     all_nodes,
     declared_items=declared_items,
     cargo_labels=ctx.cargo_labels,
+      conversion_tables=ctx.conversion_tables,
     action2_nodes_by_name=ctx.action2_nodes_by_name,
     action2_by_ref_id=ctx.action2_by_ref_id,
     size_config=ctx.size_config,

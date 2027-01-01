@@ -27,6 +27,7 @@ class Action3Inputs:
   mutation: MutationContext | None = None
   only_item_id: int | None = None
   cargo_labels: Any = None
+  conversion_tables: Any = None
 
 
 @dataclass
@@ -39,6 +40,7 @@ class SwitchInputs:
 
   node: Node
   cargo_labels: Any = None
+  conversion_tables: Any = None
   resolution: ResolutionContext | None = None
   size_config: Any = None
   callback_variable_contexts: dict[str, str] | None = None

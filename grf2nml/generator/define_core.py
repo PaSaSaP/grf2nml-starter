@@ -17,8 +17,14 @@ Feature-specific generators live in separate modules:
 
 import ast
 from collections.abc import Mapping
+from dataclasses import replace
 
 from ..cargotable import CargoTable, coerce_cargo_table
+from ..label_tables import (
+  ConversionTables,
+  RailtypeTable,
+  RailtypeTableError,
+)
 from .ast_helpers import integer_expression, expression_value
 from .bitmask import format_bitmask
 from .comments import mark_generator_comments, normalize_feature_name
@@ -131,18 +137,37 @@ def prior_declared_items(
 def prepare_define(
   node: Node,
   declared_items: set[tuple[str, str]] | None,
-  cargo_labels: CargoTable | Mapping[int, str] | None,
+  cargo_labels: CargoTable | Mapping[int, str] | None = None,
+  conversion_tables: ConversionTables | None = None,
 ) -> tuple[str, object, list[tuple[str, object]] | None, CargoTable | None]:
   """Przygotowuje wspólne dane potrzebne do generowania definicji."""
   args: DefineArgs = NodeArguments(node).normalized
   feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
   item_id = args.get("id", "UNKNOWN")
   props = define_properties(node, args.get("props", {}))
-  if cargo_labels is None and isinstance(declared_items, (CargoTable, Mapping)):
+  if conversion_tables is None and cargo_labels is None and isinstance(declared_items, (CargoTable, Mapping)):
     cargo_labels = declared_items
     declared_items = None
-  table = coerce_cargo_table(cargo_labels)
+  if conversion_tables is None:
+    table = coerce_cargo_table(cargo_labels)
+  else:
+    table = conversion_tables.cargotable
+    if table is None and cargo_labels is not None:
+      table = coerce_cargo_table(cargo_labels)
   return feat_feature, item_id, props, table
+
+
+def _resolve_conversion_tables(
+  cargo_labels: CargoTable | Mapping[int, str] | None,
+  conversion_tables: ConversionTables | None,
+) -> ConversionTables | None:
+  if conversion_tables is None and cargo_labels is None:
+    return None
+  if conversion_tables is None:
+    return ConversionTables(cargotable=coerce_cargo_table(cargo_labels))
+  if cargo_labels is not None:
+    return replace(conversion_tables, cargotable=coerce_cargo_table(cargo_labels))
+  return conversion_tables
 
 
 # ---------------------------------------------------------------------------
@@ -160,6 +185,7 @@ def dispatch_define_feature(
   node_line: int = 0,
   modify_sprites: list[dict] | None = None,
   action2_nodes_by_name: dict[str, Node] | None = None,
+  conversion_tables: ConversionTables | None = None,
 ) -> str | None:
   """Wybiera generator właściwy dla danego feature.
 
@@ -184,6 +210,7 @@ def dispatch_define_feature(
       table,
       all_nodes,
       action2_nodes_by_name,
+      conversion_tables=conversion_tables,
     )
   if feat_feature == "FEAT_RAILTYPES":
     return generate_railtype_define(item_id, props, declared_items, table)
@@ -199,6 +226,7 @@ def dispatch_define_feature(
     all_nodes,
     node_line,
     modify_sprites=modify_sprites,
+    conversion_tables=conversion_tables,
   )
 
 
@@ -510,9 +538,13 @@ def generate_define(
   modify_sprites: list[dict] | None = None,
   allow_no_climate_disable: bool = True,
   action2_nodes_by_name: dict[str, Node] | None = None,
+  conversion_tables: ConversionTables | None = None,
 ) -> str:
   """Generate NML for a single Define (Action 0)."""
-  feat_feature, item_id, props, table = prepare_define(node, declared_items, cargo_labels)
+  conversion_tables = _resolve_conversion_tables(cargo_labels, conversion_tables)
+  feat_feature, item_id, props, table = prepare_define(
+    node, declared_items, cargo_labels, conversion_tables
+  )
 
   logger.debug("Define %s (%s): %d properties", item_id, feat_feature, len(props) if props else 0)
 
@@ -541,6 +573,7 @@ def generate_define(
     node.line,
     modify_sprites=modify_sprites,
     action2_nodes_by_name=action2_nodes_by_name,
+    conversion_tables=conversion_tables,
   )
   if dispatched is not None:
     return mark_generator_comments(dispatched)
@@ -583,6 +616,7 @@ def _expand_define_multiple_non_global(
   cargo_labels: CargoTable | Mapping[int, str] | None,
   all_nodes: list[Node] | None,
   action2_nodes_by_name: dict[str, Node] | None = None,
+  conversion_tables: ConversionTables | None = None,
 ) -> str:
   """Expands a non-global DefineMultiple into per-item Define calls."""
   outputs: list[str] = []
@@ -633,6 +667,7 @@ def _expand_define_multiple_non_global(
         all_nodes,
         allow_no_climate_disable=False,
         action2_nodes_by_name=action2_nodes_by_name,
+        conversion_tables=conversion_tables,
       )
     )
   return "\n".join(outputs)
@@ -650,13 +685,17 @@ def generate_define_multiple(
   all_nodes: list[Node] | None = None,
   modify_sprites: list[dict] | None = None,
   action2_nodes_by_name: dict[str, Node] | None = None,
+  conversion_tables: ConversionTables | None = None,
 ) -> str:
   """Generate NML for DefineMultiple (Action 0 with multiple items).
 
-  Non-global features are expanded into ordinary Define nodes and generated by
+  Non-global features are expanded into ordinary Define calls and generated by
   generate_define, including HOUSE.  GLOBAL_VAR with a cargo_table generates a
-  cargotable block; GLOBAL_VAR with basecost generates a basecost block.
+  cargotable block; GLOBAL_VAR with basecost generates a basecost block;
+  GLOBAL_VAR with railtype_table/railtyable_table generates a static railtypetable
+  block, overridden by an external rail table when supplied.
   """
+  conversion_tables = _resolve_conversion_tables(cargo_labels, conversion_tables)
   args: DefineMultipleArgs = NodeArguments(node).normalized
   feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
   raw_feature = args.get("feature", "UNKNOWN")
@@ -685,7 +724,7 @@ def generate_define_multiple(
       key_value = _ast.literal_eval(key_node) if key_node is not None else "**"
     except (ValueError, TypeError):
       key_value = key
-    if feat_feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value in {"cargo_table", "railtype_table"}:
+    if feat_feature in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"} and key_value in {"cargo_table", "railtype_table", "railtyable_table"}:
       # cargo_table length is unrelated to count; railtype_table length must
       # equal count.  Both are validated in their handlers below.
       continue
@@ -726,6 +765,9 @@ def generate_define_multiple(
     # GLOBAL_VAR with railtype_table: emit a static railtypetable block.
     # The labels are the table entries; ModifySprites is mapped with the
     # shared four-byte entry logic by build_railtype_table_block.
+    external_railtyable_table = (
+      conversion_tables.railtyable_table if conversion_tables is not None else None
+    )
     railtype_elts: list[_ast.expr] | None = None
     for key_node, value_node in zip(props_node.keys, props_node.values):
       if key_node is None:
@@ -738,6 +780,28 @@ def generate_define_multiple(
         if isinstance(value_node, (_ast.List, _ast.Tuple)):
           railtype_elts = value_node.elts
         break
+    if railtype_elts is None:
+      for key_node, value_node in zip(props_node.keys, props_node.values):
+        if key_node is None:
+          continue
+        try:
+          key = _ast.literal_eval(key_node)
+        except (ValueError, TypeError):
+          key = _ast.unparse(key_node)
+        if key == "railtyable_table":
+          if isinstance(value_node, (_ast.List, _ast.Tuple)):
+            railtype_elts = value_node.elts
+          break
+    if railtype_elts is not None and external_railtyable_table is not None:
+      # External table takes precedence over the inline labels.
+      try:
+        entries = external_railtyable_table.entries()
+      except RailtypeTableError as exc:
+        return mark_generator_comments(f"// TODO: {exc}")
+      from .global_var_table import build_railtype_table_block
+
+      return build_railtype_table_block(entries, modify_sprites)
+
     if railtype_elts is not None:
       if not (isinstance(first_id, int) and not isinstance(first_id, bool)):
         return mark_generator_comments(
@@ -818,4 +882,5 @@ def generate_define_multiple(
     cargo_labels,
     all_nodes,
     action2_nodes_by_name,
+    conversion_tables,
   )

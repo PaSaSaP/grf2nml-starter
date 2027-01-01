@@ -6,6 +6,7 @@ Generowanie bloków item/property dla konstrukcji Define (NML) dla feature TRAIN
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from ..action3_analysis import action3_has_callback_for_item
 from ..property_specs import PropertyContext
@@ -145,6 +146,7 @@ def _emit_callback_flags(
 def _emit_track_type(
   lines: list[str],
   prop_values: dict[str, object],
+  conversion_tables: Any = None,
 ) -> None:
   """Emit track_type from track_type (0x05) or track_type_list (0x34)."""
   list_value = prop_values.get("track_type_list")
@@ -155,7 +157,10 @@ def _emit_track_type(
     return
   from .train_properties.track_type import format_train_track_type
 
-  formatted, todo = format_train_track_type(value, is_list=is_list)
+  railtyable_table = None
+  if conversion_tables is not None:
+    railtyable_table = getattr(conversion_tables, "effective_railtyable_table", None)
+  formatted, todo = format_train_track_type(value, is_list=is_list, railtyable_table=railtyable_table)
   if formatted is not None:
     lines.append(f"        track_type: {formatted};")
   elif todo is not None:
@@ -227,14 +232,22 @@ def generate_train_define(
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   all_nodes: list[Node] | None = None,
   action2_nodes_by_name: dict[str, Node] | None = None,
+  conversion_tables: Any = None,
 ) -> str:
+  if conversion_tables is not None and cargo_labels is None:
+    cargo_labels = conversion_tables.cargotable if hasattr(conversion_tables, "cargotable") else None
   prop_values = _resolve_effect_spawn_model(props, all_nodes, item_id, action2_nodes_by_name)
   register_train_id(item_id)
   if "sort_purchase_list" in prop_values:
     register_sort_purchase_list_operation(item_id, prop_values.get("sort_purchase_list"))
   table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
-  property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
+  property_context = PropertyContext(
+    values=prop_values,
+    cargo_table=table,
+    missing=missing,
+    conversion_tables=conversion_tables,
+  )
 
   format_property = get_format_property(property_context)
   get_property_lines(format_property)
@@ -256,7 +269,7 @@ def generate_train_define(
 
   def build_track_type() -> list[str]:
     out: list[str] = []
-    _emit_track_type(out, prop_values)
+    _emit_track_type(out, prop_values, conversion_tables=conversion_tables)
     return out
 
   group_specs: list[tuple[str, tuple[str, ...], Callable[[], list[str]]]] = [

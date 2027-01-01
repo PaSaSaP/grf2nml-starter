@@ -1,5 +1,6 @@
 """Rozdyspetchowanie generowania NML dla poszczególnych typów węzłów."""
 
+from ..label_tables import ConversionTables
 from .action3 import (
   collect_switch_callback_contexts,
   collect_switch_callback_names,
@@ -89,6 +90,7 @@ def _prepare_node_context(
   ]
   | None,
   house_graphics_emitted: set[int] | None,
+  conversion_tables: ConversionTables | None = None,
 ) -> NodeBuildContext:
   """Przygotowuje kontekst budowania węzła z parametrów generate_node().
 
@@ -120,6 +122,12 @@ def _prepare_node_context(
     house_graphics_data=house_graphics_data,
   )
   size_overrides = resolve_size_override_set(size_config)
+  if conversion_tables is None and cargo_labels is not None:
+    from ..cargotable import coerce_cargo_table
+
+    conversion_tables = ConversionTables(cargotable=coerce_cargo_table(cargo_labels))
+  elif conversion_tables is not None and cargo_labels is None:
+    cargo_labels = conversion_tables.cargotable
   return NodeBuildContext(
     resolution=resolution,
     sprite=sprite,
@@ -127,6 +135,7 @@ def _prepare_node_context(
     all_nodes=all_nodes,
     declared_items=declared_items,
     cargo_labels=cargo_labels,
+    conversion_tables=conversion_tables,
     size_overrides=size_overrides,
   )
 
@@ -145,6 +154,7 @@ def _handle_define(node: Node, ctx: NodeBuildContext) -> str:
     ctx.all_nodes,
     modify_sprites=ctx.sprite.modify_sprites,
     action2_nodes_by_name=ctx.resolution.action2_nodes_by_name,
+    conversion_tables=ctx.conversion_tables,
   )
 
 
@@ -157,6 +167,7 @@ def _handle_define_multiple(node: Node, ctx: NodeBuildContext) -> str:
     ctx.all_nodes,
     modify_sprites=ctx.sprite.modify_sprites,
     action2_nodes_by_name=ctx.resolution.action2_nodes_by_name,
+    conversion_tables=ctx.conversion_tables,
   )
 
 
@@ -195,6 +206,7 @@ def _handle_action3(node: Node, ctx: NodeBuildContext) -> str:
     resolution=r,
     mutation=m,
     cargo_labels=ctx.cargo_labels,
+    conversion_tables=ctx.conversion_tables,
   )
   return generate_action3_impl(inputs)
 
@@ -257,6 +269,7 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
   inputs = SwitchInputs(
     node=node,
     cargo_labels=ctx.cargo_labels,
+    conversion_tables=ctx.conversion_tables,
     resolution=r,
     size_config=ctx.size_overrides,
     callback_variable_contexts=contexts,
@@ -451,6 +464,7 @@ def generate_node(
   ]
   | None = None,
   house_graphics_emitted: set[int] | None = None,
+  conversion_tables: ConversionTables | None = None,
 ) -> str:
   """Rozdyspetchowanie generowania NML dla węzła.
 
@@ -483,6 +497,7 @@ def generate_node(
     modify_sprites,
     house_graphics_data,
     house_graphics_emitted,
+    conversion_tables=conversion_tables,
   )
 
   # Early return: węzeł już skonsumowany

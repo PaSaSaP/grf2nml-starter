@@ -8,6 +8,9 @@ konkretny rezultat lub pojęcie domenowe, nie ogólny kontener.
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..label_tables import ConversionTables
+from .callback_resolver import SwitchCallbackContext
+
 
 @dataclass
 class ResolutionContext:
@@ -81,4 +84,5 @@ class NodeBuildContext:
   all_nodes: list[Any] | None = None
   declared_items: set[tuple[str, str]] | None = None
   cargo_labels: Any = None
+  conversion_tables: ConversionTables | None = None
   size_overrides: Any = None

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Union
+from typing import Union, TYPE_CHECKING
 from collections.abc import Callable
+
+if TYPE_CHECKING:
+  from ..label_tables import ConversionTables
 
 PropertyValue = (
   None
@@ -65,11 +68,18 @@ if TYPE_CHECKING:
 class PropertyContext:
   values: dict[str, PropertyValue] = field(default_factory=dict)
   cargo_table: CargoTable | None = None
+  conversion_tables: ConversionTables | None = None
   missing: list[int] = field(default_factory=list)
   value: str | None = None
   todo: str | None = None
   lines: tuple[str, ...] = ()
   handled: bool = True
+
+  @property
+  def railtyable_table(self):
+    if self.conversion_tables is not None:
+      return self.conversion_tables.effective_railtyable_table
+    return None
 
 
 @dataclass(frozen=True)

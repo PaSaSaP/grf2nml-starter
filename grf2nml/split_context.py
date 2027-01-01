@@ -46,6 +46,7 @@ class SplitContext:
     | None
   ) = None
   cargo_labels: object = None
+  conversion_tables: object = None
   size_config: object = None
   sprite_index: dict[int, int] | None = None
   sorted_sprites: list[int] | None = None
@@ -121,6 +122,7 @@ def build_split_context(
   ]
   | None = None,
   cargo_labels: object = None,
+  conversion_tables: object = None,
   size_config: object = None,
   sprite_index: dict[int, int] | None = None,
   sorted_sprites: list[int] | None = None,
@@ -132,6 +134,8 @@ def build_split_context(
 ) -> SplitContext:
   """Buduje SplitContext z danych wyjściowych standardowego generatora."""
   reference_nodes_by_name, _ = build_reference_maps(tree_nodes)
+  if conversion_tables is not None and cargo_labels is None:
+    cargo_labels = getattr(conversion_tables, "cargotable", None)
   return SplitContext(
     all_nodes=tree_nodes,
     nodes_by_name=reference_nodes_by_name,
@@ -142,6 +146,7 @@ def build_split_context(
     switch_naming_diagnostics=switch_naming_diagnostics,
     house_graphics_data=house_graphics_data,
     cargo_labels=cargo_labels,
+    conversion_tables=conversion_tables,
     size_config=size_config,
     sprite_index=sprite_index,
     sorted_sprites=sorted_sprites,

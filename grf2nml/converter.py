@@ -8,6 +8,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
+from .label_tables import (
+  ConversionTables,
+  RailtypeTable,
+  coerce_railtyable_table,
+)
 from .generator.train_sort_purchase_list import build_sort_purchase_list_block, reset_sort_purchase_list_state
 from .project_logging import get_logger, Progress, setup_logging
 from .parser import Node, literal, parse_file, ParseError, NodeArguments
@@ -183,6 +188,7 @@ class _ConversionResult:
   switch_callback_names: dict[str, SwitchCallbackContext] | None
   object_new_names: dict[str, str] | None
   switch_naming_diagnostics: dict[str, str] | None
+  conversion_tables: ConversionTables
   house_graphics_data: (
     tuple[
       dict[int, tuple[int, str]],
@@ -199,14 +205,60 @@ class _ConversionResult:
   production_callback_diagnostics: dict
 
 
+def _collect_inline_railtyable_table(
+  tree_nodes: list[Node],
+) -> RailtypeTable | None:
+  """Build a table from inline GLOBAL_VAR railtyable_table entries, if present."""
+  result: RailtypeTable | None = None
+  for node in tree_nodes:
+    if node.kind not in {"Define", "DefineMultiple"}:
+      continue
+    args = NodeArguments(node).normalized
+    if args.get("feature") not in {"GLOBAL_VAR", "FEAT_GLOBAL_VAR"}:
+      continue
+    props_node = NodeArguments(node).raw.get("props")
+    if not isinstance(props_node, ast.Dict):
+      continue
+    value_node: ast.AST | None = None
+    for key_node, candidate in zip(props_node.keys, props_node.values):
+      if key_node is None:
+        continue
+      try:
+        key = ast.literal_eval(key_node)
+      except (ValueError, TypeError):
+        continue
+      if key in {"railtype_table", "railtyable_table"}:
+        value_node = candidate
+        break
+    if value_node is None:
+      continue
+    try:
+      entries = ast.literal_eval(value_node)
+    except (ValueError, TypeError):
+      continue
+    if not isinstance(entries, (list, tuple)):
+      continue
+    labels: dict[int, bytes | str] = {}
+    valid = True
+    for index, value in enumerate(entries):
+      if not isinstance(value, (bytes, str)) or isinstance(value, bool):
+        valid = False
+        break
+      labels[index] = value
+    if valid:
+      result = RailtypeTable(labels, source="inline")
+  return result
+
+
 def _prepare_conversion_inputs(
   log_file: str | None,
   log_level: str,
   cargotable: str | Path | CargoTable | Mapping[int, str] | None,
   cargo_table: str | Path | CargoTable | Mapping[int, str] | None,
   cargo_labels: CargoTable | Mapping[int, str] | None,
+  railtyable_table: RailtypeTable | Mapping[int, str | bytes] | str | Path | None,
   size_config,
-) -> tuple[object, CargoTable | None]:
+) -> tuple[object, CargoTable | None, RailtypeTable | None]:
   """Etap 1: przygotowanie i walidacja danych wejściowych.
 
   Konfiguruje logowanie, rozpoznaje cargotable i przygotowuje nadpisania
@@ -227,13 +279,22 @@ def _prepare_conversion_inputs(
       cargo_table_obj.source or "<memory>",
     )
 
-  return size_overrides, cargo_table_obj
+  railtyable_table_obj = coerce_railtyable_table(railtyable_table)
+  if railtyable_table_obj is not None:
+    logger.debug(
+      "Uzywam railtyable table: %d pozycji z %s",
+      len(railtyable_table_obj),
+      railtyable_table_obj.source or "<memory>",
+    )
+
+  return size_overrides, cargo_table_obj, railtyable_table_obj
 
 
 def _convert_impl(
   input_path: str,
   size_overrides,
   cargo_table_obj: CargoTable | None,
+  railtyable_table_obj: RailtypeTable | None = None,
   line_numbers: bool = False,
 ) -> _ConversionResult:
   """Etap 2: właściwa konwersja.
@@ -254,6 +315,13 @@ def _convert_impl(
     raise
   total = len(tree_nodes)
   logger.info("Znalezione %d węzłów AST", total)
+
+  inline_railtyable_table = _collect_inline_railtyable_table(tree_nodes)
+  conversion_tables = ConversionTables(
+    cargotable=cargo_table_obj,
+    railtyable_table=railtyable_table_obj,
+    inline_railtyable_table=inline_railtyable_table,
+  )
 
   # Etap 2: zbieranie kontekstów callbacków Action3 (postęp w action3.py)
   logger.debug("Rozpoczynam zbieranie kontekstów callbacków Action3")
@@ -406,7 +474,7 @@ def _convert_impl(
         tree_nodes,
         switch_callback_contexts,
         declared_items,
-        cargo_labels=cargo_table_obj,
+        conversion_tables=conversion_tables,
         action2_nodes_by_name=action2_nodes_by_name,
         action2_by_ref_id=action2_by_ref_id,
         size_config=size_overrides,
@@ -435,7 +503,7 @@ def _convert_impl(
         tree_nodes,
         switch_callback_contexts,
         declared_items,
-        cargo_labels=cargo_table_obj,
+        conversion_tables=conversion_tables,
         action2_nodes_by_name=action2_nodes_by_name,
         action2_by_ref_id=action2_by_ref_id,
         size_config=size_overrides,
@@ -471,7 +539,7 @@ def _convert_impl(
         tree_nodes,
         switch_callback_contexts,
         declared_items,
-        cargo_labels=cargo_table_obj,
+        conversion_tables=conversion_tables,
         action2_nodes_by_name=action2_nodes_by_name,
         action2_by_ref_id=action2_by_ref_id,
         size_config=size_overrides,
@@ -498,7 +566,7 @@ def _convert_impl(
         tree_nodes,
         switch_callback_contexts,
         declared_items,
-        cargo_labels=cargo_table_obj,
+        conversion_tables=conversion_tables,
         action2_nodes_by_name=action2_nodes_by_name,
         action2_by_ref_id=action2_by_ref_id,
         size_config=size_overrides,
@@ -569,6 +637,7 @@ def _convert_impl(
     industry_cargos=industry_cargos,
     name_to_industry=name_to_industry,
     production_callback_diagnostics=production_callback_diagnostics,
+    conversion_tables=conversion_tables,
   )
 
 
@@ -576,7 +645,7 @@ def _finalize_outputs(
   output_path: str,
   result: _ConversionResult,
   split_dir: str | Path | None,
-  cargo_table_obj: CargoTable | None,
+  conversion_tables: ConversionTables,
   size_overrides,
 ) -> None:
   """Etap 3: finalizacja i zapis wyników.
@@ -612,7 +681,7 @@ def _finalize_outputs(
       object_new_names=result.object_new_names,
       switch_naming_diagnostics=result.switch_naming_diagnostics,
       house_graphics_data=result.house_graphics_data,
-      cargo_labels=cargo_table_obj,
+      conversion_tables=conversion_tables,
       size_config=size_overrides,
       sprite_index=result.sprite_index,
       sorted_sprites=result.sorted_sprites,
@@ -653,9 +722,11 @@ def convert(
   cargotable: str | Path | CargoTable | Mapping[int, str] | None = None,
   cargo_table: str | Path | CargoTable | Mapping[int, str] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
+  railtyable_table: RailtypeTable | Mapping[int, str | bytes] | str | Path | None = None,
   size_config=None,
   split_dir: str | Path | None = None,
   line_numbers: bool = False,
+  **kwargs: object,
 ) -> None:
   """Konwertuj plik źródłowy na NML.
 
@@ -667,11 +738,20 @@ def convert(
       cargotable: Opcjonalna ścieżka do pliku cargotable lub gotowa tabela.
       cargo_table: Alias dla ``cargotable``.
       cargo_labels: Gotowa tabela cargo (CargoTable lub mapa indeks -> etykieta).
+      railtyable_table: Opcjonalna tabela etykiet railtypes (RailtypeTable, mapa indeks -> etykieta, ścieżka).
       size_config: Opcjonalna ścieżka do pliku lub mapa {nazwa: rozmiar},
           nadpisująca tylko pole ``size`` zmiennych NML.
   """
-  size_overrides, cargo_table_obj = _prepare_conversion_inputs(
-    log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
+  if "railtype_table" in kwargs:
+    if railtyable_table is not None:
+      raise TypeError("provide either railtyable_table or railtype_table, not both")
+    railtyable_table = kwargs.pop("railtype_table")
+  if kwargs:
+    unexpected = next(iter(kwargs))
+    raise TypeError(f"convert() got an unexpected keyword argument {unexpected!r}")
+
+  size_overrides, cargo_table_obj, railtyable_table_obj = _prepare_conversion_inputs(
+    log_file, log_level, cargotable, cargo_table, cargo_labels, railtyable_table, size_config
   )
   from .generator.action3_analysis import reset_action3_analysis_caches
   from .generator.sprite_action1 import reset_sprite_action1_caches
@@ -681,5 +761,17 @@ def convert(
   reset_sprite_action1_caches()
   reset_action3_analysis_caches()
   reset_sort_purchase_list_state()
-  result = _convert_impl(input_path, size_overrides, cargo_table_obj, line_numbers=line_numbers)
-  _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)
+  result = _convert_impl(
+    input_path,
+    size_overrides,
+    cargo_table_obj,
+    railtyable_table_obj=railtyable_table_obj,
+    line_numbers=line_numbers,
+  )
+  _finalize_outputs(
+    output_path,
+    result,
+    split_dir,
+    result.conversion_tables,
+    size_overrides,
+  )

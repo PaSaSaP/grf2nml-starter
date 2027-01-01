@@ -3,6 +3,7 @@
 """Generowanie bloków item/property dla konstrukcji Define (NML)."""
 
 from collections.abc import Callable, Mapping
+from typing import Any
 
 from .property_specs import PropertyContext
 
@@ -179,11 +180,19 @@ def generate_house_define(
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
+  conversion_tables: Any = None,
 ) -> str:
   prop_values = dict(props)
+  if conversion_tables is not None and cargo_labels is None:
+    cargo_labels = conversion_tables.cargotable if hasattr(conversion_tables, "cargotable") else None
   table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
-  property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
+  property_context = PropertyContext(
+    values=prop_values,
+    cargo_table=table,
+    missing=missing,
+    conversion_tables=conversion_tables,
+  )
 
   from .define_features.house_helpers import get_format_property, get_property_lines
 
