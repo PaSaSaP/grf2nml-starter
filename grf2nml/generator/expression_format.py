@@ -228,7 +228,24 @@ def format_switch_expression(
     original_code,
   ) = prepared
 
-  # Etap 2: ekstrakcja placeholderów zmiennych (var() i var[]).
+  # Etap 2: ekstrakcja placeholderów zmiennych na AST.
+  from .switch_stores import build_switch_expression_ast
+
+  built = build_switch_expression_ast(
+    expression,
+    lookup_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    table,
+    action2_tables,
+    original_code,
+    format_store_condition,
+  )
+  if built is not None:
+    return built
+
+  # Zgodność: tekstowa ekstrakcja placeholderów, gdy AST nie jest dostępne.
   expression, var_placeholders = extract_var_placeholders(
     expression,
     lookup_feature,

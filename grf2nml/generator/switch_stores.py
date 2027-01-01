@@ -12,7 +12,8 @@ import ast
 import copy
 import re
 
-from .ast_helpers import matching_delimiter
+from ..cargotable import CargoTable
+from .ast_helpers import matching_delimiter, parse_integer_literal, split_expression_arguments
 from .expression_format import (
   contains_conditional_assignment,
   finalize_expression,
@@ -24,6 +25,7 @@ from .expression_format import (
   unescape_python_keywords,
   unparse_preserving_hex,
 )
+from .variables import format_var_inner
 from .switch_code import (
   SwitchCodeParseError,
   parse_switch_code,
@@ -243,6 +245,22 @@ def _expand_chained_assignments(module: ast.Module) -> None:
     module.body = new_body
 
 
+def _contains_temp_perm_access(module: ast.Module) -> bool:
+  return any(_is_assign_call(node) or _is_temp_perm_read(node) for node in ast.walk(module))
+
+
+def _is_load_call(node: ast.AST) -> bool:
+  return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"LOAD_TEMP", "LOAD_PERM"}
+
+
+def _contains_transformed_store(node: ast.AST) -> bool:
+  return any(_is_assign_call(child) or _is_load_call(child) for child in ast.walk(node))
+
+
+def _has_source(node: ast.AST) -> bool:
+  return hasattr(node, "lineno") and hasattr(node, "end_lineno")
+
+
 def _format_store(
   storage: str,
   rhs: ast.AST,
@@ -250,8 +268,15 @@ def _format_store(
   source: str,
   var_placeholders: dict[str, str],
 ) -> str:
-  value = _format_node(rhs, source, var_placeholders)
-  address_source = ast.get_source_segment(source, address) or ast.unparse(address)
+  if _contains_transformed_store(rhs) or not _has_source(rhs):
+    value = _format_node(rhs, source, var_placeholders)
+  else:
+    rhs_source = _source_with_parens(source, rhs)
+    value = _format_source_text(rhs_source, var_placeholders, False)
+  if _contains_transformed_store(address) or not _has_source(address):
+    address_source = ast.unparse(address)
+  else:
+    address_source = _source_with_parens(source, address)
   address_text = format_register_address(address_source)
   return f"STORE_{storage}({value}, {address_text})"
 
@@ -301,6 +326,141 @@ def _sequence_todo(original_code: str) -> str:
     "// TODO: Multiple non-store statements require an explicit sequence "
     "semantics; review the expression below:\n" + "\n".join("// " + line for line in lines)
   )
+
+
+def _call_inner_text(source: str, node: ast.Call) -> str:
+  segment = ast.get_source_segment(source, node)
+  if segment is None:
+    return ast.unparse(node)[len("var") : -1]
+  start = segment.index("(")
+  end = segment.rindex(")")
+  return segment[start + 1 : end]
+
+
+def _subscript_inner_text(source: str, node: ast.Subscript) -> str:
+  segment = ast.get_source_segment(source, node)
+  if segment is None:
+    return ast.unparse(node)[len("var") : -1]
+  start = segment.index("[")
+  end = segment.rindex("]")
+  return segment[start + 1 : end]
+
+
+class _VarPlaceholderTransformer(ast.NodeTransformer):
+  def __init__(
+    self,
+    source: str,
+    lookup_feature: str,
+    switch_ranges: list[tuple[int, int]] | None,
+    default_range_exists: bool,
+    allow_persistent_storage: bool,
+    table: CargoTable | dict[int, str] | None,
+    action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+  ) -> None:
+    self.source = source
+    self.lookup_feature = lookup_feature
+    self.switch_ranges = switch_ranges
+    self.default_range_exists = default_range_exists
+    self.allow_persistent_storage = allow_persistent_storage
+    self.table = table
+    self.action2_tables = action2_tables
+    self.placeholders: dict[str, str] = {}
+
+  def _placeholder(self, node: ast.AST, inner: str) -> ast.Name:
+    placeholder = f"__DECOMP_VAR_{len(self.placeholders)}__"
+    formatted = format_var_inner(
+      unescape_python_keywords(inner),
+      self.lookup_feature,
+      self.switch_ranges,
+      self.default_range_exists,
+      self.allow_persistent_storage,
+      cargo_labels=self.table,
+      action2_tables=self.action2_tables,
+    )
+    self.placeholders[placeholder] = formatted
+    replacement = ast.Name(id=placeholder, ctx=ast.Load())
+    ast.copy_location(replacement, node)
+    return replacement
+
+  def visit_Call(self, node: ast.Call) -> ast.AST:
+    if isinstance(node.func, ast.Name) and node.func.id == "var":
+      return self._placeholder(node, _call_inner_text(self.source, node))
+    return self.generic_visit(node)
+
+  def visit_Subscript(self, node: ast.Subscript) -> ast.AST:
+    if isinstance(node.value, ast.Name) and node.value.id == "var" and isinstance(node.slice, (ast.Tuple, ast.List)):
+      inner = _subscript_inner_text(self.source, node)
+      parts = split_expression_arguments(inner)
+      if len(parts) == 4:
+        first = parse_integer_literal(parts[0].strip())
+        if first in {0x7C, 0x7D, 0x7F}:
+          inner = f"{parts[0]}, shift={parts[1]}, and={parts[2]}, param=({parts[3]})"
+          return self._placeholder(node, inner)
+    return self.generic_visit(node)
+
+
+def extract_var_placeholders_ast(
+  module: ast.Module,
+  source: str,
+  lookup_feature: str,
+  switch_ranges: list[tuple[int, int]] | None,
+  default_range_exists: bool,
+  allow_persistent_storage: bool,
+  table: CargoTable | dict[int, str] | None,
+  action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+) -> tuple[str | None, dict[str, str]]:
+  """Replace var leaves in an AST with placeholders and serialize it."""
+
+  transformer = _VarPlaceholderTransformer(
+    source,
+    lookup_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    table,
+    action2_tables,
+  )
+  modified = transformer.visit(module)
+  ast.fix_missing_locations(modified)
+  if not transformer.placeholders:
+    return None, {}
+  text = unparse_preserving_hex(source, modified)
+  return unescape_python_keywords(text), transformer.placeholders
+
+
+def build_switch_expression_ast(
+  expression: str,
+  lookup_feature: str,
+  switch_ranges: list[tuple[int, int]] | None,
+  default_range_exists: bool,
+  allow_persistent_storage: bool,
+  table: CargoTable | dict[int, str] | None,
+  action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+  original_code: str,
+  format_store_condition: bool,
+) -> tuple[str, str | None] | None:
+  """Build NML using AST var extraction before the store builder."""
+
+  try:
+    parse_source = prepare_switch_code_for_parse(expression)
+    module = parse_switch_code(expression)
+  except SwitchCodeParseError:
+    return None
+  if not _contains_temp_perm_access(module):
+    return None
+  ast_expression, placeholders = extract_var_placeholders_ast(
+    module,
+    parse_source,
+    lookup_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    table,
+    action2_tables,
+  )
+  if ast_expression is None:
+    ast_expression = expression
+  return build_switch_expression(ast_expression, placeholders, original_code, format_store_condition)
 
 
 def build_switch_expression(
