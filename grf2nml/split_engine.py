@@ -33,10 +33,8 @@ from .project_logging import get_logger
 from .split_context import (
   SplitContext,
   SplitElement,
-  house_owner,
-  industry_owner,
-  industry_tile_owner,
   owner_category,
+  owner_prefix_for_feature,
 )
 
 
@@ -80,11 +78,18 @@ def build_elements(
   elements: list[SplitElement] = []
   seen_element_ids: set[str] = set()
 
-  def add(kind: str, node, sub_id: int | None = None, category: str | None = None) -> None:
+  def add(
+    kind: str,
+    node,
+    sub_id: int | None = None,
+    category: str | None = None,
+    range_ids: tuple[int, ...] | None = None,
+  ) -> None:
     if node.name is not None:
-      eid = f"{kind}:{node.name}"
+      base_id = f"{kind}:{node.name}"
     else:
-      eid = f"{kind}:line{node.line}"
+      base_id = f"{kind}:line{node.line}"
+    eid = f"{base_id}:{sub_id}" if sub_id is not None else base_id
     if eid not in seen_element_ids:
       seen_element_ids.add(eid)
       elements.append(
@@ -94,6 +99,7 @@ def build_elements(
           node=node,
           sub_id=sub_id,
           category=category,
+          range_ids=range_ids,
         )
       )
 
@@ -109,15 +115,7 @@ def build_elements(
           "define",
           node,
           sub_id=item_id,
-          category=(
-            "house"
-            if feat_feature == "FEAT_HOUSES"
-            else "industry"
-            if feat_feature == "FEAT_INDUSTRIES"
-            else "industry_tile"
-            if feat_feature == "FEAT_INDUSTRYTILES"
-            else None
-          ),
+          category=owner_prefix_for_feature(feat_feature),
         )
       continue
 
@@ -125,21 +123,19 @@ def build_elements(
       dm_args: DefineMultipleArgs = NodeArguments(node).normalized
       feat_feature = normalize_feature_name(dm_args.get("feature", "UNKNOWN"))
       item_id = dm_args.get("first_id")
-      if isinstance(item_id, int) and not isinstance(item_id, bool):
-        add(
-          "define",
-          node,
-          sub_id=item_id,
-          category=(
-            "house"
-            if feat_feature == "FEAT_HOUSES"
-            else "industry"
-            if feat_feature == "FEAT_INDUSTRIES"
-            else "industry_tile"
-            if feat_feature == "FEAT_INDUSTRYTILES"
-            else None
-          ),
-        )
+      if not (isinstance(item_id, int) and not isinstance(item_id, bool)):
+        continue
+      count = dm_args.get("count")
+      range_ids = None
+      if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+        range_ids = tuple(range(item_id, item_id + count))
+      add(
+        "define",
+        node,
+        sub_id=item_id,
+        category=owner_prefix_for_feature(feat_feature),
+        range_ids=range_ids,
+      )
       continue
 
     if kind == "Action3":
@@ -159,23 +155,17 @@ def build_elements(
         for master_id in masters:
           add("house_graphics", node, sub_id=master_id, category="house")
       else:
+        category = owner_prefix_for_feature(feat_feature)
+        kind_name = (
+          "industry"
+          if feat_feature == "FEAT_INDUSTRIES"
+          else "industry_tile"
+          if feat_feature == "FEAT_INDUSTRYTILES"
+          else "action3"
+        )
         for item_id in ids:
           if not isinstance(item_id, int) or isinstance(item_id, bool):
             continue
-          category = (
-            "industry"
-            if feat_feature == "FEAT_INDUSTRIES"
-            else "industry_tile"
-            if feat_feature == "FEAT_INDUSTRYTILES"
-            else None
-          )
-          kind_name = (
-            "industry"
-            if feat_feature == "FEAT_INDUSTRIES"
-            else "industry_tile"
-            if feat_feature == "FEAT_INDUSTRYTILES"
-            else "action3"
-          )
           add(kind_name, node, sub_id=item_id, category=category)
       continue
 
@@ -539,32 +529,43 @@ def compute_dependencies(
 # ---------------------------------------------------------------------------
 
 
+def _build_range_owners(elements: list[SplitElement]) -> dict[tuple[str, int], str]:
+  """Map (feature, id) -> owner for every id in a TRAIN DefineMultiple range."""
+  range_owners: dict[tuple[str, int], str] = {}
+  for element in elements:
+    if (
+      element.kind != "define"
+      or element.range_ids is None
+      or element.category != "train"
+    ):
+      continue
+    feat_feature = normalize_feature_name(
+      NodeArguments(element.node).normalized.get("feature", "UNKNOWN")
+    )
+    if feat_feature != "FEAT_TRAINS":
+      continue
+    owner = f"{element.category}_{element.range_ids[0]}"
+    for item_id in element.range_ids:
+      range_owners[(feat_feature, item_id)] = owner
+  return range_owners
+
+
 def assign_initial_owners(elements: list[SplitElement]) -> None:
   """Nadaje początkowe właścicieli elementom głównym (defines, action3)."""
+  range_owners = _build_range_owners(elements)
   for element in elements:
-    if element.kind == "define":
-      args = NodeArguments(element.node).normalized
-      feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
-      item_id = element.sub_id
-      if item_id is None:
-        continue
-      if feat_feature == "FEAT_HOUSES":
-        element.owners.add(house_owner(item_id))
-      elif feat_feature == "FEAT_INDUSTRIES":
-        element.owners.add(industry_owner(item_id))
-      elif feat_feature == "FEAT_INDUSTRYTILES":
-        element.owners.add(industry_tile_owner(item_id))
-
-    elif element.kind == "house_graphics":
-      master_id = element.sub_id
-      if master_id is not None:
-        element.owners.add(house_owner(master_id))
-
-    elif element.kind in {"industry", "industry_tile"} and element.sub_id is not None:
-      if element.kind == "industry":
-        element.owners.add(industry_owner(element.sub_id))
-      else:
-        element.owners.add(industry_tile_owner(element.sub_id))
+    if element.sub_id is None or element.category is None:
+      continue
+    if element.category == "train":
+      feat_feature = normalize_feature_name(
+        NodeArguments(element.node).normalized.get("feature", "UNKNOWN")
+      )
+      owner = range_owners.get((feat_feature, element.sub_id))
+      if owner is None:
+        owner = f"train_{element.sub_id}"
+    else:
+      owner = f"{element.category}_{element.sub_id}"
+    element.owners.add(owner)
 
 
 def propagate_owners(elements: list[SplitElement]) -> None:
@@ -722,25 +723,25 @@ def generate_element_content(
       )
       return ""
 
-    if kind in {"action3", "industry", "industry_tile"}:
-      resolution = ResolutionContext(
-        action2_nodes_by_name=ctx.action2_nodes_by_name,
-        action2_by_ref_id=ctx.action2_by_ref_id,
-        object_new_names=ctx.object_new_names,
-      )
-      mutation = MutationContext(
-        house_graphics_data=ctx.house_graphics_data,
-        house_graphics_emitted=set(),
-      )
-      inputs = Action3Inputs(
-        node=node,
-        all_nodes=all_nodes,
-        declared_items=declared_items,
-        resolution=resolution,
-        mutation=mutation,
-        only_item_id=element.sub_id,
-      )
-      return generate_action3_impl(inputs)
+  if kind in {"action3", "industry", "industry_tile"}:
+    resolution = ResolutionContext(
+      action2_nodes_by_name=ctx.action2_nodes_by_name,
+      action2_by_ref_id=ctx.action2_by_ref_id,
+      object_new_names=ctx.object_new_names,
+    )
+    mutation = MutationContext(
+      house_graphics_data=ctx.house_graphics_data,
+      house_graphics_emitted=set(),
+    )
+    inputs = Action3Inputs(
+      node=node,
+      all_nodes=all_nodes,
+      declared_items=declared_items,
+      resolution=resolution,
+      mutation=mutation,
+      only_item_id=element.sub_id,
+    )
+    return generate_action3_impl(inputs)
 
   return generate_node(
     node,
@@ -799,6 +800,7 @@ _FILE_ORDER = [
   "shared_house.pnml",
   "shared_industry.pnml",
   "shared_industry_tile.pnml",
+  "shared_train.pnml",
 ]
 
 
@@ -814,6 +816,9 @@ def object_file_sort_key(filename: str) -> tuple[int, int, str]:
   elif name.startswith("industry_"):
     prefix_order = 1
     rest = name[len("industry_") :]
+  elif name.startswith("train_"):
+    prefix_order = 3
+    rest = name[len("train_") :]
   else:
     prefix_order = 3
     rest = name

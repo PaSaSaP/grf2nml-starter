@@ -205,7 +205,7 @@ flowchart TD
 
 ### 2.6 Output splitting (--split)
 
-`main.py`/converter support `--split <dir>`: writes per-owner chunks (`house_<id>.pnml`, `industry_<id>.pnml`, `industry_tile_<id>.pnml`, shared `shared.pnml`/`shared_<category>.pnml`, plus `all.pnml` and a manifest) instead of one file. Splitting uses intermediate Node structures + reference resolution (each element emitted once; owners propagated via a dependency graph), with chunk reuse from the standard path. Standard (non-`--split`) output is byte-identical with or without `--split`.
+`main.py`/converter support `--split <dir>`: writes per-owner chunks (`house_<id>.pnml`, `industry_<id>.pnml`, `industry_tile_<id>.pnml`, `train_<id>.pnml`, shared `shared.pnml`/`shared_<category>.pnml`, plus `all.pnml` and a manifest) instead of one file. A TRAIN `DefineMultiple` range is emitted in `train_<first_id>.pnml`, and TRAIN Action3 ids inside that range resolve to the same owner; ids outside the range get their own `train_<id>.pnml`. Train-only shared elements use `shared_train.pnml`; mixed-category shared elements still use `shared.pnml`. Splitting uses intermediate Node structures + reference resolution (each element emitted once; owners propagated via a dependency graph), with chunk reuse from the standard path. Standard (non-`--split`) output is byte-identical with or without `--split`.
 
 ### 2.7 Module companions (split)
 

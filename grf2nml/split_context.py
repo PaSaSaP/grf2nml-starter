@@ -9,6 +9,7 @@ from .generator.references import build_reference_maps
 
 if TYPE_CHECKING:
   from ..parser import Node
+  from .generator.callback_resolver import SwitchCallbackContext
 
 
 @dataclass
@@ -21,7 +22,8 @@ class SplitElement:
   sub_id: int | None = None
   deps: set[str] = field(default_factory=set)
   owners: set[str] = field(default_factory=set)
-  category: str | None = None  # "house" | "industry" | "industry_tile" | None
+  category: str | None = None  # "house" | "industry" | "industry_tile" | "train" | None
+  range_ids: tuple[int, ...] | None = None  # full id range for DefineMultiple
 
 
 @dataclass
@@ -71,6 +73,23 @@ def industry_tile_owner(tile_id: int) -> str:
   return f"industry_tile_{tile_id}"
 
 
+def train_owner(train_id: int) -> str:
+  return f"train_{train_id}"
+
+
+FEATURE_OWNER_PREFIXES = {
+  "FEAT_HOUSES": "house",
+  "FEAT_INDUSTRIES": "industry",
+  "FEAT_INDUSTRYTILES": "industry_tile",
+  "FEAT_TRAINS": "train",
+}
+
+
+def owner_prefix_for_feature(feat_feature: str) -> str | None:
+  """Return the split file prefix for a normalized feature, if owned."""
+  return FEATURE_OWNER_PREFIXES.get(feat_feature)
+
+
 def owner_category(owner: str) -> str | None:
   if owner.startswith("house_"):
     return "house"
@@ -78,6 +97,8 @@ def owner_category(owner: str) -> str | None:
     return "industry_tile"
   if owner.startswith("industry_"):
     return "industry"
+  if owner.startswith("train_"):
+    return "train"
   return None
 
 

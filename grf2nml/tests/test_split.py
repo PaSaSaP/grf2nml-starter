@@ -78,6 +78,29 @@ def _action3(ids: list[int], default: str, feature: str = "HOUSE") -> str:
   return f"Action3(feature={feature}, ids={ids}, default={default})"
 
 
+def _define_train(item_id: int, speed: int = 80) -> str:
+  return f"Define(feature=TRAIN, id={item_id}, props={{'speed': {speed}}})"
+
+
+def _define_train_multiple(first_id: int, speeds: list[int]) -> str:
+  speed_list = ", ".join(str(speed) for speed in speeds)
+  return (
+    f"DefineMultiple(feature=TRAIN, first_id={first_id}, count={len(speeds)}, "
+    f"props={{'speed': [{speed_list}]}})"
+  )
+
+
+def _switch_train(name: str, default: str = "CB(10)") -> str:
+  return (
+    f"{name} = Switch(feature=TRAIN, ref_id=240, related_scope=False, "
+    f"code='current_callback', ranges={{}}, default={default})"
+  )
+
+
+def _action3_train(ids: list[int], default: str) -> str:
+  return f"Action3(feature=TRAIN, ids={ids}, default={default})"
+
+
 class SplitCLITests(unittest.TestCase):
   """Tests for --split flag and directory handling."""
 
@@ -346,6 +369,197 @@ class SplitIndustryTileTests(unittest.TestCase):
       files = self._run(source, tmp)
       self.assertIn("industry_tile_3.pnml", files)
       self.assertIn("industry_tile_4.pnml", files)
+
+
+class SplitTrainTests(unittest.TestCase):
+  """Tests for train splitting."""
+
+  def _run(self, source: str, tmp: str) -> dict[str, str]:
+    input_path = Path(tmp) / "input.py"
+    output_path = Path(tmp) / "output.nml"
+    split_dir = Path(tmp) / "split"
+    input_path.write_text(source, encoding="utf-8")
+    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    files = {}
+    for f in split_dir.iterdir():
+      if f.name.startswith("."):
+        continue
+      files[f.name] = f.read_text(encoding="utf-8")
+    return files
+
+  def test_single_train_in_own_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(5, 80),
+        _switch_train("ref_train_5"),
+        _action3_train([5], "ref_train_5"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("train_5.pnml", files)
+      content = files["train_5.pnml"]
+      self.assertIn("item(FEAT_TRAINS, train_5, 5)", content)
+      self.assertIn("speed: 80 km/h;", content)
+      self.assertIn("switch(FEAT_TRAINS, SELF, ref_train_5", content)
+      self.assertIn("item(FEAT_TRAINS, item_5)", content)
+      self.assertNotIn("shared_train.pnml", files)
+      self.assertIn('#include "train_5.pnml"', files["all.pnml"])
+
+  def test_train_define_multiple_range_in_first_file(self) -> None:
+    source = "\n".join(
+      [
+        _switch_train("ref_train_5"),
+        _define_train_multiple(5, [80, 90]),
+        _action3_train([5, 6], "ref_train_5"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("train_5.pnml", files)
+      self.assertNotIn("train_6.pnml", files)
+      content = files["train_5.pnml"]
+      self.assertIn("item(FEAT_TRAINS, train_5, 5)", content)
+      self.assertIn("item(FEAT_TRAINS, train_6, 6)", content)
+      self.assertIn("speed: 80 km/h;", content)
+      self.assertIn("speed: 90 km/h;", content)
+      self.assertIn("item(FEAT_TRAINS, item_5)", content)
+      self.assertIn("item(FEAT_TRAINS, item_6)", content)
+      self.assertEqual(files["all.pnml"].count('#include "train_5.pnml"'), 1)
+
+  def test_train_action3_outside_range_gets_own_file(self) -> None:
+    source = "\n".join(
+      [
+        _switch_train("ref_train_5"),
+        _define_train_multiple(5, [80, 90]),
+        _action3_train([5, 7], "ref_train_5"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("train_5.pnml", files)
+      self.assertIn("train_7.pnml", files)
+      self.assertIn("shared_train.pnml", files)
+      train5 = files["train_5.pnml"]
+      train7 = files["train_7.pnml"]
+      shared = files["shared_train.pnml"]
+      self.assertIn("item(FEAT_TRAINS, train_5, 5)", train5)
+      self.assertIn("item(FEAT_TRAINS, train_6, 6)", train5)
+      self.assertIn("item(FEAT_TRAINS, item_5)", train5)
+      self.assertNotIn("item(FEAT_TRAINS, item_7)", train5)
+      self.assertIn("item(FEAT_TRAINS, item_7, 7)", train7)
+      self.assertNotIn("item(FEAT_TRAINS, train_", train7)
+      self.assertIn("switch(FEAT_TRAINS, SELF, ref_train_5", shared)
+      self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_train_5", train5)
+      self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_train_5", train7)
+      all_content = files["all.pnml"]
+      self.assertLess(
+        all_content.index('#include "shared_train.pnml"'),
+        all_content.index('#include "train_5.pnml"'),
+      )
+      self.assertLess(
+        all_content.index('#include "train_5.pnml"'),
+        all_content.index('#include "train_7.pnml"'),
+      )
+
+  def test_two_trains_shared_switch_shared_train(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(5, 80),
+        _define_train(6, 90),
+        _switch_train("ref_shared"),
+        _action3_train([5], "ref_shared"),
+        _action3_train([6], "ref_shared"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("shared_train.pnml", files)
+      self.assertIn("switch(FEAT_TRAINS, SELF, ref_shared", files["shared_train.pnml"])
+      self.assertIn("item(FEAT_TRAINS, train_5, 5)", files["train_5.pnml"])
+      self.assertIn("item(FEAT_TRAINS, train_6, 6)", files["train_6.pnml"])
+      self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_shared", files["train_5.pnml"])
+      self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_shared", files["train_6.pnml"])
+      all_content = files["all.pnml"]
+      self.assertEqual(all_content.count('#include "shared_train.pnml"'), 1)
+      self.assertLess(
+        all_content.index('#include "shared_train.pnml"'),
+        all_content.index('#include "train_5.pnml"'),
+      )
+      self.assertLess(
+        all_content.index('#include "train_5.pnml"'),
+        all_content.index('#include "train_6.pnml"'),
+      )
+
+  def test_train_no_climate_define_multiple_all_disabled_in_range_file(self) -> None:
+    source = "\n".join(
+      [
+        _switch_train("ref_train_5"),
+        (
+          "DefineMultiple(feature=TRAIN, first_id=5, count=2, props={"
+          "'climates_available': [grf.NO_CLIMATE, grf.NO_CLIMATE]})"
+        ),
+        _action3_train([5, 6], "ref_train_5"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      self.assertIn("train_5.pnml", files)
+      self.assertNotIn("train_6.pnml", files)
+      content = files["train_5.pnml"]
+      self.assertIn("disable_item(FEAT_TRAINS, 5, 6);", content)
+      self.assertNotIn("item(FEAT_TRAINS, train_", content)
+      self.assertIn("item(FEAT_TRAINS, item_5", content)
+      self.assertIn("item(FEAT_TRAINS, item_6", content)
+
+  def test_train_mixed_define_multiple_keeps_items_in_range_file(self) -> None:
+    source = "\n".join(
+      [
+        _switch_train("ref_train_5"),
+        (
+          "DefineMultiple(feature=TRAIN, first_id=5, count=2, props={"
+          "'climates_available': [grf.NO_CLIMATE, 0x0F], "
+          "'cargo_capacity': [20, 30]})"
+        ),
+        _action3_train([5, 6], "ref_train_5"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+      content = files["train_5.pnml"]
+      self.assertIn("item(FEAT_TRAINS, train_5, 5)", content)
+      self.assertIn("item(FEAT_TRAINS, train_6, 6)", content)
+      self.assertIn("climates_available: NO_CLIMATE;", content)
+      self.assertIn(
+        "climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, CLIMATE_TOYLAND);",
+        content,
+      )
+      self.assertIn("cargo_capacity: 20;", content)
+      self.assertIn("cargo_capacity: 30;", content)
+      self.assertNotIn("disable_item(FEAT_TRAINS", content)
+
+  def test_train_standard_output_unchanged_with_split(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(5, 80),
+        _define_train(6, 90),
+        _switch_train("ref_shared"),
+        _action3_train([5], "ref_shared"),
+        _action3_train([6], "ref_shared"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path))
+      without_split = output_path.read_bytes()
+
+      output_path2 = Path(tmp) / "output2.nml"
+      convert(str(input_path), str(output_path2), split_dir=str(Path(tmp) / "split"))
+      with_split = output_path2.read_bytes()
+
+    self.assertEqual(without_split, with_split)
 
 
 class SplitSharedTests(unittest.TestCase):
