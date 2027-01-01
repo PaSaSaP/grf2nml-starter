@@ -152,7 +152,7 @@ def build_action3_entries(
               entries.append(
                 (
                   "__comment__",
-                  f"/// TODO: Duplicate callback {cb_name} from 0x36 property dispatcher targeting {target_id}; master dispatcher entry takes precedence.",
+                  f"/// NOTICE: Duplicate callback {cb_name} from 0x36 property dispatcher targeting {target_id}; master dispatcher entry takes precedence.",
                 )
               )
               continue
