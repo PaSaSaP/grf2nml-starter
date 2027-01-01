@@ -56,9 +56,6 @@ def _graphics_entry(
 ) -> tuple[str, str]:
   if target.startswith("// TODO:"):
     return ("__comment__", target)
-  if target.startswith("return "):
-    value = target.removesuffix(";")
-    return ("__comment__", f"// TODO: Unsupported constant graphics value {value} for {context}")
   return (key, target)
 
 
@@ -125,6 +122,7 @@ def _expand_change_properties_subdispatcher(
   action2_by_ref_id: Mapping[int, list[str]],
   object_new_names: Mapping[str, str] | None,
   active_switches: frozenset[str],
+  seen_keys: set[str],
   target_resolver: Callable[
     [ast.AST, Mapping[str, Node], Mapping[int, list[str]], Mapping[str, str] | None],
     str,
@@ -184,12 +182,22 @@ def _expand_change_properties_subdispatcher(
             action2_by_ref_id,
             object_new_names,
             active,
+            seen_keys,
             target_resolver,
           )
         )
         continue
 
     target = target_resolver(value_node, nodes_by_name, action2_by_ref_id, object_new_names)
+    if callback_name in seen_keys:
+      entries.append(
+        (
+          "__comment__",
+          f"/// NOTICE: Skipping duplicate graphics entry {callback_name}; already emitted.",
+        )
+      )
+      continue
+    seen_keys.add(callback_name)
     entries.append(_graphics_entry(callback_name, target, f"0x36 property 0x{property_id:02X}"))
 
   default_node = args.get("default")
@@ -206,15 +214,16 @@ def _expand_change_properties_subdispatcher(
             action2_by_ref_id,
             object_new_names,
             active,
+            seen_keys,
             target_resolver,
           )
         )
-      entries.append(
-        (
-          "__comment__",
-          f"// TODO: Unsupported default in change-properties dispatcher {switch_name}",
-        )
+    entries.append(
+      (
+        "__comment__",
+        f"// TODO: Unsupported default in change-properties dispatcher {switch_name}",
       )
+    )
   return entries
 
 
@@ -225,6 +234,7 @@ def _expand_purchase_switch(
   action2_by_ref_id: Mapping[int, list[str]],
   object_new_names: Mapping[str, str] | None,
   active_switches: frozenset[str],
+  seen_keys: set[str],
   target_resolver: Callable[
     [ast.AST, Mapping[str, Node], Mapping[int, list[str]], Mapping[str, str] | None],
     str,
@@ -257,6 +267,12 @@ def _expand_purchase_switch(
 
   active = active_switches | {switch_name}
   entries: list[tuple[str, str]] = []
+  entries.append(
+    (
+      "__comment__",
+      f"/// Callback entries expanded from purchase subdispatcher {switch_name}.",
+    )
+  )
   for key_node, target_node in zip(ranges.keys, ranges.values):
     callback_id = ast_integer(key_node)
     if callback_id is None:
@@ -270,7 +286,16 @@ def _expand_purchase_switch(
 
     if callback_id == 0:
       target = target_resolver(target_node, nodes_by_name, action2_by_ref_id, object_new_names)
-      entries.append(_graphics_entry("purchase", target, f"purchase branch 0 in {switch_name}"))
+      if "purchase" in seen_keys:
+        entries.append(
+          (
+            "__comment__",
+            "/// NOTICE: Skipping duplicate graphics entry purchase; already emitted.",
+          )
+        )
+      else:
+        seen_keys.add("purchase")
+        entries.append(_graphics_entry("purchase", target, f"purchase branch 0 in {switch_name}"))
       continue
 
     if callback_id == 0x36:
@@ -284,10 +309,11 @@ def _expand_purchase_switch(
               nested_node,
               nodes_by_name,
               action2_by_ref_id,
-              object_new_names,
-              active,
-              target_resolver,
-            )
+            object_new_names,
+            active,
+            seen_keys,
+            target_resolver,
+          )
           )
           continue
       entries.append(
@@ -308,7 +334,16 @@ def _expand_purchase_switch(
       )
       continue
     target = target_resolver(target_node, nodes_by_name, action2_by_ref_id, object_new_names)
-    entries.append(_graphics_entry(callback_name, target, f"purchase callback 0x{callback_id:02X}"))
+    if callback_name in seen_keys:
+      entries.append(
+        (
+          "__comment__",
+          f"/// NOTICE: Skipping duplicate graphics entry {callback_name}; already emitted.",
+        )
+      )
+    else:
+      seen_keys.add(callback_name)
+      entries.append(_graphics_entry(callback_name, target, f"purchase callback 0x{callback_id:02X}"))
 
   default_node = args.get("default")
   if default_node is not None:
@@ -350,6 +385,7 @@ def expand_train_purchase_entries(
   ) -> str:
     return action3_target(value, dict(node_map), dict(ref_map), names)
 
+  seen_keys = {key for key, _ in entries if key != "__comment__" and key != "purchase"}
   expanded: list[tuple[str, str]] = []
   for key, target in entries:
     if key != "purchase":
@@ -377,6 +413,7 @@ def expand_train_purchase_entries(
       action2_by_ref_id,
       object_new_names,
       frozenset(),
+      seen_keys,
       target_resolver,
     )
     if expanded_result is None:

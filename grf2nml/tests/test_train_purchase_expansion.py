@@ -30,7 +30,7 @@ class TrainPurchaseExpansionTests(unittest.TestCase):
     output = self._convert(source)
     self.assertIn("purchase: cb_purchase_switch_veh_ref_301_1;", output)
     self.assertIn("articulated_part: cb_purchase_switch_veh_ref_302_1;", output)
-    self.assertIn("/// TODO: Unsupported constant graphics value return 85 for purchase callback 0x23", output)
+    self.assertIn("additional_text: return 85;", output)
     self.assertIn("purchase_colour_mapping: cb_purchase_switch_veh_ref_303_1;", output)
     self.assertIn("purchase_running_cost_factor: cb_purchase_switch_veh_ref_306_1;", output)
     self.assertIn(
