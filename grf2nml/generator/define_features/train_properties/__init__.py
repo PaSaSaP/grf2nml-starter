@@ -8,7 +8,6 @@ from .air_drag_coefficient import AIR_DRAG_COEFFICIENT_SPEC
 from .badges import BADGES_SPEC
 from .bitmask_vehicle_info import BITMASK_VEHICLE_INFO_SPEC
 from .callback_flags import CALLBACK_FLAGS_SPEC
-from .create_effect import CREATE_EFFECT_SPEC
 from .cargo_allow_refit import CARGO_ALLOW_REFIT_SPEC
 from .cargo_age_period import CARGO_AGE_PERIOD_SPEC
 from .cargo_capacity import CARGO_CAPACITY_SPEC
@@ -62,7 +61,6 @@ __all__ = [
   "CARGO_DISALLOW_REFIT_SPEC",
   "CLIMATES_AVAILABLE_SPEC",
   "COST_FACTOR_SPEC",
-  "CREATE_EFFECT_SPEC",
   "CURVE_SPEED_MOD_SPEC",
   "DEFAULT_CARGO_TYPE_SPEC",
   "DUAL_HEADED_SPEC",

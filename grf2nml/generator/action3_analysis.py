@@ -438,6 +438,42 @@ def resolve_train_visual_effect_name(
   )
 
 
+def action3_has_callback_for_item(
+  all_nodes: list[Node],
+  feat_feature: str,
+  item_id: object,
+  callback_id: int,
+  nodes_by_name: dict[str, Node] | None = None,
+) -> bool:
+  """Return whether an Action3 for *item_id* defines *callback_id*."""
+  if not isinstance(item_id, int) or isinstance(item_id, bool):
+    return False
+  if nodes_by_name is None:
+    nodes_by_name, _ = build_reference_maps(all_nodes)
+  for node in all_nodes:
+    if node.kind != "Action3":
+      continue
+    args = NodeArguments(node).normalized
+    if normalize_feature_name(args.get("feature", "UNKNOWN")) != feat_feature:
+      continue
+    ids = args.get("ids", [])
+    if isinstance(ids, (list, tuple)):
+      if item_id not in ids:
+        continue
+    elif isinstance(ids, int) and not isinstance(ids, bool):
+      if ids != item_id:
+        continue
+    else:
+      continue
+    dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
+    if dispatcher is None:
+      continue
+    _, callback_ranges, _ = dispatcher
+    if _has_callback_in_ranges(callback_ranges, callback_id):
+      return True
+  return False
+
+
 def plan_callback_name_seeds(
   action3: Node,
   nodes_by_name: dict[str, Node],

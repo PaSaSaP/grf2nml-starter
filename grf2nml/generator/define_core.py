@@ -181,6 +181,7 @@ def dispatch_define_feature(
       props,
       declared_items,
       table,
+      all_nodes,
     )
   if feat_feature == "FEAT_RAILTYPES":
     return generate_railtype_define(item_id, props, declared_items, table)

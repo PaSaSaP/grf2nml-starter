@@ -5,8 +5,10 @@ Complex bitmask. 0x00–0x0F=default+reposition, 0x10–0x1F=steam,
 spawn model, 0x80+nn=same as nn but disable wagon power.
 
 The NML property name is selected by the caller: train_define emits
-``effect_spawn_model_and_powered`` when the input also contains
-``create_effect``, otherwise ``visual_effect_and_powered``.
+``effect_spawn_model_and_powered`` when the item has the create_effect
+callback (0x160), otherwise ``visual_effect_and_powered``.  Values
+0x41-0x7F are historically formatted as a disabled visual effect with
+the low nibble used as the positional offset.
 """
 
 from __future__ import annotations
@@ -55,8 +57,8 @@ def _format_visual_effect_value(value: int) -> tuple[str | None, str | None]:
   if effect_name is not None:
     offset = (value & 0x0F) - 8
     return f"visual_effect_and_powered({effect_name}, {offset}, {powered})", None
-  # Spawn-model codes are not valid visual effects; keep the value visible
-  # through the disabled visual effect instead of dropping it on a TODO.
+  # Keep spawn-model/reserved values visible through the disabled visual
+  # effect, preserving the original GRF value and positional offset.
   offset = (value & 0x0F) - 8
   return f"visual_effect_and_powered(VISUAL_EFFECT_DISABLE, {offset}, {powered})", None
 

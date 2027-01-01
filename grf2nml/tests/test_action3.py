@@ -1331,15 +1331,15 @@ class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
       with open(output_path, "r", encoding="utf-8") as handle:
         return handle.read()
 
-  def test_visual_effect_return_56_and_200(self):
+  def test_visual_effect_return_diesel_and_disable(self):
     source = (
       "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
-      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={0: CB(56), 1: CB(200)}, default=CB(0))\n"
+      "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={0: CB(0x28), 1: CB(0xC0)}, default=CB(0))\n"
       "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n"
     )
     output = self._convert(source)
-    self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_ELECTRIC, 0, ENABLE_WAGON_POWER)", output)
-    self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DISABLE, 0, DISABLE_WAGON_POWER)", output)
+    self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DIESEL, 0, ENABLE_WAGON_POWER)", output)
+    self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DISABLE, -8, DISABLE_WAGON_POWER)", output)
 
   def test_visual_effect_all_effects(self):
     cases = [
@@ -1352,30 +1352,30 @@ class ConvertTrainVisualEffectReturnTests(unittest.TestCase):
     for val, effect in cases:
       source = (
         "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
-        "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(%d))\n"
-        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
+        f"ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={{}}, default=CB({val}))\n"
+        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n"
       )
       output = self._convert(source)
       offset = (val & 0x0F) - 8
-      self.assertIn("visual_effect_and_powered(%s, %d, ENABLE_WAGON_POWER)" % (effect, offset), output)
+      self.assertIn(f"visual_effect_and_powered({effect}, {offset}, ENABLE_WAGON_POWER)", output)
 
   def test_visual_effect_offsets(self):
     for val in (0x00, 0x08, 0x0F):
       source = (
         "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
-        "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(%d))\n"
-        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
+        f"ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={{}}, default=CB({val}))\n"
+        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n"
       )
       output = self._convert(source)
       offset = (val & 0x0F) - 8
-      self.assertIn("visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, %d, ENABLE_WAGON_POWER)" % offset, output)
+      self.assertIn(f"visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, {offset}, ENABLE_WAGON_POWER)", output)
 
   def test_visual_effect_wagon_power(self):
     for val, powered in ((0x00, "ENABLE_WAGON_POWER"), (0x80, "DISABLE_WAGON_POWER")):
       source = (
         "ref_240_1 = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='current_callback', ranges={0x10: ref_241_1}, default=CB(0))\n"
-        "ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={}, default=CB(%d))\n"
-        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n" % val
+        f"ref_241_1 = Switch(feature=TRAIN, ref_id=241, related_scope=False, code='1', ranges={{}}, default=CB({val}))\n"
+        "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)\n"
       )
       output = self._convert(source)
       self.assertIn(f"visual_effect_and_powered(VISUAL_EFFECT_DEFAULT, -8, {powered})", output)

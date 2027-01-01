@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+from ..action3_analysis import action3_has_callback_for_item
 from ..property_specs import PropertyContext
+from ..references import build_reference_maps
 
 from ...cargotable import CargoTable, coerce_cargo_table
 from .train_registry import TRAIN_REGISTRY
@@ -46,6 +48,11 @@ def _emit_standard_train_property(
   """Emits a single-source TRAIN property via the registry handler."""
   from ..property_handlers import get_handler
 
+  if source_name == _EFFECT_SPAWN_MODEL_WITHOUT_CALLBACK:
+    lines.append(
+      "        // TODO: effect_spawn_model_and_powered requires create_effect callback 0x160 for this vehicle item"
+    )
+    return
   target_name = source_name
   try:
     spec = TRAIN_REGISTRY.get_property(target_name)
@@ -181,13 +188,33 @@ def _emit_train_properties(
     _emit_standard_train_property(lines, source_name, value, property_context)
 
 
-def _with_effect_spawn_model(props: list[tuple[str, object]]) -> dict[str, object]:
-  """Map visual_effect_and_powered to its spawn variant when create_effect exists."""
-  has_create_effect = any(name == "create_effect" for name, _ in props)
+_EFFECT_SPAWN_MODEL_WITHOUT_CALLBACK = "__TODO_effect_spawn_model_without_create_effect"
+
+
+def _resolve_effect_spawn_model(
+  props: list[tuple[str, object]],
+  all_nodes: list[Node] | None,
+  item_id: object,
+) -> dict[str, object]:
+  """Choose visual or spawn property per item using Action3 callback 0x160."""
+  nodes_by_name = None
+  if all_nodes is not None:
+    nodes_by_name, _ = build_reference_maps(all_nodes)
+  has_create_effect = all_nodes is not None and action3_has_callback_for_item(
+    all_nodes, "FEAT_TRAINS", item_id, 0x160, nodes_by_name
+  )
   effective: dict[str, object] = {}
   for source_name, value in props:
-    if source_name == "visual_effect_and_powered" and has_create_effect:
-      effective["effect_spawn_model_and_powered"] = value
+    if source_name == "visual_effect_and_powered":
+      if has_create_effect:
+        effective["effect_spawn_model_and_powered"] = value
+      else:
+        effective["visual_effect_and_powered"] = value
+    elif source_name == "effect_spawn_model_and_powered":
+      if has_create_effect:
+        effective["effect_spawn_model_and_powered"] = value
+      else:
+        effective[_EFFECT_SPAWN_MODEL_WITHOUT_CALLBACK] = value
     else:
       effective[source_name] = value
   return effective
@@ -198,8 +225,9 @@ def generate_train_define(
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
+  all_nodes: list[Node] | None = None,
 ) -> str:
-  prop_values = _with_effect_spawn_model(props)
+  prop_values = _resolve_effect_spawn_model(props, all_nodes, item_id)
   table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
