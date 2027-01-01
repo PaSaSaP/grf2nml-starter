@@ -484,6 +484,17 @@ class GlobalVarBasecostTests(unittest.TestCase):
     self.assertIn("TODO: GLOBAL_VAR definition (id=1) is not supported", output)
 
 
+class TrainCbFlagsDeprecationTests(unittest.TestCase):
+  def test_cb_flags_not_emitted_as_property(self) -> None:
+    source = "Define(feature=TRAIN, id=651, props={'cb_flags': 40, 'speed': 100})\n"
+    output = convert_source(source)
+    self.assertNotIn("cb_flags:", output)
+    self.assertNotIn("callback_flags:", output)
+    self.assertNotIn("// TODO", output)
+    self.assertIn("speed: 100 km/h;", output)
+    self.assertIn("// NOTICE: callback_flags is deprecated (original value: bitmask(CB15, CB19))", output)
+
+
 class TrainCallbackFlagsDeprecationTests(unittest.TestCase):
   def test_callback_flags_not_emitted_as_property(self) -> None:
     source = "Define(feature=TRAIN, id=1, props={'callback_flags': 3, 'speed': 100})\n"

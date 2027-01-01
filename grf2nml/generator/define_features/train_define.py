@@ -127,7 +127,7 @@ def _emit_callback_flags(
   prop_values: dict[str, object],
 ) -> None:
   """Emit callback_flags as a deprecation NOTICE, not an NML property."""
-  flags_low = prop_values.get("callback_flags")
+  flags_low = prop_values.get("callback_flags", prop_values.get("cb_flags"))
   flags_high = prop_values.get("callback_flags_high")
   from .train_properties.callback_flags import format_train_callback_flags
 
@@ -254,7 +254,7 @@ def generate_train_define(
   group_specs: list[tuple[str, tuple[str, ...], Callable[[], list[str]]]] = [
     ("introduction_date", ("date_of_introduction", "long_introduction_date"), build_introduction_date),
     ("weight", ("weight_low", "weight_high"), build_weight),
-    ("callback_flags", ("callback_flags", "callback_flags_high"), build_callback_flags),
+    ("callback_flags", ("callback_flags", "cb_flags", "callback_flags_high"), build_callback_flags),
     ("track_type", ("track_type", "track_type_list"), build_track_type),
   ]
 

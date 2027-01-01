@@ -38,6 +38,7 @@ try:
         "weight": _tp.WEIGHT_SPEC,
         "track_type": _tp.TRACK_TYPE_SPEC,
         "callback_flags": _tp.CALLBACK_FLAGS_SPEC,
+"cb_flags": _tp.CALLBACK_FLAGS_SPEC,
         "tractive_effort_coefficient": _tp.TRACTIVE_EFFORT_COEFFICIENT_SPEC,
         "air_drag_coefficient": _tp.AIR_DRAG_COEFFICIENT_SPEC,
         "shorten_by": _tp.LENGTH_SPEC,
