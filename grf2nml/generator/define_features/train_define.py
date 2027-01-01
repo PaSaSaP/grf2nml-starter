@@ -126,20 +126,16 @@ def _emit_callback_flags(
   lines: list[str],
   prop_values: dict[str, object],
 ) -> None:
-  """Emit callback_flags merging callback_flags (0x1E) and callback_flags_high (0x31)."""
+  """Emit callback_flags as a deprecation NOTICE, not an NML property."""
   flags_low = prop_values.get("callback_flags")
   flags_high = prop_values.get("callback_flags_high")
-  if flags_low is None and flags_high is None:
-    return
   from .train_properties.callback_flags import format_train_callback_flags
 
   formatted, todo = format_train_callback_flags(flags_low, flags_high)
   if formatted is not None:
-    lines.append(f"        callback_flags: {formatted};")
+    lines.append(f"        // NOTICE: callback_flags is deprecated (original value: {formatted})")
   elif todo is not None:
     lines.append(f"        {todo}")
-  else:
-    lines.append(f"        // TODO: Cannot decode callback_flags: low={flags_low!r}, high={flags_high!r}")
 
 
 def _emit_track_type(

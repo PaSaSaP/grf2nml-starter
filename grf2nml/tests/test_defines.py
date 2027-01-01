@@ -482,3 +482,26 @@ class GlobalVarBasecostTests(unittest.TestCase):
   def test_global_var_without_basecost_still_todo(self) -> None:
     output = convert_source("Define(feature=GLOBAL_VAR, id=1, props={'name': 'x'})")
     self.assertIn("TODO: GLOBAL_VAR definition (id=1) is not supported", output)
+
+
+class TrainCallbackFlagsDeprecationTests(unittest.TestCase):
+  def test_callback_flags_not_emitted_as_property(self) -> None:
+    source = "Define(feature=TRAIN, id=1, props={'callback_flags': 3, 'speed': 100})\n"
+    output = convert_source(source)
+    self.assertNotIn("callback_flags:", output)
+    self.assertIn("speed: 100 km/h;", output)
+    self.assertIn("// NOTICE: callback_flags is deprecated (original value: bitmask(CB10, CB11))", output)
+
+  def test_callback_flags_zero_preserved_in_comment(self) -> None:
+    source = "Define(feature=TRAIN, id=2, props={'callback_flags': 0, 'speed': 100})\n"
+    output = convert_source(source)
+    self.assertNotIn("callback_flags:", output)
+    self.assertIn("speed: 100 km/h;", output)
+    self.assertIn("// NOTICE: callback_flags is deprecated (original value: 0)", output)
+
+  def test_callback_flags_high_byte_preserved(self) -> None:
+    source = "Define(feature=TRAIN, id=3, props={'callback_flags': 1, 'callback_flags_high': 1, 'speed': 100})\n"
+    output = convert_source(source)
+    self.assertNotIn("callback_flags:", output)
+    self.assertIn("speed: 100 km/h;", output)
+    self.assertIn("// NOTICE: callback_flags is deprecated (original value: bitmask(CB10, CB161))", output)

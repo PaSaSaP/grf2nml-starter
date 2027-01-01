@@ -41,7 +41,7 @@ def format_train_callback_flags(flags_low: object, flags_high: object) -> tuple[
   if unknown:
     return None, f"// TODO: Unknown callback_flags bits: 0x{unknown:X}"
   if not parts:
-    return None, None
+    return "0", None
   return f"bitmask({', '.join(parts)})", None
 
 
