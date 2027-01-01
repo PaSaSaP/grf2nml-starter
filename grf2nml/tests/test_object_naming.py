@@ -493,5 +493,90 @@ class DispatcherBoundaryContextTests(unittest.TestCase):
     self.assertIn("cb_cargo_amount_accept_switch_it_S", convert_source(source))
 
 
+class SwitchCallContextInheritanceTests(unittest.TestCase):
+  """Context inheritance through switches that call other switches by code."""
+
+  def test_length_context_inherited_through_single_code_call(self) -> None:
+    source = (
+      "props = Switch(feature=TRAIN, ref_id=209, related_scope=False, "
+      "code='getbits(extra_callback_info1, 0, 8)', ranges={33: ref_0_6}, default=CB(0))\n"
+      "ref_0_6 = Switch(feature=TRAIN, ref_id=0, related_scope=False, "
+      "code='helper()', ranges={0xFFFF: CB(1)}, default=CB(0))\n"
+      "helper = Switch(feature=TRAIN, ref_id=300, related_scope=False, "
+      "code='current_callback', ranges={0x10: CB(1)}, default=CB(0))\n"
+      "disp = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+      "code='current_callback', ranges={0x36: props, 0x99: helper}, default=CB(0))\n"
+      "Action3(feature=TRAIN, ids=[1], default=disp)"
+    )
+    output = convert_source(source)
+    self.assertIn("switch(FEAT_TRAINS, SELF, cb_length_switch_veh_helper,", output)
+    self.assertNotIn("// Switch helper: no callback name", output)
+
+  def test_multi_level_code_chain_inherits_length_context(self) -> None:
+    source = (
+      "props = Switch(feature=TRAIN, ref_id=209, related_scope=False, "
+      "code='getbits(extra_callback_info1, 0, 8)', ranges={33: ref_0_6}, default=CB(0))\n"
+      "ref_0_6 = Switch(feature=TRAIN, ref_id=0, related_scope=False, "
+      "code='helper()', ranges={0xFFFF: CB(1)}, default=CB(0))\n"
+      "helper = Switch(feature=TRAIN, ref_id=300, related_scope=False, "
+      "code='leaf()', ranges={0x10: CB(1)}, default=CB(0))\n"
+      "leaf = Switch(feature=TRAIN, ref_id=301, related_scope=False, "
+      "code='current_callback', ranges={0x10: CB(1)}, default=CB(0))\n"
+      "disp = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+      "code='current_callback', ranges={0x36: props, 0x99: helper, 0x98: leaf}, default=CB(0))\n"
+      "Action3(feature=TRAIN, ids=[1], default=disp)"
+    )
+    output = convert_source(source)
+    self.assertIn("cb_length_switch_veh_ref_0_6", output)
+    self.assertIn("cb_length_switch_veh_helper", output)
+    self.assertIn("cb_length_switch_veh_leaf", output)
+    self.assertNotIn("// Switch leaf: no callback name", output)
+
+  def test_same_switch_called_with_different_contexts_is_ambiguous(self) -> None:
+    source = (
+      "props = Switch(feature=TRAIN, ref_id=209, related_scope=False, "
+      "code='getbits(extra_callback_info1, 0, 8)', ranges={33: len_caller}, default=CB(0))\n"
+      "len_caller = Switch(feature=TRAIN, ref_id=0, related_scope=False, "
+      "code='shared()', ranges={0xFFFF: CB(1)}, default=CB(0))\n"
+      "rand_caller = Switch(feature=TRAIN, ref_id=301, related_scope=False, "
+      "code='shared()', ranges={0xFFFF: CB(2)}, default=CB(0))\n"
+      "shared = Switch(feature=TRAIN, ref_id=300, related_scope=False, "
+      "code='current_callback', ranges={0x10: CB(1)}, default=CB(0))\n"
+      "disp1 = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+      "code='current_callback', ranges={0x01: shared}, default=CB(0))\n"
+      "Action3(feature=TRAIN, ids=[1], default=disp1)\n"
+      "disp2 = Switch(feature=TRAIN, ref_id=2, related_scope=False, "
+      "code='current_callback', ranges={0x01: rand_caller, 0x36: props}, default=CB(0))\n"
+      "Action3(feature=TRAIN, ids=[2], default=disp2)"
+    )
+    output = convert_source(source)
+    self.assertIn(
+      "// Switch shared: no callback name - ambiguous callback contexts: length, random_trigger",
+      output,
+    )
+    self.assertNotIn("cb_length_switch_veh_shared", output)
+    self.assertNotIn("cb_random_trigger_switch_veh_shared", output)
+    self.assertIn("cb_length_switch_veh_len_caller", output)
+    self.assertIn("cb_random_trigger_switch_veh_rand_caller", output)
+
+  def test_existing_context_preserved_when_call_matches(self) -> None:
+    source = (
+      "shared = Switch(feature=INDUSTRY, ref_id=300, related_scope=False, "
+      "code='current_callback', ranges={0x28: CB(1)}, default=CB(0))\n"
+      "caller = Switch(feature=INDUSTRY, ref_id=301, related_scope=False, "
+      "code='shared()', ranges={0xFFFF: CB(1)}, default=CB(0))\n"
+      "disp1 = Switch(feature=INDUSTRY, ref_id=1, related_scope=False, "
+      "code='current_callback', ranges={0x28: shared}, default=CB(0))\n"
+      "Action3(feature=INDUSTRY, ids=[1], default=disp1)\n"
+      "disp2 = Switch(feature=INDUSTRY, ref_id=2, related_scope=False, "
+      "code='current_callback', ranges={0x28: caller}, default=CB(0))\n"
+      "Action3(feature=INDUSTRY, ids=[2], default=disp2)"
+    )
+    output = convert_source(source)
+    self.assertIn("cb_location_check_switch_ind_shared", output)
+    self.assertIn("cb_location_check_switch_ind_caller", output)
+    self.assertNotIn("ambiguous callback contexts", output)
+
+
 if __name__ == "__main__":
   unittest.main()

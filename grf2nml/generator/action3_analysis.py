@@ -219,6 +219,23 @@ def iter_reference_edges(
       yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
 
 
+def iter_code_reference_edges(
+  node: Node,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+):
+  """Yield switches referenced by *node*'s code expression.
+
+  Code references are switch calls.  Unlike plain dependencies, a called
+  target inherits the caller's callback context even when it is a dispatcher
+  boundary: the caller invokes it, rather than merely depending on it.
+  """
+  code = NodeArguments(node).raw.get("code")
+  if not (isinstance(code, ast.Constant) and isinstance(code.value, str)):
+    return
+  yield from reference_targets_in_text(code.value, nodes_by_name, nodes_by_ref_id)
+
+
 def _collect_boundary_info_uncached(
   all_nodes: list[Node],
   nodes_by_name: dict[str, Node],
@@ -313,7 +330,7 @@ def collect_contexts_by_node(
       candidate = nodes_by_name.get(current)
       if candidate is None:
         continue
-      for target in iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code):
+      for target in iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code=False):
         if (
           target in boundaries and target in dispatcher_targets and target not in dispatcher_targets.get(current, set())
         ):
@@ -321,6 +338,11 @@ def collect_contexts_by_node(
           # boundary must not carry context into it.
           continue
         stack.append((target, current_context))
+      if include_code:
+        # Code references are switch calls: a target invoked by *current*
+        # inherits its context even when it is a dispatcher boundary.
+        for target in iter_code_reference_edges(candidate, nodes_by_name, nodes_by_ref_id):
+          stack.append((target, current_context))
 
   for node in all_nodes:
     if node.kind != "Action3":

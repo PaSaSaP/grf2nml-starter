@@ -135,9 +135,7 @@ def _source_segment_from_lines(lines: list[str], node: ast.AST) -> str:
   result: list[str] = []
   if 0 < lineno <= len(lines):
     result.append(lines[lineno - 1][col_offset:])
-  for line_no in range(lineno + 1, end_lineno):
-    if 0 < line_no <= len(lines):
-      result.append(lines[line_no - 1])
+  result.extend(lines[line_no - 1] for line_no in range(lineno + 1, end_lineno) if 0 < line_no <= len(lines))
   if 0 < end_lineno <= len(lines):
     result.append(lines[end_lineno - 1][:end_col_offset])
 

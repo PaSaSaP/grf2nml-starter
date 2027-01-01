@@ -833,16 +833,13 @@ def generate_all_pnml(file_contents: dict[str, str]) -> str:
   """Generuje zawartość all.pnml z include'ami we właściwej kolejności."""
   lines: list = []
 
-  for fname in _FILE_ORDER:
-    if fname in file_contents:
-      lines.append(f'#include "{fname}"')
+  lines.extend(f'#include "{fname}"' for fname in _FILE_ORDER if fname in file_contents)
 
   object_files = sorted(
     (f for f in file_contents if f not in _FILE_ORDER),
     key=object_file_sort_key,
   )
-  for fname in object_files:
-    lines.append(f'#include "{fname}"')
+  lines.extend(f'#include "{fname}"' for fname in object_files)
 
   if not lines:
     return ""

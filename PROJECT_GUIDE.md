@@ -299,6 +299,7 @@ through the existing `object_new_names` mechanism.
 - `_collect_switch_callback_names()` walks Action3 dispatcher ranges and propagates callback names through referenced Action2 switches (cycle-safe).
 - `_collect_object_callback_names()` extends this to sprite layouts referenced by switch code/ranges/default.
 - `_build_object_new_names()` renames objects with exactly one unambiguous callback context.
+- `collect_contexts_by_node()` propagates callback contexts through Action2 switches reached by plain references and through switch calls embedded in switch code (`call(...)`/switch references), so a target invoked by a callback switch inherits that callback's name. Code-call edges are followed into dispatcher boundaries, while plain-reference edges still stop at dispatcher boundaries. Contexts are merged only when compatible; conflicting contexts leave the shared object unrenamed and emit the ambiguous-callback diagnostic.
 
 ### 3.4 Var / constant mapping sources
 

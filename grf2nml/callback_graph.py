@@ -325,9 +325,7 @@ def analyze_callback_graph(
       out_degree[predecessor] -= 1
       if out_degree[predecessor] == 0:
         queue.append(predecessor)
-  for name in switch_names:
-    if name not in emitted:
-      order.append(name)
+  order.extend(name for name in switch_names if name not in emitted)
 
   cycle_problems = detect_cycle_problems(nodes_by_name, edges, switch_set)
   analyses: dict[str, _NodeAnalysis] = {
