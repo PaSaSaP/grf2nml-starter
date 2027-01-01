@@ -9,14 +9,14 @@ from grf2nml.converter import convert
 
 
 def _source(ids: Sequence[int], operations: Sequence[tuple[int, int]]) -> str:
-  properties = dict(operations)
-  lines: list[str] = []
-  for vehicle_id in ids:
-    if vehicle_id in properties:
-      property_text = f"{{'sort_purchase_list': {properties[vehicle_id]}}}"
-    else:
-      property_text = "{}"
-    lines.append(f"Define(feature=TRAIN, id={vehicle_id}, props={property_text})")
+  operated = {vehicle_id for vehicle_id, _ in operations}
+  lines: list[str] = [
+    f"Define(feature=TRAIN, id={vehicle_id}, props={{}})" for vehicle_id in ids if vehicle_id not in operated
+  ]
+  lines.extend(
+    f"Define(feature=TRAIN, id={vehicle_id}, props={{'sort_purchase_list': {target_id}}})"
+    for vehicle_id, target_id in operations
+  )
   return "\n".join(lines)
 
 
@@ -101,6 +101,7 @@ class TrainSortPurchaseListTests(unittest.TestCase):
       self.assertEqual(sorted(ids), final_order)
 
     self.assertNotIn("sort_purchase_list:", output)
+    self.assertNotIn("// TODO", output)
     return sort_ids, final_order
 
   def test_sample_regression_matches_pseudocode(self) -> None:
@@ -166,6 +167,44 @@ class TrainSortPurchaseListTests(unittest.TestCase):
       [(3, 7)],
     )
 
+  def test_opposite_operations_execute_in_source_order(self) -> None:
+    ids = list(range(728))
+    operations = [(720, 3), (3, 720)]
+    sort_ids, final_order = self._assert_sort_result(ids, operations)
+    self.assertIsNotNone(sort_ids)
+    if sort_ids is None:
+      return
+    self.assertEqual(sort_ids, [720] + list(range(4, 720)))
+    self.assertEqual(
+      final_order,
+      [0, 1, 2, 3, 720] + list(range(4, 720)) + list(range(721, 728)),
+    )
+
+  def test_reverse_operation_order_executes_in_source_order(self) -> None:
+    ids = list(range(728))
+    operations = [(3, 720), (720, 3)]
+    sort_ids, final_order = self._assert_sort_result(ids, operations)
+    self.assertIsNotNone(sort_ids)
+    self.assertNotEqual(final_order, sorted(ids))
+
+  def test_three_operation_graph_cycle_executes_in_source_order(self) -> None:
+    ids = list(range(40))
+    operations = [(10, 20), (20, 30), (30, 10)]
+    sort_ids, final_order = self._assert_sort_result(ids, operations)
+    self.assertIsNotNone(sort_ids)
+    self.assertNotEqual(final_order, sorted(ids))
+
+  def test_repeated_operations_on_same_vehicle_respect_order(self) -> None:
+    ids = list(range(50))
+    forward = [(10, 20), (10, 30), (10, 40)]
+    reverse = [(10, 40), (10, 30), (10, 20)]
+    forward_sort, forward_final = self._assert_sort_result(ids, forward)
+    reverse_sort, reverse_final = self._assert_sort_result(ids, reverse)
+    self.assertIsNotNone(forward_sort)
+    self.assertIsNotNone(reverse_sort)
+    self.assertNotEqual(forward_final, reverse_final)
+    self.assertNotEqual(forward_sort, reverse_sort)
+
   def test_self_reference_emits_todo(self) -> None:
     source = "Define(feature=TRAIN, id=5, props={'sort_purchase_list': 5})"
     output = self._convert(source)
@@ -181,13 +220,6 @@ class TrainSortPurchaseListTests(unittest.TestCase):
       list(range(6)),
       [(5, 0), (3, 2)],
     )
-
-  def test_cycle_emits_todo(self) -> None:
-    source = """Define(feature=TRAIN, id=5, props={'sort_purchase_list': 6})
-Define(feature=TRAIN, id=6, props={'sort_purchase_list': 5})"""
-    output = self._convert(source)
-    self.assertIn("TODO: sort_purchase_list contains a cycle", output)
-    self.assertNotIn("sort(FEAT_TRAINS", output)
 
   def test_non_integer_value_emits_todo(self) -> None:
     source = "Define(feature=TRAIN, id=5, props={'sort_purchase_list': '3'})"

@@ -46,27 +46,6 @@ def _validate_operation(
   return None
 
 
-def _has_cycle(operations: list[tuple[int, int]]) -> bool:
-  graph: dict[int, list[int]] = {}
-  indegree: dict[int, int] = {}
-  for vehicle_id, target_id in operations:
-    graph.setdefault(vehicle_id, []).append(target_id)
-    graph.setdefault(target_id, [])
-    indegree.setdefault(vehicle_id, 0)
-    indegree[target_id] = indegree.get(target_id, 0) + 1
-
-  queue = [vehicle_id for vehicle_id, degree in indegree.items() if degree == 0]
-  processed = 0
-  while queue:
-    vehicle_id = queue.pop()
-    processed += 1
-    for target_id in graph[vehicle_id]:
-      indegree[target_id] -= 1
-      if indegree[target_id] == 0:
-        queue.append(target_id)
-  return processed != len(indegree)
-
-
 def build_sort_purchase_list_block() -> list[str]:
   lines: list[str] = []
   if _INVALID:
@@ -83,10 +62,6 @@ def build_sort_purchase_list_block() -> list[str]:
     if error is not None:
       lines.append(error)
       return lines
-
-  if _has_cycle(_OPERATIONS):
-    lines.append("// TODO: sort_purchase_list contains a cycle")
-    return lines
 
   for vehicle_id, target_id in _OPERATIONS:
     final_order.remove(vehicle_id)
