@@ -46,3 +46,5 @@ class SwitchInputs:
   acceptance_cargo_ids: list[int] | None = None
   production_cargo_ids: list[int] | None = None
   modify_sprites: list[dict[str, int]] | None = None
+  all_nodes: list[Node] | None = None
+  node_index: int | None = None

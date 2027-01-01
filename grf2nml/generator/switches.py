@@ -14,6 +14,7 @@ def _apply_active_return_transform(value: ast.AST) -> ast.AST:
     return value
   return transform(value)
 
+
 from .ast_helpers import ast_integer
 from .comments import normalize_feature_name, mark_generator_comments
 from .constants import CARGO_ID_CALLBACK_EXTRACTIONS
@@ -441,6 +442,100 @@ class _SwitchContext:
   naming_diagnostics: dict[str, str] | None
 
 
+def _switch_output_name(node: Node, object_new_names: dict[str, str] | None) -> str:
+  """Return the NML name generated for a switch node."""
+  original = node.name or (
+    f"switch_{normalize_feature_name(NodeArguments(node).normalized.get('feature', 'UNKNOWN')).lower()}_{node.line}"
+  )
+  if object_new_names is not None:
+    return object_new_names.get(original, original)
+  return original
+
+
+def _resolve_switch_call_target(
+  ref_id: int,
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+  object_new_names: dict[str, str] | None,
+) -> str | None:
+  """Find the nearest preceding switch with the same feature and ref_id."""
+  current_feature = normalize_feature_name(NodeArguments(node).normalized.get("feature", "UNKNOWN"))
+  for candidate in reversed(all_nodes[:node_index]):
+    if candidate.kind != "Switch":
+      continue
+    candidate_feature = normalize_feature_name(NodeArguments(candidate).normalized.get("feature", "UNKNOWN"))
+    if candidate_feature != current_feature:
+      continue
+    candidate_ref_id = NodeArguments(candidate).normalized.get("ref_id")
+    if isinstance(candidate_ref_id, bool) or not isinstance(candidate_ref_id, int):
+      raw_ref_id = NodeArguments(candidate).raw.get("ref_id")
+      candidate_ref_id = ast_integer(raw_ref_id) if raw_ref_id is not None else None
+    if candidate_ref_id != ref_id:
+      continue
+    return _switch_output_name(candidate, object_new_names)
+  return None
+
+
+def _absolute_char_offset(code: str, lineno: int, col_offset: int) -> int:
+  """Convert an AST byte offset to a character offset in *code*."""
+  byte_offset = 0
+  for current_line, line in enumerate(code.splitlines(keepends=True), start=1):
+    if current_line == lineno:
+      byte_offset += col_offset
+      break
+    byte_offset += len(line.encode("utf-8"))
+  return len(code.encode("utf-8")[:byte_offset].decode("utf-8"))
+
+
+def _resolve_switch_call_references(
+  code: str,
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+  object_new_names: dict[str, str] | None,
+) -> str:
+  """Replace call(<ref_id>) with the generated name of the matching switch."""
+  try:
+    tree = ast.parse(code, mode="exec")
+  except SyntaxError:
+    return code
+  replacements: list[tuple[int, int, str]] = []
+  for call_node in ast.walk(tree):
+    if not (
+      isinstance(call_node, ast.Call)
+      and isinstance(call_node.func, ast.Name)
+      and call_node.func.id == "call"
+      and len(call_node.args) == 1
+      and not call_node.keywords
+    ):
+      continue
+    argument = call_node.args[0]
+    if not (
+      isinstance(argument, ast.Constant) and isinstance(argument.value, int) and not isinstance(argument.value, bool)
+    ):
+      continue
+    target = _resolve_switch_call_target(
+      argument.value,
+      node,
+      all_nodes,
+      node_index,
+      object_new_names,
+    )
+    if target is None:
+      continue
+    start = _absolute_char_offset(code, call_node.lineno, call_node.col_offset)
+    end = _absolute_char_offset(code, call_node.end_lineno, call_node.end_col_offset)
+    replacements.append((start, end, f"{target}()"))
+  if not replacements:
+    return code
+  replacements.sort()
+  result = code
+  for start, end, replacement in reversed(replacements):
+    result = result[:start] + replacement + result[end:]
+  return result
+
+
 def _build_switch_context(
   node: Node,
   callback_variable_contexts: dict[str, str] | None,
@@ -794,6 +889,15 @@ def generate_switch_impl(inputs) -> str:
       ctx.code, code_notes = apply_code_modifications(ctx.code, code_modifications)
       ctx.store_condition = is_store_condition(ctx.code)
 
+  if inputs.all_nodes is not None and inputs.node_index is not None:
+    ctx.code = _resolve_switch_call_references(
+      ctx.code,
+      node,
+      inputs.all_nodes,
+      inputs.node_index,
+      ctx.object_new_names,
+    )
+
   # Etap 1: przetwarzanie zakresów (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)
 
@@ -905,6 +1009,8 @@ def generate_switch(
   acceptance_cargo_ids: list[int] | None = None,
   production_cargo_ids: list[int] | None = None,
   modify_sprites: list[dict[str, int]] | None = None,
+  all_nodes: list[Node] | None = None,
+  node_index: int | None = None,
 ) -> str:
   """Publiczny wrapper zachowujący dotychczasową sygnaturę."""
   from .inputs import SwitchInputs
@@ -928,5 +1034,7 @@ def generate_switch(
     acceptance_cargo_ids=acceptance_cargo_ids,
     production_cargo_ids=production_cargo_ids,
     modify_sprites=modify_sprites,
+    all_nodes=all_nodes,
+    node_index=node_index,
   )
   return generate_switch_impl(inputs)

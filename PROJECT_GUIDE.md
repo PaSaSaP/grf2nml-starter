@@ -275,6 +275,15 @@ path is used and `climates_available` is retained.
   follow the normal property path.
 - Empty `item()` or `property {}` blocks are never emitted.
 
+### 3.1.2 Switch `call(<ref_id>)` resolution
+
+Action2 switch code may contain `call(<ref_id>)`. The generator replaces it
+with the generated NML name of the nearest preceding `Switch` with the same
+feature and `ref_id`, appending `()`. Only earlier nodes are considered;
+`related_scope` is not part of matching. If no matching earlier switch exists,
+the original `call(<ref_id>)` text is preserved. The target name is resolved
+through the existing `object_new_names` mechanism.
+
 ### 3.2 Name / ID mapping mechanisms
 
 - **Feature names**: `FEATURE_NAMES` (`generator/constants.py:8`) maps source feature strings (`TRAIN`, `INDUSTRY`, `CARGO`, …) to `FEAT_*` NML identifiers. `ACTION3_FEATURE_NAMES` maps numeric Action3 feature IDs to `FEAT_*`.

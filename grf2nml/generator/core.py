@@ -264,6 +264,8 @@ def _handle_switch(node: Node, ctx: NodeBuildContext, node_sprite, node_index) -
     acceptance_cargo_ids=acceptance_cargo_ids,
     production_cargo_ids=production_cargo_ids,
     modify_sprites=s.modify_sprites,
+    all_nodes=all_nodes,
+    node_index=node_index,
   )
   if callback_names and set(callback_names) == {"length"}:
     from .switches import _ACTIVE_RETURN_TRANSFORM
