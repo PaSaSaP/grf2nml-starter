@@ -10,6 +10,7 @@ from typing import Any
 
 from .node_context import MutationContext, ResolutionContext
 from ..parser import Node
+from ..label_tables import ConversionTables
 
 
 @dataclass
@@ -40,7 +41,7 @@ class SwitchInputs:
 
   node: Node
   cargo_labels: Any = None
-  conversion_tables: Any = None
+  conversion_tables: ConversionTables | None = None
   resolution: ResolutionContext | None = None
   size_config: Any = None
   callback_variable_contexts: dict[str, str] | None = None

@@ -116,6 +116,106 @@ class PropertyContextRailtypeTests(unittest.TestCase):
     self.assertEqual(formatted.value, "DDDD")
 
 
+RAILTYPE_SWITCH_CASES = (
+  ("current_railtype", "current_railtype"),
+  ("tile_supports_railtype", "tile_supports_railtype(RAIL)"),
+  ("tile_powers_railtype", "tile_powers_railtype(RAIL)"),
+  ("tile_is_railtype", "tile_is_railtype(RAIL)"),
+  ("tile_has_railtype_badge", "tile_has_railtype_badge(BADGE)"),
+)
+
+
+def switch_case_source(code: str) -> str:
+  return (
+    "Define(feature=TRAIN, id=1, props={})\n"
+    f"Switch(feature=TRAIN, ref_id=7, related_scope=False, code='{code}', "
+    "ranges={0: CB(1), 1: CB(2), 3: CB(4)}, default=CB(0))\n"
+    "Action3(feature=TRAIN, ids=[1], default=ref)\n"
+  )
+
+
+class RailtypeSwitchTests(unittest.TestCase):
+  def test_all_railtyable_switch_vavars_map_case_labels(self) -> None:
+    table_source = 'railtyptable {\n    "RAIL",\n    "ELRL",\n    "MONO",\n    "DDDD",\n}\n'
+    for variable, code in RAILTYPE_SWITCH_CASES:
+      with self.subTest(variable=variable):
+        output = convert_with_railtyable_table(switch_case_source(code), table_source)
+        self.assertIn(f"switch(FEAT_TRAINS, SELF, switch_feat_trains_2, {code})", output)
+        self.assertIn("    RAIL: return 1;", output)
+        self.assertIn("    ELRL: return 2;", output)
+        self.assertIn("    DDDD: return 4;", output)
+        self.assertNotIn("    0: return 1;", output)
+        self.assertNotIn("    1: return 2;", output)
+        self.assertNotIn("    3: return 4;", output)
+
+  def test_missing_railtyable_switch_index_falls_back_to_numeric(self) -> None:
+    table_source = 'railtyptable {\n    "RAIL",\n    "ELRL",\n}\n'
+    output = convert_with_railtyable_table(
+      switch_case_source("current_railtype"),
+      table_source,
+    )
+    self.assertIn("    3: return 4;", output)
+
+  def test_switch_without_table_keeps_numeric_cases(self) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+      directory = Path(tmp)
+      input_path = directory / "input.py"
+      output_path = directory / "output.nml"
+      input_path.write_text(switch_case_source("current_railtype"), encoding="utf-8")
+      convert(str(input_path), str(output_path))
+      text = output_path.read_text(encoding="utf-8")
+      self.assertIn("    0: return 1;", text)
+      self.assertIn("    1: return 2;", text)
+      self.assertIn("    3: return 4;", text)
+
+
+def switch_range_case_source(code: str, ranges: str) -> str:
+  return (
+    "Define(feature=TRAIN, id=1, props={})\n"
+    f"Switch(feature=TRAIN, ref_id=7, related_scope=False, code='{code}', ranges={ranges}, default=CB(0))\n"
+    "Action3(feature=TRAIN, ids=[1], default=ref)\n"
+  )
+
+
+class RailtypeSwitchRangeTests(unittest.TestCase):
+  def test_switch_range_maps_both_ends(self) -> None:
+    table_source = 'railtyptable {\n    "RAIL",\n    "ELRL",\n    "MONO",\n    "DDDD",\n}\n'
+    output = convert_with_railtyable_table(
+      switch_range_case_source("current_railtype", "{(0, 2): CB(1)}"),
+      table_source,
+    )
+    self.assertIn("    RAIL .. MONO: return 1;", output)
+
+  def test_switch_range_maps_mixed_ends(self) -> None:
+    table_source = 'railtyptable {\n    "RAIL",\n    "ELRL",\n    "MONO",\n}\n'
+    output = convert_with_railtyable_table(
+      switch_range_case_source("current_railtype", "{(0, 3): CB(1)}"),
+      table_source,
+    )
+    self.assertIn("    RAIL .. 3: return 1;", output)
+
+  def test_switch_range_missing_ends_stays_numeric(self) -> None:
+    table_source = 'railtyptable {\n    "RAIL",\n}\n'
+    output = convert_with_railtyable_table(
+      switch_range_case_source("current_railtype", "{(1, 3): CB(1)}"),
+      table_source,
+    )
+    self.assertIn("    1 .. 3: return 1;", output)
+
+  def test_switch_range_without_table_stays_numeric(self) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+      directory = Path(tmp)
+      input_path = directory / "input.py"
+      output_path = directory / "output.nml"
+      input_path.write_text(
+        switch_range_case_source("current_railtype", "{(0, 2): CB(1)}"),
+        encoding="utf-8",
+      )
+      convert(str(input_path), str(output_path))
+      text = output_path.read_text(encoding="utf-8")
+      self.assertIn("    0 .. 2: return 1;", text)
+
+
 class VehicleTypePathTests(unittest.TestCase):
   def test_vehicle_type_paths_reject_numeric_parameters(self) -> None:
     from nml import generic
