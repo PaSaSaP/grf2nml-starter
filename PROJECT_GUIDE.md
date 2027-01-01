@@ -455,9 +455,7 @@ All tests live under `grf2nml/tests/`, one module per generator area (see table 
 
 ### 6.2 How to run
 
-PowerShell (terminal):
-
-```powershell
+```sh
 # full suite
 python -m pytest grf2nml/tests/ -q
 
@@ -487,45 +485,51 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ## 7. Conventions and Development Environment
 
-- **OS:** Windows; terminal: PowerShell 5.1.
-- **Python:** 3.14.2; pytest run globally; package not installed — tests rely on `sys.path` (root added by `main.py` and pytest rootdir).
-- **Line endings:** All text files must use **LF (`\n`)**, never CRLF. Enforce on every edit.
-- **Encoding:** UTF-8 (files with BOM accepted on input for cargotable via `utf-8-sig`).
-- **Comments in code:** English only.
-- **Docstrings/comments in modules:** Polish is used in many module docstrings; code identifiers and comments are mixed. New code should use English comments.
+- **OS:** Windows; shell: MSYS2 Bash (UCRT64).
+- **Python:** 3.14; pytest installed globally.
+- **Line endings:** All text files must use **LF (`\n`)**, never CRLF.
+- **Encoding:** UTF-8.
+- **Comments:** New code comments must be in English.
 - **NewGRF/NFO/NML documentation:** `external_doc/` (read-only reference). Runtime tables: `grf2nml/generator/data/`.
 
-### Code exploration and project tools
+### 7.1 Code exploration and project tools
 
 Use the following tools in this order, whenever available and suitable:
 
-1. **Semantic search / code indexing:** Prefer `semantic_search` for exploring code, finding implementations, understanding relationships and locating relevant symbols. Use the existing project index whenever possible instead of repeatedly scanning files with text search.
-2. **MCP tools:** Use relevant MCP tools for searching, reading, navigating and editing project files. Prefer MCP file operations over shell commands, especially when editing source code or tests.
-3. **Shell commands:** Use PowerShell or other command-line tools only when semantic search and MCP cannot perform the required operation, or when shell commands are better suited to it (e.g. running tests, Ruff, compileall or corpus comparisons).
+1. **Semantic search:** Prefer `semantic_search` for exploring code, finding implementations and understanding relationships. Use the existing project index whenever possible.
+2. **MCP tools:** Use relevant MCP tools for searching, reading and editing project files. Prefer MCP file operations over shell commands, especially when editing source code or tests.
+3. **Shell commands:** Use MSYS2 Bash and GNU utilities when semantic search and MCP cannot perform the required operation, or when shell commands are better suited to it (e.g. running tests, Ruff, compileall or corpus comparisons).
 
-Before starting work, inspect available MCP tools and their descriptions/schemas. Check whether semantic search and project indexing are available before falling back to text-based searches such as `Select-String`.
+Before starting work, inspect available MCP tools and their descriptions. Check whether semantic search and project indexing are available before falling back to text-based searches.
 
-Do not skip semantic search merely because `Select-String` is available. If semantic search is unavailable, the index is missing, or it cannot answer the specific question, use MCP search or file operations instead. Use shell-based text searches as a last resort.
+Do not skip semantic search merely because `rg` is available. If semantic search is unavailable, the index is missing, or it cannot answer the specific question, use MCP search or file operations instead.
+
+**Shell conventions:**
+- Use MSYS2 Bash, not PowerShell or CMD.
+- Use Bash-compatible syntax and Unix-style paths (`/d/...`).
+- Prefer GNU utilities such as `rg`, `grep`, `sed`, `awk`, `find` and `fd` where appropriate.
 
 ### 7.2 Running the project
 
-```powershell
+```bash
 python main.py input.py -o output.nml
 python main.py input.py -o output.nml --cargotable cargotable.txt --size-config sizes.txt
-python -m grf2nml.main input.py -o output.nml   # from repo root
+python -m grf2nml.main input.py -o output.nml
 ```
 
 CLI flags: `input` (positional), `-o/--output` (default `output.nml`), `--cargotable`/`--cargo-table`, `--size-config`/`--variable-size-config`, `--log-file`, `--log-level` (DEBUG|INFO|WARNING|ERROR).
 
 ### 7.3 Quality checks
 
-```powershell
-python -m pytest grf2nml/tests/ -q          # tests
-python -m compileall grf2nml                # syntax compile
-git diff --check                            # whitespace / no tabs
+```bash
+python -m pytest grf2nml/tests/ -q
+python -m compileall grf2nml
+git diff --check
 ruff format
-# verify LF: no CRLF in tracked text files
 ```
+
+- **Formatting:** After Python code changes, run `ruff format` on all modified Python files. Ruff must use LF line endings (`line-ending = "lf"` in `[tool.ruff.format]` in `pyproject.toml`).
+- Verify that modified text files contain no CRLF line endings.
 
 - **Formatting:** After making Python code changes, run `ruff format` on all modified Python files. Ruff must be configured to use LF line endings (`line-ending = "lf"` in `[tool.ruff.format]` in `pyproject.toml`). Do not manually normalize line endings when Ruff can handle it.
 
