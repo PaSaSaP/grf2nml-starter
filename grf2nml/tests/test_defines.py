@@ -404,9 +404,86 @@ class SetDescriptionTests(unittest.TestCase):
 class ClimatePropertiesTests(unittest.TestCase):
   """Regresyjne testy właściwości klimatycznych TRAIN i HOUSE."""
 
-  def test_train_climates_available_no_climate(self) -> None:
-    output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0})")
-    self.assertIn("climates_available: NO_CLIMATE;", output)
+  def test_train_climates_available_no_climate_disables_item(self) -> None:
+    output = convert_source("Define(feature=TRAIN, id=727, props={'climates_available': grf.NO_CLIMATE})")
+    self.assertIn("disable_item(FEAT_TRAINS, 727);", output)
+    self.assertNotIn("item(FEAT_TRAINS, train_", output)
+    self.assertNotIn("property {", output)
+    self.assertNotIn("climates_available: NO_CLIMATE;", output)
+
+  def test_train_climates_available_no_climate_keeps_other_properties(self) -> None:
+    output = convert_source(
+      "Define(feature=TRAIN, id=727, props={'climates_available': grf.NO_CLIMATE, 'cargo_capacity': 20})"
+    )
+    self.assertIn("item(FEAT_TRAINS, train_727, 727) {", output)
+    self.assertIn("cargo_capacity: 20;", output)
+    self.assertIn("disable_item(FEAT_TRAINS, 727);", output)
+    self.assertNotIn("climates_available: NO_CLIMATE;", output)
+
+  def test_train_climates_available_multiple_all_no_climate_disables_range(self) -> None:
+    output = convert_source(
+      "DefineMultiple(feature=TRAIN, first_id=7, count=3, props={"
+      "'climates_available': [grf.NO_CLIMATE, grf.NO_CLIMATE, grf.NO_CLIMATE]})"
+    )
+    self.assertIn("disable_item(FEAT_TRAINS, 7, 9);", output)
+    self.assertNotIn("item(FEAT_TRAINS, train_", output)
+    self.assertNotIn("property {", output)
+
+  def test_train_climates_available_multiple_all_no_climate_keeps_extra_properties(self) -> None:
+    output = convert_source(
+      "DefineMultiple(feature=TRAIN, first_id=7, count=3, props={"
+      "'climates_available': [grf.NO_CLIMATE, grf.NO_CLIMATE, grf.NO_CLIMATE],"
+      " 'cargo_capacity': [20, 30, 40]})"
+    )
+    self.assertIn("disable_item(FEAT_TRAINS, 7, 9);", output)
+    self.assertEqual(output.count("disable_item(FEAT_TRAINS"), 1)
+    self.assertIn("item(FEAT_TRAINS, train_7, 7) {", output)
+    self.assertIn("cargo_capacity: 20;", output)
+    self.assertIn("cargo_capacity: 30;", output)
+    self.assertIn("cargo_capacity: 40;", output)
+    self.assertNotIn("climates_available: NO_CLIMATE;", output)
+
+  def test_train_climates_available_multiple_count_one_uses_single_id(self) -> None:
+    output = convert_source(
+      "DefineMultiple(feature=TRAIN, first_id=7, count=1, props={'climates_available': [grf.NO_CLIMATE]})"
+    )
+    self.assertIn("disable_item(FEAT_TRAINS, 7);", output)
+    self.assertNotIn("disable_item(FEAT_TRAINS, 7, 7);", output)
+    self.assertNotIn("item(FEAT_TRAINS, train_", output)
+
+  def test_train_climates_available_multiple_partial_disables_only_no_climate_ids(self) -> None:
+    output = convert_source(
+      "DefineMultiple(feature=TRAIN, first_id=7, count=4, props={"
+      "'climates_available': [grf.NO_CLIMATE, grf.NO_CLIMATE, 0x0F, grf.NO_CLIMATE]})"
+    )
+    self.assertIn("disable_item(FEAT_TRAINS, 7, 8);", output)
+    self.assertIn("item(FEAT_TRAINS, train_9, 9) {", output)
+    self.assertIn(
+      "climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, CLIMATE_TOYLAND);",
+      output,
+    )
+    self.assertIn("disable_item(FEAT_TRAINS, 10);", output)
+    self.assertNotIn("disable_item(FEAT_TRAINS, 7, 10);", output)
+
+  def test_train_climates_available_multiple_partial_with_extra_properties(self) -> None:
+    output = convert_source(
+      "DefineMultiple(feature=TRAIN, first_id=7, count=3, props={"
+      "'climates_available': [grf.NO_CLIMATE, 0x0F, grf.NO_CLIMATE],"
+      " 'cargo_capacity': [20, 30, 40]})"
+    )
+    self.assertIn("item(FEAT_TRAINS, train_7, 7) {", output)
+    self.assertIn("cargo_capacity: 20;", output)
+    self.assertIn("disable_item(FEAT_TRAINS, 7);", output)
+    self.assertIn("item(FEAT_TRAINS, train_8, 8) {", output)
+    self.assertIn(
+      "climates_available: bitmask(CLIMATE_TEMPERATE, CLIMATE_ARCTIC, CLIMATE_TROPIC, CLIMATE_TOYLAND);", output
+    )
+    self.assertIn("cargo_capacity: 30;", output)
+    self.assertIn("item(FEAT_TRAINS, train_9, 9) {", output)
+    self.assertIn("cargo_capacity: 40;", output)
+    self.assertIn("disable_item(FEAT_TRAINS, 9);", output)
+    self.assertNotIn("disable_item(FEAT_TRAINS, 7, 9);", output)
+    self.assertNotIn("property {}", output)
 
   def test_train_climates_available_all(self) -> None:
     output = convert_source("Define(feature=TRAIN, id=1, props={'climates_available': 0x0F})")
