@@ -221,7 +221,7 @@ def _expand_change_properties_subdispatcher(
     entries.append(
       (
         "__comment__",
-        f"// TODO: Unsupported default in change-properties dispatcher {switch_name}",
+        f"/// NOTICE: Skipping default branch in purchase change-properties dispatcher {switch_name}; no purchase-specific property mapping is emitted.",
       )
     )
   return entries
