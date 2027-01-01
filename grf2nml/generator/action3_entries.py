@@ -21,6 +21,7 @@ from .train_change_properties import (
   is_change_properties_subdispatcher,
   change_property_callback_name,
 )
+from .train_purchase_expansion import expand_train_purchase_entries
 from .callback_results import apply_callback_return_codes
 
 
@@ -218,5 +219,13 @@ def build_action3_entries(
         entries.append(("produce_256_ticks", item_default))
       else:
         entries.append(("default", item_default))
+
+  if feat_feature == "FEAT_TRAINS":
+    entries = expand_train_purchase_entries(
+      entries,
+      nodes_by_name,
+      action2_by_ref_id,
+      object_new_names,
+    )
 
   return entries
