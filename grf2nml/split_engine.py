@@ -404,8 +404,7 @@ def _sprite_ref_to_action1_deps(
       # SpriteRef(id=N, is_global=False) -> Action1
       refs_to_resolve: list[ast.AST] = []
       if isinstance(sprite_val, ast.Dict):
-        for v in sprite_val.values:
-          refs_to_resolve.append(v)
+        refs_to_resolve.extend(sprite_val.values)
       else:
         refs_to_resolve.append(sprite_val)
       for ref_node in refs_to_resolve:
@@ -436,6 +435,7 @@ def _sprite_ref_to_action1_deps(
             c_args = NodeArguments(candidate).normalized
             c_feature = normalize_feature_name(c_args.get("feature", "UNKNOWN"))
           except Exception:
+            logger.debug("Skipping Action1 candidate with invalid arguments", exc_info=True)
             continue
           if candidate.line >= layout_line:
             continue
@@ -457,7 +457,7 @@ def _sprite_ref_to_action1_deps(
           else:
             try:
               first_set = int(ast.literal_eval(ast.unparse(first_set_node)))
-            except Exception:
+            except (ValueError, SyntaxError, TypeError, RecursionError, MemoryError):
               first_set = None
           if first_set is None:
             continue
