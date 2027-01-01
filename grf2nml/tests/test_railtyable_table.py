@@ -36,6 +36,29 @@ def convert_with_railtyable_table(source: str, table_source: str | None) -> str:
     return output_path.read_text(encoding="utf-8")
 
 
+def convert_with_tables(
+  source: str,
+  cargo_source: str | None,
+  rail_source: str | None,
+) -> str:
+  with tempfile.TemporaryDirectory() as tmp:
+    directory = Path(tmp)
+    input_path = directory / "input.py"
+    output_path = directory / "output.nml"
+    input_path.write_text(source, encoding="utf-8")
+    kwargs = {}
+    if cargo_source is not None:
+      cargo_path = directory / "cargotable.txt"
+      cargo_path.write_text(cargo_source, encoding="utf-8")
+      kwargs["cargotable"] = cargo_path
+    if rail_source is not None:
+      rail_path = directory / "railtyable_table.txt"
+      rail_path.write_text(rail_source, encoding="utf-8")
+      kwargs["railtyable_table"] = rail_path
+    convert(str(input_path), str(output_path), **kwargs)
+    return output_path.read_text(encoding="utf-8")
+
+
 class RailtypeTableParsingTests(unittest.TestCase):
   def test_parses_ordered_four_byte_labels(self) -> None:
     table = parse_railtyable_table(
@@ -83,6 +106,38 @@ class PropertyContextRailtypeTests(unittest.TestCase):
     formatted = _adapt_train_track_type(3, TRACK_TYPE_SPEC, context)
     self.assertIsNone(formatted.todo)
     self.assertEqual(formatted.value, "DDDD")
+
+
+class VehicleTypePathTests(unittest.TestCase):
+  def test_vehicle_type_paths_reject_numeric_parameters(self) -> None:
+    from nml import generic
+
+    from grf2nml.generator.data.action2_variables import (
+      vehicle_railtype,
+      vehicle_roadtype,
+      vehicle_tramtype,
+    )
+
+    for helper in (vehicle_railtype, vehicle_roadtype, vehicle_tramtype):
+      with self.subTest(helper=helper.__name__), self.assertRaises(generic.ScriptError):
+          helper("vehicle_railtype", [0], None, None)
+
+
+class MissingLabelTests(unittest.TestCase):
+  def test_missing_external_track_type_index_falls_back_to_numeric(self) -> None:
+    output = convert_with_railtyable_table(
+      "Define(feature=TRAIN, id=0, props={'track_type': 3})",
+      'railtyptable {\n    "AAAA",\n    "BBBB",\n}\n',
+    )
+    self.assertIn("track_type: 3;", output)
+    self.assertNotIn("track_type: CCCC;", output)
+
+  def test_missing_external_track_type_list_index_falls_back_per_entry(self) -> None:
+    output = convert_with_railtyable_table(
+      "Define(feature=TRAIN, id=0, props={'track_type_list': [3, 0]})",
+      'railtyptable {\n    "AAAA",\n    "BBBB",\n}\n',
+    )
+    self.assertIn("track_type: [3, AAAA];", output)
 
 
 class RailtypeTableConversionTests(unittest.TestCase):
@@ -160,6 +215,33 @@ Define(feature=TRAIN, id=2, props={'track_type': 3})
         )
       self.assertIn("AAAA", split_text)
       self.assertIn("track_type: DDDD;", split_text)
+
+  def test_action3_cargo_maps_ignore_railtyable_table(self) -> None:
+    output = convert_with_tables(
+      "DefineMultiple(feature=GLOBAL_VAR, first_id=0, count=2, props={'cargo_table': [b'CERE', b'FOOD']})\n"
+      "Define(feature=TRAIN, id=1, props={})\n"
+      "Action3(feature=TRAIN, ids=[1], maps={0: CB(0), 1: CB(1)}, default=CB(2))\n",
+      "cargotable {\n    \"CERE\",\n    \"FOOD\",\n}\n",
+      'railtyptable {\n    "AAAA",\n    "BBBB",\n    "CCCC",\n    "DDDD",\n}\n',
+    )
+    self.assertIn("CERE:", output)
+    self.assertIn("FOOD:", output)
+    self.assertNotIn("AAAA:", output)
+    self.assertNotIn("BBBB:", output)
+
+
+  def test_switch_variables_ignore_railtyable_table(self) -> None:
+    output = convert_with_tables(
+      "Define(feature=TRAIN, id=1, props={})\n"
+      "ref = Switch(feature=TRAIN, ref_id=7, related_scope=False, code='current_railtype', ranges={0: CB(1)}, default=CB(0))\n"
+      "Action3(feature=TRAIN, ids=[1], default=ref)\n",
+      None,
+      'railtyptable {\n    "AAAA",\n    "BBBB",\n    "CCCC",\n    "DDDD",\n}\n',
+    )
+    self.assertIn("current_railtype", output)
+    self.assertNotIn("DDDD", output)
+    self.assertNotIn("railtypetable", output)
+
 
   def test_convert_accepts_railtype_table_alias(self) -> None:
     with tempfile.TemporaryDirectory() as tmp:
