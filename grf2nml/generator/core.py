@@ -144,6 +144,7 @@ def _handle_define(node: Node, ctx: NodeBuildContext) -> str:
     ctx.cargo_labels,
     ctx.all_nodes,
     modify_sprites=ctx.sprite.modify_sprites,
+    action2_nodes_by_name=ctx.resolution.action2_nodes_by_name,
   )
 
 
@@ -155,6 +156,7 @@ def _handle_define_multiple(node: Node, ctx: NodeBuildContext) -> str:
     ctx.cargo_labels,
     ctx.all_nodes,
     modify_sprites=ctx.sprite.modify_sprites,
+    action2_nodes_by_name=ctx.resolution.action2_nodes_by_name,
   )
 
 

@@ -28,11 +28,21 @@ def keyword_values(call: ast.Call) -> dict[str, ast.AST]:
   return {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg is not None}
 
 
+def _node_position(all_nodes: list[Node], node: Node) -> int | None:
+  cache_key = (id(all_nodes), id(node))
+  cached = _NODE_POSITION_CACHE.get(cache_key)
+  if cached is not None:
+    return cached
+  for index, candidate in enumerate(all_nodes):
+    if candidate is node:
+      _NODE_POSITION_CACHE[cache_key] = index
+      _NODE_POSITION_REFS.append((all_nodes, node))
+      return index
+  return None
+
+
 def sprite_helpers(node, all_nodes):
-  node_index = next(
-    (index for index, candidate in enumerate(all_nodes) if candidate is node),
-    None,
-  )
+  node_index = _node_position(all_nodes, node)
   if node_index is None:
     return []
 
@@ -50,6 +60,8 @@ _FILE_SPRITE_INFO_CACHE: dict[tuple[int, int], tuple["FileSpriteInfo | None", li
 _FILE_SPRITE_INFO_CACHE_REFS: list[tuple[object, object]] = []
 _IMAGE_FILE_PATHS_CACHE: dict[int, dict[str, str]] = {}
 _IMAGE_FILE_PATHS_CACHE_REFS: list[object] = []
+_NODE_POSITION_CACHE: dict[tuple[int, int], int] = {}
+_NODE_POSITION_REFS: list[tuple[list[Node], Node]] = []
 
 
 def reset_sprite_caches() -> None:
@@ -57,6 +69,8 @@ def reset_sprite_caches() -> None:
   _FILE_SPRITE_INFO_CACHE_REFS.clear()
   _IMAGE_FILE_PATHS_CACHE.clear()
   _IMAGE_FILE_PATHS_CACHE_REFS.clear()
+  _NODE_POSITION_CACHE.clear()
+  _NODE_POSITION_REFS.clear()
 
 
 def image_file_paths(nodes):
@@ -245,10 +259,8 @@ def generate_old_sprite_set(
 
 
 def _node_index(all_nodes: list[Node], node: Node) -> int:
-  for index, candidate in enumerate(all_nodes):
-    if candidate is node:
-      return index
-  return -1
+  position = _node_position(all_nodes, node)
+  return -1 if position is None else position
 
 
 def _generate_recolour_replace_old_sprites(

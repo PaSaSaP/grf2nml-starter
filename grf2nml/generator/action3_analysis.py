@@ -28,6 +28,10 @@ _BOUNDARY_INFO_CACHE: dict[tuple[int, int, int], tuple] = {}
 _BOUNDARY_INFO_REFS: list[tuple[object, object, object]] = []
 _NAMING_DIAGNOSTICS_CACHE: dict[tuple[int, int, int], dict] = {}
 _NAMING_DIAGNOSTICS_REFS: list[tuple[object, object, object]] = []
+_ACTION3_CALLBACK_INDEX_CACHE: dict[tuple[int, int], dict[tuple[str, int], tuple[tuple[int, int], ...]]] = {}
+_ACTION3_CALLBACK_INDEX_REFS: list[tuple[list[Node], dict[str, Node]]] = []
+_ACTION3_NODES_BY_NAME_CACHE: dict[int, dict[str, Node]] = {}
+_ACTION3_NODES_BY_NAME_REFS: list[list[Node]] = []
 
 
 def reset_action3_analysis_caches() -> None:
@@ -40,6 +44,10 @@ def reset_action3_analysis_caches() -> None:
   _BOUNDARY_INFO_REFS.clear()
   _NAMING_DIAGNOSTICS_CACHE.clear()
   _NAMING_DIAGNOSTICS_REFS.clear()
+  _ACTION3_CALLBACK_INDEX_CACHE.clear()
+  _ACTION3_CALLBACK_INDEX_REFS.clear()
+  _ACTION3_NODES_BY_NAME_CACHE.clear()
+  _ACTION3_NODES_BY_NAME_REFS.clear()
 
 
 def is_current_callback_expression(code: object) -> bool:
@@ -438,6 +446,50 @@ def resolve_train_visual_effect_name(
   )
 
 
+def _build_action3_callback_index(
+  all_nodes: list[Node],
+  nodes_by_name: dict[str, Node],
+) -> dict[tuple[str, int], tuple[tuple[int, int], ...]]:
+  """Index Action3 callbacks by (feature, item id) for fast lookups.
+
+  Each item maps to the dispatcher range bounds that contain its callback
+  ids.  Building this once per node list avoids re-scanning every Action3
+  node (and re-normalizing its arguments) for each item definition.
+  """
+  bounds_by_item: dict[tuple[str, int], list[tuple[int, int]]] = {}
+  for node in all_nodes:
+    if node.kind != "Action3":
+      continue
+    args = NodeArguments(node).normalized
+    feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
+    ids = args.get("ids", [])
+    if isinstance(ids, (list, tuple)):
+      item_ids = [value for value in ids if isinstance(value, int) and not isinstance(value, bool)]
+    elif isinstance(ids, int) and not isinstance(ids, bool):
+      item_ids = [ids]
+    else:
+      continue
+    dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
+    if dispatcher is None:
+      continue
+    _, callback_ranges, _ = dispatcher
+    bounds: list[tuple[int, int]] = []
+    for key_node, _ in callback_ranges:
+      range_bounds = switch_range_bounds(key_node)
+      if range_bounds is not None:
+        bounds.append(range_bounds)
+    if not bounds:
+      continue
+    for item_id in item_ids:
+      key = (feat_feature, item_id)
+      existing = bounds_by_item.get(key)
+      if existing is None:
+        bounds_by_item[key] = bounds
+      else:
+        existing.extend(bounds)
+  return {key: tuple(values) for key, values in bounds_by_item.items()}
+
+
 def action3_has_callback_for_item(
   all_nodes: list[Node],
   feat_feature: str,
@@ -448,30 +500,25 @@ def action3_has_callback_for_item(
   """Return whether an Action3 for *item_id* defines *callback_id*."""
   if not isinstance(item_id, int) or isinstance(item_id, bool):
     return False
+  if all_nodes is None:
+    return False
   if nodes_by_name is None:
-    nodes_by_name, _ = build_reference_maps(all_nodes)
-  for node in all_nodes:
-    if node.kind != "Action3":
-      continue
-    args = NodeArguments(node).normalized
-    if normalize_feature_name(args.get("feature", "UNKNOWN")) != feat_feature:
-      continue
-    ids = args.get("ids", [])
-    if isinstance(ids, (list, tuple)):
-      if item_id not in ids:
-        continue
-    elif isinstance(ids, int) and not isinstance(ids, bool):
-      if ids != item_id:
-        continue
-    else:
-      continue
-    dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
-    if dispatcher is None:
-      continue
-    _, callback_ranges, _ = dispatcher
-    if _has_callback_in_ranges(callback_ranges, callback_id):
-      return True
-  return False
+    nodes_cache_key = id(all_nodes)
+    nodes_by_name = _ACTION3_NODES_BY_NAME_CACHE.get(nodes_cache_key)
+    if nodes_by_name is None:
+      nodes_by_name, _ = build_reference_maps(all_nodes)
+      _ACTION3_NODES_BY_NAME_CACHE[nodes_cache_key] = nodes_by_name
+      _ACTION3_NODES_BY_NAME_REFS.append(all_nodes)
+  cache_key = (id(all_nodes), id(nodes_by_name))
+  index = _ACTION3_CALLBACK_INDEX_CACHE.get(cache_key)
+  if index is None:
+    index = _build_action3_callback_index(all_nodes, nodes_by_name)
+    _ACTION3_CALLBACK_INDEX_CACHE[cache_key] = index
+    _ACTION3_CALLBACK_INDEX_REFS.append((all_nodes, nodes_by_name))
+  bounds = index.get((normalize_feature_name(feat_feature), item_id))
+  if bounds is None:
+    return False
+  return any(low <= callback_id <= high for low, high in bounds)
 
 
 def plan_callback_name_seeds(

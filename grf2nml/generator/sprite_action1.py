@@ -16,6 +16,7 @@ from .sprite_files import (
   sprite_helpers,
   keyword_values,
 )
+from ..parser import Node
 
 logger = get_logger("sprites")
 
@@ -41,6 +42,21 @@ class _Action1SetEntry:
   set_id: int
   spriteset_name: str | None
   complete: bool
+  position: int = 0
+
+
+_ACTION1_SET_INDEX_CACHE: dict[int, list[_Action1SetEntry]] = {}
+_ACTION1_SET_INDEX_REFS: list[list[Node]] = []
+_ACTION1_INDEX_CACHE: dict[tuple[int, int], list[_Action1Entry]] = {}
+_ACTION1_INDEX_REFS: list[tuple[list[Node], dict[str, str]]] = []
+
+
+def reset_sprite_action1_caches() -> None:
+  """Drop per-conversion Action1 sprite indexes."""
+  _ACTION1_SET_INDEX_CACHE.clear()
+  _ACTION1_SET_INDEX_REFS.clear()
+  _ACTION1_INDEX_CACHE.clear()
+  _ACTION1_INDEX_REFS.clear()
 
 
 def action1_counts(node):
@@ -117,6 +133,7 @@ def _action1_set_entries(
   node,
   all_nodes,
   image_paths=None,
+  position: int = 0,
 ) -> list[_Action1SetEntry]:
   counts = action1_counts(node)
   if counts is None:
@@ -143,21 +160,31 @@ def _action1_set_entries(
         set_id=set_id,
         spriteset_name=spriteset_name,
         complete=complete,
+        position=position,
       )
     )
   return entries
 
 
-def build_action1_set_index(all_nodes, before_index=None) -> list[_Action1SetEntry]:
-  if before_index is None:
-    before_index = len(all_nodes)
+def _build_action1_set_index(all_nodes) -> list[_Action1SetEntry]:
   image_paths = image_file_paths(all_nodes)
   entries = []
-  for position, node in enumerate(all_nodes[:before_index]):
+  for position, node in enumerate(all_nodes):
     if node.kind != "Action1":
       continue
-    entries.extend(_action1_set_entries(node, all_nodes, image_paths))
+    entries.extend(_action1_set_entries(node, all_nodes, image_paths, position))
   return entries
+
+
+def build_action1_set_index(all_nodes, before_index=None) -> list[_Action1SetEntry]:
+  limit = len(all_nodes) if before_index is None else before_index
+  cache_key = id(all_nodes)
+  cached = _ACTION1_SET_INDEX_CACHE.get(cache_key)
+  if cached is None:
+    cached = _build_action1_set_index(all_nodes)
+    _ACTION1_SET_INDEX_CACHE[cache_key] = cached
+    _ACTION1_SET_INDEX_REFS.append(all_nodes)
+  return [entry for entry in cached if entry.position < limit]
 
 
 def resolve_action1_set_ids(
@@ -196,7 +223,7 @@ def action1_spriteset_name(node, all_nodes, image_paths=None):
   return None
 
 
-def build_action1_index(all_nodes, image_paths):
+def _build_action1_index(all_nodes, image_paths):
   """Buduje wstępnie obliczony indeks węzłów Action1.
 
   Unika wielokrotnego skanowania all_nodes, wywoływania _keyword_values
@@ -232,6 +259,17 @@ def build_action1_index(all_nodes, image_paths):
         spriteset_name=spriteset_name,
       )
     )
+  return entries
+
+
+def build_action1_index(all_nodes, image_paths):
+  cache_key = (id(all_nodes), id(image_paths))
+  cached = _ACTION1_INDEX_CACHE.get(cache_key)
+  if cached is not None:
+    return cached
+  entries = _build_action1_index(all_nodes, image_paths)
+  _ACTION1_INDEX_CACHE[cache_key] = entries
+  _ACTION1_INDEX_REFS.append((all_nodes, image_paths))
   return entries
 
 

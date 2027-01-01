@@ -1,7 +1,7 @@
 import ast
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterator
 
@@ -21,6 +21,8 @@ class Node:
   line: int
   source: str
   sprite_number: int | None = None
+  _raw_args: tuple[ast.Call, dict[str, ast.AST]] | None = field(default=None, compare=False, repr=False)
+  _normalized_args: tuple[ast.Call, dict[str, Any]] | None = field(default=None, compare=False, repr=False)
 
 
 class NodeArguments:
@@ -29,30 +31,40 @@ class NodeArguments:
   Provides two views:
   - ``raw``: original AST nodes from ``node.call.keywords``
   - ``normalized``: processed values (literals or ``ast.unparse`` text)
+
+  Results are cached on the Node so repeated accesses through new
+  NodeArguments instances (common during generation) do not re-parse the
+  call arguments.
   """
 
   def __init__(self, node: Node) -> None:
     self._node = node
-    self._raw: dict[str, ast.AST] | None = None
-    self._normalized: dict[str, Any] | None = None
 
   @property
   def raw(self) -> dict[str, ast.AST]:
-    if self._raw is None:
-      self._raw = {keyword.arg: keyword.value for keyword in self._node.call.keywords if keyword.arg is not None}
-    return self._raw
+    call = self._node.call
+    cached = self._node._raw_args
+    if cached is None or cached[0] is not call:
+      raw = {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg is not None}
+      cached = (call, raw)
+      self._node._raw_args = cached
+    return cached[1]
 
   @property
   def normalized(self) -> dict[str, Any]:
-    if self._normalized is None:
-      result: dict[str, Any] = {}
-      for key, value in self.raw.items():
-        literal_value = literal(value)
-        if literal_value is None:
-          literal_value = ast.unparse(value)
-        result[key] = literal_value
-      self._normalized = result
-    return self._normalized
+    call = self._node.call
+    cached = self._node._normalized_args
+    if cached is not None and cached[0] is call:
+      return cached[1]
+    raw = self.raw
+    result: dict[str, Any] = {}
+    for key, value in raw.items():
+      literal_value = literal(value)
+      if literal_value is None:
+        literal_value = ast.unparse(value)
+      result[key] = literal_value
+    self._node._normalized_args = (call, result)
+    return result
 
 
 SUPPORTED_KINDS = {

@@ -159,6 +159,7 @@ def dispatch_define_feature(
   all_nodes: list[Node] | None,
   node_line: int = 0,
   modify_sprites: list[dict] | None = None,
+  action2_nodes_by_name: dict[str, Node] | None = None,
 ) -> str | None:
   """Wybiera generator właściwy dla danego feature.
 
@@ -182,6 +183,7 @@ def dispatch_define_feature(
       declared_items,
       table,
       all_nodes,
+      action2_nodes_by_name,
     )
   if feat_feature == "FEAT_RAILTYPES":
     return generate_railtype_define(item_id, props, declared_items, table)
@@ -507,6 +509,7 @@ def generate_define(
   all_nodes: list[Node] | None = None,
   modify_sprites: list[dict] | None = None,
   allow_no_climate_disable: bool = True,
+  action2_nodes_by_name: dict[str, Node] | None = None,
 ) -> str:
   """Generate NML for a single Define (Action 0)."""
   feat_feature, item_id, props, table = prepare_define(node, declared_items, cargo_labels)
@@ -537,6 +540,7 @@ def generate_define(
     all_nodes,
     node.line,
     modify_sprites=modify_sprites,
+    action2_nodes_by_name=action2_nodes_by_name,
   )
   if dispatched is not None:
     return mark_generator_comments(dispatched)
@@ -578,6 +582,7 @@ def _expand_define_multiple_non_global(
   declared_items: set[tuple[str, str]] | None,
   cargo_labels: CargoTable | Mapping[int, str] | None,
   all_nodes: list[Node] | None,
+  action2_nodes_by_name: dict[str, Node] | None = None,
 ) -> str:
   """Expands a non-global DefineMultiple into per-item Define calls."""
   outputs: list[str] = []
@@ -627,6 +632,7 @@ def _expand_define_multiple_non_global(
         cargo_labels,
         all_nodes,
         allow_no_climate_disable=False,
+        action2_nodes_by_name=action2_nodes_by_name,
       )
     )
   return "\n".join(outputs)
@@ -643,6 +649,7 @@ def generate_define_multiple(
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   all_nodes: list[Node] | None = None,
   modify_sprites: list[dict] | None = None,
+  action2_nodes_by_name: dict[str, Node] | None = None,
 ) -> str:
   """Generate NML for DefineMultiple (Action 0 with multiple items).
 
@@ -801,5 +808,14 @@ def generate_define_multiple(
     )
 
   return _expand_define_multiple_non_global(
-    node, feat_feature, raw_feature, first_id, count, props_node, declared_items, cargo_labels, all_nodes
+    node,
+    feat_feature,
+    raw_feature,
+    first_id,
+    count,
+    props_node,
+    declared_items,
+    cargo_labels,
+    all_nodes,
+    action2_nodes_by_name,
   )

@@ -674,9 +674,11 @@ def convert(
     log_file, log_level, cargotable, cargo_table, cargo_labels, size_config
   )
   from .generator.action3_analysis import reset_action3_analysis_caches
+  from .generator.sprite_action1 import reset_sprite_action1_caches
   from .generator.sprite_files import reset_sprite_caches
 
   reset_sprite_caches()
+  reset_sprite_action1_caches()
   reset_action3_analysis_caches()
   reset_sort_purchase_list_state()
   result = _convert_impl(input_path, size_overrides, cargo_table_obj, line_numbers=line_numbers)

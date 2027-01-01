@@ -195,10 +195,10 @@ def _resolve_effect_spawn_model(
   props: list[tuple[str, object]],
   all_nodes: list[Node] | None,
   item_id: object,
+  nodes_by_name: dict[str, Node] | None = None,
 ) -> dict[str, object]:
   """Choose visual or spawn property per item using Action3 callback 0x160."""
-  nodes_by_name = None
-  if all_nodes is not None:
+  if all_nodes is not None and nodes_by_name is None:
     nodes_by_name, _ = build_reference_maps(all_nodes)
   has_create_effect = all_nodes is not None and action3_has_callback_for_item(
     all_nodes, "FEAT_TRAINS", item_id, 0x160, nodes_by_name
@@ -226,8 +226,9 @@ def generate_train_define(
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   all_nodes: list[Node] | None = None,
+  action2_nodes_by_name: dict[str, Node] | None = None,
 ) -> str:
-  prop_values = _resolve_effect_spawn_model(props, all_nodes, item_id)
+  prop_values = _resolve_effect_spawn_model(props, all_nodes, item_id, action2_nodes_by_name)
   register_train_id(item_id)
   if "sort_purchase_list" in prop_values:
     register_sort_purchase_list_operation(item_id, prop_values.get("sort_purchase_list"))
