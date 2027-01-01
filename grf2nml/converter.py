@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .cargotable import CargoTable, load_cargotable
+from .generator.train_sort_purchase_list import build_sort_purchase_list_block, reset_sort_purchase_list_state
 from .project_logging import get_logger, Progress, setup_logging
 from .parser import Node, literal, parse_file, ParseError, NodeArguments
 from .generator import (
@@ -33,6 +34,7 @@ from .generator.ast_helpers import ast_integer
 from .generator.defines import decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
 from .generator.sprites import generate_replace_old_sprites
+from .generator.callback_resolver import SwitchCallbackContext
 from .generator.sprite_recolour import following_palette_remap_indices
 from .generator.variable_sizes import resolve_size_override_set
 from . import split as split_module
@@ -101,8 +103,6 @@ def _modify_sprites_replace_pair(modify_node, replace_node, all_nodes: list) -> 
     all_nodes,
     first_sprite_override=param_ref,
   )
-
-  return generate_replace_old_sprites(modified_replace_node, all_nodes)
 
 
 def _resolve_cargo_table(
@@ -545,6 +545,8 @@ def _convert_impl(
 
     index += 1
 
+  chunks.extend(build_sort_purchase_list_block())
+
   logger.info("Wygenerowano %d fragmentów NML", len(chunks))
 
   return _ConversionResult(
@@ -676,5 +678,6 @@ def convert(
 
   reset_sprite_caches()
   reset_action3_analysis_caches()
+  reset_sort_purchase_list_state()
   result = _convert_impl(input_path, size_overrides, cargo_table_obj, line_numbers=line_numbers)
   _finalize_outputs(output_path, result, split_dir, cargo_table_obj, size_overrides)

@@ -16,6 +16,10 @@ from .train_registry import TRAIN_REGISTRY
 from ...project_logging import get_logger
 from ...parser import Node, NodeArguments
 from ..node_args import DefineMultipleArgs
+from ..train_sort_purchase_list import (
+  register_sort_purchase_list_operation,
+  register_train_id,
+)
 from .train_helpers import (
   get_format_property,
   get_property_lines,
@@ -224,6 +228,9 @@ def generate_train_define(
   all_nodes: list[Node] | None = None,
 ) -> str:
   prop_values = _resolve_effect_spawn_model(props, all_nodes, item_id)
+  register_train_id(item_id)
+  if "sort_purchase_list" in prop_values:
+    register_sort_purchase_list_operation(item_id, prop_values.get("sort_purchase_list"))
   table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)
@@ -273,6 +280,7 @@ def generate_train_define(
       "callback_flags_high",
       "long_introduction_date",
       "track_type_list",
+      "sort_purchase_list",
     }
   )
 
