@@ -92,6 +92,7 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/expression_format.py` | Expression formatting | `_format_switch_expression()`, expression helpers | production |
 | `generator/expression_stores.py` | Expression stores | Store-condition switch expression helpers | production |
 | `generator/switch_code.py` | Switch.code AST boundary | Parse/normalize/cache `ast.Module` for Switch.code while retaining original text | production |
+| `generator/switch_stores.py` | AST store extraction | Extract TEMP/PERM stores in evaluation order and build STORE_TEMP/STORE_PERM sequences; source-based formatting preserves parentheses and hex spellings | production |
 | `generator/inputs.py` | Input handling | Input parsing and normalization | production |
 | `generator/node_context.py` | Node context | Node context tracking | production |
 
@@ -123,6 +124,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_stubs.py` | Unsupported-kind stubs |
 | `test_switch_store_condition_formatting.py` | Store-condition switch expression |
 | `test_switch_code_ast_contract.py` | Switch.code AST contract, assignment normalization, cache, and errors |
+| `test_nested_register_assignment.py` | Chained/multiline/semicolon store extraction, equality-not-assignment and formatting regressions, nested/conditional assignment TODOs |
 | `test_switches.py` | Switch generation, comparison optimization |
 | `test_variables.py` | Var resolution, VA2/Action2 mapping |
 
@@ -223,9 +225,11 @@ railtypetable { "RAIL", "ELRL", "MONO" }
 
 Comments, trailing commas, BOM, and quoted labels are supported, matching the cargo parser. Railtype labels must encode to exactly 4 bytes. Precedence is explicit programmatic table > CLI/file table > inline `GLOBAL_VAR` table > no table. An external railtype table overrides, rather than silently merges with, an inline `railtype_table`. `track_type` and `track_type_list` use the effective railtype table to replace numeric IDs; missing IDs warn and fall back to the numeric value. Switch cases for `current_railtype`, `tile_supports_railtype`, `tile_powers_railtype`, `tile_is_railtype`, and `tile_has_railtype_badge` map single numeric keys and both ends of `lower .. upper` ranges through the same table; missing ends fall back numerically and still warn. The `cargo_type_in_veh` switch variable maps its cases through `--cargotable` using the same shared range logic. Without a table, switch cases remain numeric. `vehicle_railtype`, `vehicle_roadtype`, and `vehicle_tramtype` require 4-byte labels and do not accept numeric IDs. The static `railtypetable { ... }` block remains static; ModifySprites overlaps still produce a TODO. With no table, output is unchanged from the inline-only behavior.
 
-### 2.9 Switch.code AST boundary (transitional)
+### 2.9 Switch.code AST boundary and store extraction
 
-`Switch.code` remains text for generation (`SwitchArgs.code`), but `generator/switch_code.py` builds and caches a standard `ast.Module` with TEMP/PERM assignments normalized to `_assign_temp`/`_assign_perm`. `SwitchArgs.code_ast`, `original_code`, and `code_error`, plus `_SwitchContext`, carry the AST, original text, and parse errors. `_refresh_switch_code_ast()` rebuilds the AST after `ModifySprites` code edits and `call(ref_id)` replacement. Generation still uses the text path; Stage 4 will migrate consumers. Invalid code is recorded in `code_error` without changing generated NML.
+`Switch.code` remains text for generation (`SwitchArgs.code`), while `generator/switch_code.py` builds and caches a standard `ast.Module` with TEMP/PERM assignments normalized to `_assign_temp`/`_assign_perm`. `SwitchArgs.code_ast`, `original_code`, and `code_error`, plus `_SwitchContext`, carry the AST, original text, and parse errors. `_refresh_switch_code_ast()` rebuilds the AST after `ModifySprites` code edits and `call(ref_id)` replacement.
+
+`generator/switch_stores.py` uses that AST to extract TEMP/PERM stores in evaluation order and build `STORE_TEMP`/`STORE_PERM` sequences. Single assignments use source-based RHS formatting, preserving parentheses and hex spellings. Nested stores, conditional/short-circuit assignments, and unsupported multi-statement sequences emit explicit TODO diagnostics instead of silently changing semantics. The old text extraction remains only as a fallback when AST parsing fails. Consumers still receive text from `format_switch_expression`; full AST migration of consumers is Stage 4. Invalid code is recorded in `code_error` without changing generated NML.
 
 ### 2.7 Module companions (split)
 

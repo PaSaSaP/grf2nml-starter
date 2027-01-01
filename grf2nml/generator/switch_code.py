@@ -242,6 +242,14 @@ def _validate_module(
     )
 
 
+def prepare_switch_code_for_parse(original_code: str) -> str:
+  """Return the text used for AST parsing, including assignment normalization."""
+
+  stripped = original_code.strip()
+  normalized = _normalise_assignment_statements(stripped)
+  return _prepare_parse_text(normalized)
+
+
 def parse_switch_code(
   original_code: str,
   *,
@@ -271,8 +279,7 @@ def parse_switch_code(
       line=line,
     )
 
-  normalized = _normalise_assignment_statements(stripped)
-  parse_text = _prepare_parse_text(normalized)
+  parse_text = prepare_switch_code_for_parse(stripped)
   try:
     module = ast.parse(parse_text, mode="exec")
   except SyntaxError as exc:

@@ -186,12 +186,39 @@ class TopLevelAssignmentTests(unittest.TestCase):
     self.assertIn("STORE_PERM(42 /* 0x2A */, 0x00)", output)
 
   def test_chained_top_level_assignment(self) -> None:
-    """Łańcuch przypisań na najwyższym poziomie."""
+    """Chained top-level assignments must keep their textual order."""
     source = _switch("TEMP[0x05] = TEMP[0x02] = TEMP[0x01] = 0")
     output = _convert(source)
     self.assertIn("STORE_TEMP(0, 0x05)", output)
     self.assertIn("STORE_TEMP(0, 0x02)", output)
     self.assertIn("STORE_TEMP(0, 0x01)", output)
+    self.assertEqual(
+      _store_targets(_without_original_expression(output)),
+      ["0x05", "0x02", "0x01"],
+    )
+
+
+class Stage2FormattingRegressionTests(unittest.TestCase):
+  """Regression tests for the AST store extraction formatting path."""
+
+  def test_equality_is_not_an_assignment(self) -> None:
+    output = _convert(_switch("TEMP[0x80] == 5"))
+    self.assertIn("LOAD_TEMP(0x80) == 5", output)
+    self.assertNotIn("STORE_TEMP", output)
+
+  def test_multiline_store_and_final_expression(self) -> None:
+    output = _convert(_switch("TEMP[0x01] = 5\nTEMP[0x80] == TEMP[0x81]"))
+    self.assertIn(
+      "[STORE_TEMP(5, 0x01), LOAD_TEMP(0x80) == LOAD_TEMP(0x81)]",
+      output,
+    )
+
+  def test_semicolon_sequence_with_final_expression(self) -> None:
+    output = _convert(_switch("TEMP[0x01] = 1; TEMP[0x02] = 2; TEMP[0x03] == TEMP[0x04]"))
+    self.assertIn(
+      "[STORE_TEMP(1, 0x01), STORE_TEMP(2, 0x02), LOAD_TEMP(0x03) == LOAD_TEMP(0x04)]",
+      output,
+    )
 
 
 class ConditionalEvaluationTests(unittest.TestCase):

@@ -16,7 +16,6 @@ import re
 from ..cargotable import CargoTable, coerce_cargo_table, resolve_cargo_label
 
 
-
 from .ast_helpers import (
   ast_integer,
   decode_action2_parameter,
@@ -239,6 +238,17 @@ def format_switch_expression(
     table,
     action2_tables,
   )
+
+  from . import switch_stores
+
+  built = switch_stores.build_switch_expression(
+    expression,
+    var_placeholders,
+    original_code,
+    format_store_condition,
+  )
+  if built is not None:
+    return built
 
   # Etap 3: ekstrakcja zagnieżdżonych operacji store (TEMP/PERM).
   expression, nested_stores, todo_comment, is_unsupported = extract_nested_stores(
@@ -969,9 +979,6 @@ def direct_store_call(expression: ast.AST) -> ast.Call | None:
   return None
 
 
-
-
-
 def unparse_preserving_hex(source: str, node: ast.AST) -> str:
   """Unparse AST while keeping hex integer literals from their original text."""
   if not isinstance(node, ast.AST):
@@ -1129,9 +1136,6 @@ def contains_store_or_assignment(code: object) -> bool:
 
 def is_store_condition(code: object) -> bool:
   return contains_store_or_assignment(code)
-
-
-
 
 
 def find_assignment_boundary(expression: str, include_top_level: bool = False):
@@ -1424,9 +1428,6 @@ def normalize_temp_perm_addresses(expression: str) -> str:
     out.append(")")
     index = close + 1
   return "".join(out)
-
-
-
 
 
 def original_expression_todo(original_code: str) -> str:
