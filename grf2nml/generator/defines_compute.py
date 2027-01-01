@@ -1,6 +1,7 @@
 """Compute-parameter (GRM) generation helpers moved out of defines.py."""
 
 from .comments import mark_generator_comments
+from .define_utils import format_grfid_content
 from ..parser import Node, NodeArguments
 
 
@@ -187,17 +188,6 @@ def get_cp_data_bytes(value) -> bytes | None:
   if isinstance(value, str):
     return None
   return None
-
-
-def format_grfid(data: bytes) -> str:
-  """Format a 4-byte GRFID as an NML string literal."""
-  chars = []
-  for b in data:
-    if 32 <= b < 127:
-      chars.append(chr(b))
-    else:
-      chars.append(f"\\x{b:02x}")
-  return '"' + "".join(chars) + '"'
 
 
 def generate_cp_patch_var(node: Node, target_int: int, var_num: int) -> str:
@@ -480,15 +470,10 @@ def generate_compute_parameters(node: Node) -> str:
 
 
 def format_grfid(grfid: bytes) -> str:
-  """Format GRFID bytes as NML string literal.
+  """Format GRFID bytes as an NML string literal.
 
-  ASCII bytes are kept as characters; non-ASCII bytes are escaped as
-  ``\\XX`` (uppercase hex, no ``x`` prefix).
+  ASCII bytes are kept as characters (except the NML delimiter characters,
+  which are escaped); non-ASCII bytes are escaped as ``\\XX`` (uppercase
+  hex, no ``x`` prefix).
   """
-  chars = []
-  for b in grfid:
-    if 32 <= b < 127:
-      chars.append(chr(b))
-    else:
-      chars.append(f"\\{b:02X}")
-  return '"' + "".join(chars) + '"'
+  return '"' + format_grfid_content(grfid) + '"'

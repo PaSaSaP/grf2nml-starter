@@ -322,7 +322,7 @@ class IfGenerationTests(unittest.TestCase):
     self.assertEqual(output, "if (openttd_version > 0) { /* skip=42 sprites */ }\n")
 
   def test_adjacent_ifs_are_independent(self):
-    meo = chr(0x91)  # GRFID label byte from value 2439996749
+    meo = "\\91"  # escaped GRFID label byte from value 2439996749
     nodes = [
       make_if(sprite_number=100, variable=136, varsize=4, condition=8, value=2439996749, skip=1),
       make_if(sprite_number=101, variable=131, varsize=1, condition=3, value=4, skip=224),
@@ -340,7 +340,7 @@ class IfGenerationTests(unittest.TestCase):
     )
 
   def test_adjacent_ifs_in_convert(self):
-    meo = chr(0x91)
+    meo = "\\91"
     source = source_with_sprites(
       (100, "If(variable=136, varsize=4, condition=8, value=2439996749, skip=1)"),
       (101, "If(variable=131, varsize=1, condition=3, value=4, skip=224)"),
@@ -372,7 +372,7 @@ class IfGenerationTests(unittest.TestCase):
     self.assertEqual(out, "if ((param[0x64]) > 7) { /* skip=1 sprites */ }\n")
 
   def test_condition_0x08_variable_136(self):
-    meo = chr(0x91)
+    meo = "\\91"
     out = _generate_if([make_if(sprite_number=100, variable=136, varsize=4, condition=8, value=2439996749, skip=1)])
     self.assertEqual(
       out,
@@ -380,12 +380,34 @@ class IfGenerationTests(unittest.TestCase):
     )
 
   def test_condition_0x08_variable_88(self):
-    meo = chr(0x91)
+    meo = "\\91"
     out = _generate_if([make_if(sprite_number=100, variable=88, varsize=4, condition=8, value=2439996749, skip=1)])
     self.assertEqual(
       out,
       f'if (!grf_current_status("Meo{meo}") && grf_future_status("Meo{meo}")) {{ /* skip=1 sprites */ }}\n',
     )
+
+  def test_condition_grfid_escapes_control_and_high_bytes(self):
+    out = _generate_if([make_if(sprite_number=100, variable=136, varsize=4, condition=8, value=0xCDAB1F00, skip=1)])
+    self.assertEqual(
+      out,
+      'if (!grf_current_status("\\00\\1F\\AB\\CD") && grf_future_status("\\00\\1F\\AB\\CD")) { /* skip=1 sprites */ }\n',
+    )
+
+  def test_condition_grfid_escapes_quote_and_backslash(self):
+    out = _generate_if([make_if(sprite_number=100, variable=136, varsize=4, condition=6, value=0x42415C22, skip=1)])
+    self.assertEqual(out, 'if (grf_current_status("\\"\\\\AB")) { /* skip=1 sprites */ }\n')
+
+  def test_condition_grfid_eight_byte_splits_label_and_mask(self):
+    out = _generate_if([make_if(sprite_number=100, variable=136, varsize=8, condition=6, value=0x0102030405060708, skip=1)])
+    self.assertEqual(
+      out,
+      'if (grf_current_status("\\08\\07\\06\\05", "\\04\\03\\02\\01")) { /* skip=1 sprites */ }\n',
+    )
+
+  def test_label_condition_escapes_non_ascii_grfid(self):
+    out = _generate_if([make_if(sprite_number=100, variable=136, varsize=4, condition=0x0C, value=0xCDAB1F00, skip=1)])
+    self.assertEqual(out, 'if (cargotype_available("\\00\\1F\\AB\\CD")) { /* skip=1 sprites */ }\n')
 
   def test_unsupported_condition_stub(self):
     nodes = [make_if(sprite_number=100, condition=0xFF, skip=1)]

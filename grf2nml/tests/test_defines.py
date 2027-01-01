@@ -351,6 +351,24 @@ class SetDescriptionTests(unittest.TestCase):
     output = generate_set_description(node)
     self.assertIn('grfid: "\\00\\1F\\AB\\CD";', output)
 
+  def test_grfid_escapes_quote_and_backslash(self) -> None:
+    """Quotes and backslashes in GRFID bytes are NML-escaped."""
+    node = make_set_description("SetDescription(format_version=7, grfid=b'A\\\"B\\\\')")
+    output = generate_set_description(node)
+    self.assertIn('grfid: "A\\"B\\\\";', output)
+
+  def test_grfid_del_and_high_bytes_boundary(self) -> None:
+    """0x7F is escaped while printable ASCII up to 0x7E is kept."""
+    node = make_set_description("SetDescription(format_version=7, grfid=b'\\x7f\\x80\\xff\\x01')")
+    output = generate_set_description(node)
+    self.assertIn('grfid: "\\7F\\80\\FF\\01";', output)
+
+  def test_grfid_string_input_escapes_non_ascii(self) -> None:
+    """String GRFID input is treated as raw text and non-ASCII bytes are escaped."""
+    node = make_set_description("SetDescription(format_version=7, grfid='Meo\\x97')")
+    output = generate_set_description(node)
+    self.assertIn('grfid: "Meo\\97";', output)
+
   def test_name_and_desc_as_direct_text(self) -> None:
     """name and description are emitted as direct text literals."""
     node = make_set_description(

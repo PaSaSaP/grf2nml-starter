@@ -67,6 +67,26 @@ def is_ascii_identifier(value: bytes | str) -> bool:
   return all(0x41 <= byte <= 0x5A or 0x61 <= byte <= 0x7A or 0x30 <= byte <= 0x39 or byte == 0x5F for byte in data[1:])
 
 
+def format_grfid_content(data: bytes) -> str:
+  """Escape GRFID bytes for embedding in an NML string literal.
+
+  Printable ASCII except the NML delimiter characters is kept as-is; every
+  other byte is written as a two-digit uppercase hex escape (``\\XX``).
+  """
+  parts: list[str] = []
+  for byte in data:
+    if 0x20 <= byte <= 0x7E:
+      if byte == 0x22:
+        parts.append('\\"')
+      elif byte == 0x5C:
+        parts.append("\\\\")
+      else:
+        parts.append(chr(byte))
+    else:
+      parts.append(f"\\{byte:02X}")
+  return "".join(parts)
+
+
 def format_entry_string(value: bytes | str) -> str:
   """Format a table entry as an NML string with per-byte ASCII/hex escapes.
 
@@ -83,17 +103,4 @@ def format_entry_string(value: bytes | str) -> str:
       return format_nml_text(value)
   else:
     data = value
-
-  parts: list[str] = []
-  for byte in data:
-    if 0x20 <= byte <= 0x7E:
-      char = chr(byte)
-      if char == '"':
-        parts.append('\\"')
-      elif char == "\\":
-        parts.append("\\\\")
-      else:
-        parts.append(char)
-    else:
-      parts.append(f"\\{byte:02X}")
-  return '"' + "".join(parts) + '"'
+  return '"' + format_grfid_content(data) + '"'

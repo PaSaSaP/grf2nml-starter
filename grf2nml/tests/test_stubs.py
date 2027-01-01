@@ -400,6 +400,11 @@ class ComputeParametersTests(unittest.TestCase):
     output = convert_source("ComputeParameters(target=5, operation=0, source1=3, source2=254, value=b'ABCD')")
     self.assertIn('param[0x05] = param["ABCD", 0x03];', output)
 
+  def test_other_grf_parameter_read_non_ascii_bytes_value(self) -> None:
+    """Non-ASCII GRFID bytes are escaped as uppercase \\XX in other-GRF reads."""
+    output = convert_source("ComputeParameters(target=5, operation=0, source1=3, source2=254, value=b'Meo\\x97')")
+    self.assertIn('param[0x05] = param["Meo\\97", 0x03];', output)
+
   def test_value_none_special_access_generates_todo(self) -> None:
     """value=None with source2=0xFE → TODO (cannot determine mechanism)."""
     output = convert_source("ComputeParameters(target=16, operation=0, source1=0, source2=254, value=None)")

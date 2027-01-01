@@ -24,6 +24,7 @@ Documentation references:
 from ..parser import Node, NodeArguments, get_positional
 from .node_args import IfArgs, LabelArgs
 from .comments import generate_stub
+from .define_utils import format_grfid_content
 from .data.global_constants import constant_numbers as _ALL_CONSTANT_NUMBERS
 from .global_variables import resolve_global_var
 
@@ -357,7 +358,12 @@ def _varsize_mask(varsize: int) -> int:
 
 
 def _split_grf_value(value: object, size: int):
-  """Split a GRF value into a 4-character label and an optional mask."""
+  """Split a GRF value into escaped NML string content and an optional mask.
+
+  The returned strings are meant to be embedded in double quotes; they
+  contain no surrounding quotes and use uppercase ``\\XX`` escapes for any
+  byte that is not printable ASCII (quote and backslash included).
+  """
   if isinstance(value, bool):
     return None
   if isinstance(value, int):
@@ -378,9 +384,9 @@ def _split_grf_value(value: object, size: int):
   if len(raw) != size:
     return None
   if size == 4:
-    return raw.decode("latin-1"), None
+    return format_grfid_content(raw), None
   if size == 8:
-    return raw[:4].decode("latin-1"), raw[4:8].decode("latin-1")
+    return format_grfid_content(raw[:4]), format_grfid_content(raw[4:8])
   return None
 
 

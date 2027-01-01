@@ -28,7 +28,10 @@ def generate_set_description(node: Node) -> str:
   if isinstance(grfid, bytes):
     grfid_text = format_grfid(grfid)
   elif isinstance(grfid, str):
-    grfid_text = format_nml_text(grfid)
+    try:
+      grfid_text = format_grfid(grfid.encode("latin-1"))
+    except UnicodeEncodeError:
+      grfid_text = format_nml_text(grfid)
   else:
     return ""
 
