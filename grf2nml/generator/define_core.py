@@ -16,7 +16,6 @@ Feature-specific generators live in separate modules:
 """
 
 import ast
-import re
 from collections.abc import Mapping
 
 from ..cargotable import CargoTable, coerce_cargo_table
@@ -427,119 +426,40 @@ def _is_no_climate_value(value: object) -> bool:
   return isinstance(value, int) and not isinstance(value, bool) and value == 0
 
 
-def _build_define_props_source(
-  props_node: ast.Dict,
-  index: int | None = None,
-  exclude_keys: frozenset[str] = frozenset(),
-) -> str:
-  """Builds a props literal from an AST dict, optionally excluding keys."""
-  parts: list[str] = []
-  for key_node, value_node in zip(props_node.keys, props_node.values):
-    if key_node is None:
-      if index is None:
-        parts.append(f"**{ast.unparse(value_node)}")
-      else:
-        parts.append(f"**{ast.unparse(value_node.elts[index])}")
-      continue
-    key = _literal_key(key_node)
-    if isinstance(key, str) and key in exclude_keys:
-      continue
-    if index is None:
-      parts.append(f"{key!r}: {ast.unparse(value_node)}")
-    else:
-      parts.append(f"{key!r}: {ast.unparse(value_node.elts[index])}")
-  return "{" + ", ".join(parts) + "}"
-
-
-def _has_non_climate_key_at(props_node: ast.Dict, index: int) -> bool:
-  for key_node, _ in zip(props_node.keys, props_node.values):
-    if key_node is None:
-      return True
-    if _literal_key(key_node) != "climates_available":
-      return True
-  return False
-
-
-def _build_synthetic_define(
-  node: Node,
-  item_id: int,
-  props_source: str,
-  raw_feature: object,
-) -> Node:
-  source = f"Define(feature={raw_feature!r}, id={item_id!r}, props={props_source})"
-  parsed = ast.parse(source).body[0]
-  return Node("Define", None, parsed.value, node.line, source)
-
-
-def _generate_train_define_from_source(
-  node: Node,
-  item_id: int,
-  props_source: str,
-  declared_items: set[tuple[str, str]] | None,
-  cargo_labels: CargoTable | Mapping[int, str] | None,
-  all_nodes: list[Node] | None,
-) -> str:
-  synthetic = _build_synthetic_define(node, item_id, props_source, "TRAIN")
-  return generate_define(synthetic, declared_items, cargo_labels, all_nodes)
-
-
-def _has_property_content(output: str) -> bool:
-  match = re.search(r"property \{(.*?)\n\s*\}", output, re.DOTALL)
-  if match is None:
-    return False
-  return any(line.strip() not in {"", "}"} for line in match.group(1).splitlines())
-
-
 def _generate_train_no_climate_define(
   node: Node,
   item_id: object,
   props: list[tuple[str, object]],
-  declared_items: set[tuple[str, str]] | None,
-  cargo_labels: CargoTable | Mapping[int, str] | None,
-  all_nodes: list[Node] | None,
+  allow_no_climate_disable: bool = True,
 ) -> str | None:
+  if not allow_no_climate_disable:
+    return None
   if not isinstance(item_id, int) or isinstance(item_id, bool):
     return None
-  climate_index = next(
-    (index for index, (name, _) in enumerate(props) if name == "climates_available"),
-    None,
-  )
-  if climate_index is None or not _is_no_climate_value(props[climate_index][1]):
+  if len(props) != 1 or props[0][0] != "climates_available" or not _is_no_climate_value(props[0][1]):
     return None
 
   props_node = NodeArguments(node).raw.get("props")
-  if not isinstance(props_node, ast.Dict):
+  if not isinstance(props_node, ast.Dict) or len(props_node.keys) != 1:
+    return None
+  key_node = props_node.keys[0]
+  if key_node is None:
+    return None
+  try:
+    key = _literal_key(key_node)
+  except (ValueError, TypeError):
+    return None
+  if key != "climates_available":
     return None
 
-  filtered_source = _build_define_props_source(
-    props_node,
-    exclude_keys=frozenset({"climates_available"}),
-  )
-  if filtered_source == "{}":
-    return f"disable_item(FEAT_TRAINS, {item_id});\n"
-
-  output = _generate_train_define_from_source(
-    node,
-    item_id,
-    filtered_source,
-    declared_items,
-    cargo_labels,
-    all_nodes,
-  )
-  if not _has_property_content(output):
-    return f"disable_item(FEAT_TRAINS, {item_id});\n"
-  return f"{output.rstrip()}\ndisable_item(FEAT_TRAINS, {item_id});\n"
+  return f"disable_item(FEAT_TRAINS, {item_id});\n"
 
 
 def _generate_define_multiple_train_no_climate(
-  node: Node,
   feat_feature: str,
   first_id: int,
   count: int,
   props_node: ast.Dict,
-  declared_items: set[tuple[str, str]] | None,
-  cargo_labels: CargoTable | Mapping[int, str] | None,
-  all_nodes: list[Node] | None,
 ) -> str | None:
   if feat_feature != "FEAT_TRAINS":
     return None
@@ -547,98 +467,32 @@ def _generate_define_multiple_train_no_climate(
     return None
   if not isinstance(count, int) or isinstance(count, bool) or count < 0:
     return None
-  if count == 0:
-    return ""
+  if count == 0 or len(props_node.keys) != 1:
+    return None
 
-  climate_value_node = next(
-    (
-      value_node
-      for key_node, value_node in zip(props_node.keys, props_node.values)
-      if key_node is not None and _literal_key(key_node) == "climates_available"
-    ),
-    None,
-  )
+  key_node = props_node.keys[0]
+  if key_node is None:
+    return None
+  try:
+    key = _literal_key(key_node)
+  except (ValueError, TypeError):
+    return None
+  if key != "climates_available":
+    return None
+
+  climate_value_node = props_node.values[0]
   if not isinstance(climate_value_node, (ast.List, ast.Tuple)):
+    return None
+  if len(climate_value_node.elts) != count:
     return None
 
   climate_values = [_eval_constant_expression(element) for element in climate_value_node.elts]
-  if len(climate_values) != count:
+  if not all(_is_no_climate_value(value) for value in climate_values):
     return None
-  no_climate = [_is_no_climate_value(value) for value in climate_values]
-  has_extra = [_has_non_climate_key_at(props_node, index) for index in range(count)]
 
-  outputs: list[str] = []
-  if all(no_climate):
-    for index, extra in enumerate(has_extra):
-      if not extra:
-        continue
-      source = _build_define_props_source(
-        props_node,
-        index,
-        exclude_keys=frozenset({"climates_available"}),
-      )
-      item_output = _generate_train_define_from_source(
-        node,
-        first_id + index,
-        source,
-        declared_items,
-        cargo_labels,
-        all_nodes,
-      )
-      if _has_property_content(item_output):
-        outputs.append(item_output.rstrip())
-    if count == 1:
-      outputs.append(f"disable_item(FEAT_TRAINS, {first_id});")
-    else:
-      outputs.append(f"disable_item(FEAT_TRAINS, {first_id}, {first_id + count - 1});")
-    return "\n".join(outputs) + "\n"
-
-  index = 0
-  while index < count:
-    if not no_climate[index]:
-      source = _build_define_props_source(props_node, index)
-      outputs.append(
-        _generate_train_define_from_source(
-          node,
-          first_id + index,
-          source,
-          declared_items,
-          cargo_labels,
-          all_nodes,
-        ).rstrip()
-      )
-      index += 1
-      continue
-
-    if has_extra[index]:
-      source = _build_define_props_source(
-        props_node,
-        index,
-        exclude_keys=frozenset({"climates_available"}),
-      )
-      item_output = _generate_train_define_from_source(
-        node,
-        first_id + index,
-        source,
-        declared_items,
-        cargo_labels,
-        all_nodes,
-      )
-      if _has_property_content(item_output):
-        outputs.append(item_output.rstrip())
-      outputs.append(f"disable_item(FEAT_TRAINS, {first_id + index});")
-      index += 1
-      continue
-
-    start = index
-    while index < count and no_climate[index] and not has_extra[index]:
-      index += 1
-    if index - start == 1:
-      outputs.append(f"disable_item(FEAT_TRAINS, {first_id + start});")
-    else:
-      outputs.append(f"disable_item(FEAT_TRAINS, {first_id + start}, {first_id + index - 1});")
-
-  return "\n".join(outputs) + "\n"
+  if count == 1:
+    return f"disable_item(FEAT_TRAINS, {first_id});\n"
+  return f"disable_item(FEAT_TRAINS, {first_id}, {first_id + count - 1});\n"
 
 
 # ---------------------------------------------------------------------------
@@ -652,6 +506,7 @@ def generate_define(
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
   all_nodes: list[Node] | None = None,
   modify_sprites: list[dict] | None = None,
+  allow_no_climate_disable: bool = True,
 ) -> str:
   """Generate NML for a single Define (Action 0)."""
   feat_feature, item_id, props, table = prepare_define(node, declared_items, cargo_labels)
@@ -668,9 +523,7 @@ def generate_define(
       node,
       item_id,
       props,
-      declared_items,
-      table,
-      all_nodes,
+      allow_no_climate_disable,
     )
     if no_climate_output is not None:
       return mark_generator_comments(no_climate_output)
@@ -767,7 +620,15 @@ def _expand_define_multiple_non_global(
     parsed = ast.parse(source).body[0]
     call = parsed.value
     synthetic = Node("Define", None, call, node.line, source)
-    outputs.append(generate_define(synthetic, declared_items, cargo_labels, all_nodes))
+    outputs.append(
+      generate_define(
+        synthetic,
+        declared_items,
+        cargo_labels,
+        all_nodes,
+        allow_no_climate_disable=False,
+      )
+    )
   return "\n".join(outputs)
 
 
@@ -919,14 +780,10 @@ def generate_define_multiple(
 
   if feat_feature == "FEAT_TRAINS":
     multiple_output = _generate_define_multiple_train_no_climate(
-      node,
       feat_feature,
       first_id,
       count,
       props_node,
-      declared_items,
-      cargo_labels,
-      all_nodes,
     )
     if multiple_output is not None:
       return mark_generator_comments(multiple_output)

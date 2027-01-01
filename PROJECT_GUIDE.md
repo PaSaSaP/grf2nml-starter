@@ -220,7 +220,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | GRF/NFO construct | Generator module | NML construct | Status / notes |
 |-------------------|------------------|---------------|----------------|
 | Action0 Define (feature, id, props) | `generator/defines.py` `generate_define()` | `item(FEAT_*, name, id) { property { … } }` | Implemented for industry/industry-tile/generic/train/house/railtype. Cargo-specific props handled via `CARGO_ACCEPTANCE_PROPERTIES`; rail types use `railtype_define.py` + `railtype_properties/`. |
-| Action0 TRAIN `Define`/`DefineMultiple` with `climates_available = NO_CLIMATE` | `generator/define_core.py` `_generate_train_no_climate_define()` / `_generate_define_multiple_train_no_climate()` | `disable_item(FEAT_TRAINS, id[, last_id])`; entries with extra props emit a normal item block without `climates_available` plus `disable_item` | Implemented for TRAIN. An all-`NO_CLIMATE` range emits one range disable (or one ID when `count == 1`); partial ranges emit coalesced ranges/individual disables. Extra properties are preserved on a disabled item block; no empty `property {}` or `item() {}` is emitted. Other climate values are unchanged. |
+| Action0 TRAIN `Define`/`DefineMultiple` with `climates_available = NO_CLIMATE` | `generator/define_core.py` `_generate_train_no_climate_define()` / `_generate_define_multiple_train_no_climate()` | `disable_item(FEAT_TRAINS, id[, last_id])` only when `climates_available` is the sole property and is `NO_CLIMATE`; otherwise a normal `item(FEAT_TRAINS, …)` with all properties | Implemented for TRAIN. All-`NO_CLIMATE` `DefineMultiple` with only `climates_available` emits one range disable (or one ID when `count == 1`). Any extra property or partial climate values generate a normal item for every element and preserve `climates_available`; no empty `property {}` or `item() {}` is emitted. |
 | Action0 industry production_cargo / acceptance_cargo | `defines.py` `_industry_cargo_types()` | `cargo_types: [ produce_cargo(CARGO_0xXX, rate), accept_cargo(CARGO_0xXX, …) ]` | Implemented (numeric IDs; cargotable can replace). |
 | Action0 industry special_flags / cb_flags / extra_cb_flags | `defines.py` `_format_bitmask()` | `spec_flags: bitmask(...)`, comment lines | Implemented with named flags + TODO for unmapped bits. |
 | Action0 industry life_type (production_flags) | `defines.py` | `life_type: IND_LIFE_TYPE_*` | Implemented for 0/1/2/4. |
@@ -250,29 +250,30 @@ The table below reflects the **actual** implementation. "Partially" means only a
 
 ### 3.1.1 TRAIN `climates_available = NO_CLIMATE` -> `disable_item`
 
-`generate_define()` and `generate_define_multiple()` special-case TRAIN props
-with `climates_available` equal to `NO_CLIMATE` (GRF value `0`):
+`generate_define()` and `generate_define_multiple()` emit `disable_item`
+only when `climates_available` is the **only** property in `props` and its
+value is `NO_CLIMATE` (GRF value `0`). In every other case the normal `item()`
+path is used and `climates_available` is retained.
 
-- Single `Define` with no other props emits only
+- Single `Define` with only `climates_available = NO_CLIMATE` emits only
   `disable_item(FEAT_TRAINS, id);`; no `item()` or `property {}` block.
-- Single `Define` with other props emits a normal item block containing those
-  properties (with `climates_available` omitted) followed by
-  `disable_item(FEAT_TRAINS, id);`. This preserves the other data while keeping
-  the item disabled.
-- `DefineMultiple` with all values `NO_CLIMATE` and no other props emits one
-  `disable_item(FEAT_TRAINS, first_id, last_id);` for the whole expanded range.
-  With `count == 1` this is the one-ID form `disable_item(FEAT_TRAINS, id);`.
-  If some entries have extra props, those items are emitted without
-  `climates_available` and one range disable still covers the full range.
-- `DefineMultiple` with a partial `NO_CLIMATE` range disables only the
-  `NO_CLIMATE` IDs. Contiguous runs of disabled-only entries are coalesced
-  into range disables; entries with extra props emit a filtered item plus an
-  individual `disable_item`. Non-`NO_CLIMATE` entries are generated normally.
-- `DefineMultiple.count` is the number of items, so IDs are
-  `first_id .. first_id + count - 1`; the NML `last_id` is inclusive. The
-  example `first_id=7, count=3` therefore covers 7, 8 and 9.
+- Single `Define` with `climates_available = NO_CLIMATE` plus any other property
+  emits a normal item containing all properties, including
+  `climates_available: NO_CLIMATE;`, and no `disable_item`.
+- `DefineMultiple` with only `climates_available` and all values
+  `NO_CLIMATE` emits one `disable_item(FEAT_TRAINS, first_id, last_id);`
+  for the whole expanded range. With `count == 1` this is the one-ID form
+  `disable_item(FEAT_TRAINS, id);`. The `last_id` is inclusive, so
+  `first_id=7, count=3` covers 7, 8 and 9.
+- `DefineMultiple` with any additional property (even when all
+  `climates_available` values are `NO_CLIMATE`) emits a normal item for each
+  element with all properties preserved, and no `disable_item`.
+- `DefineMultiple` with partially different `climates_available` values
+  emits a normal item for every element; no `disable_item` is generated for
+  individual IDs or ranges.
 - Other `climates_available` values (including `0x0F` and nonzero bitmasks)
   follow the normal property path.
+- Empty `item()` or `property {}` blocks are never emitted.
 
 ### 3.2 Name / ID mapping mechanisms
 
