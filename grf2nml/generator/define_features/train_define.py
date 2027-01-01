@@ -54,8 +54,12 @@ def _emit_standard_train_property(
     return
   res = get_handler(spec.handler).format(value, spec, property_context)
   target_name = spec.nml_name
-  if res.value is not None:
+  if res.lines:
+    lines.extend(list(res.lines))
+  elif res.value is not None:
     lines.append(f"        {target_name}: {res.value};")
+  elif spec.nml_name == "refittable_cargo_types":
+    return
   elif res.todo is not None:
     lines.append(f"        {res.todo}")
   else:
