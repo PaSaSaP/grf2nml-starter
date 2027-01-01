@@ -216,6 +216,55 @@ class RailtypeSwitchRangeTests(unittest.TestCase):
       self.assertIn("    0 .. 2: return 1;", text)
 
 
+class CargoTypeInVehSwitchTests(unittest.TestCase):
+  def test_cargo_type_in_veh_single_values_map_to_labels(self) -> None:
+    output = convert_with_tables(
+      switch_range_case_source("cargo_type_in_veh", "{0: CB(1), 1: CB(2)}"),
+      "cargotable {\n    \"CERE\",\n    \"FOOD\",\n}\n",
+      None,
+    )
+    self.assertIn("    CERE: return 1;", output)
+    self.assertIn("    FOOD: return 2;", output)
+
+  def test_cargo_type_in_veh_range_maps_both_ends(self) -> None:
+    output = convert_with_tables(
+      switch_range_case_source("cargo_type_in_veh", "{(0, 2): CB(3)}"),
+      "cargotable {\n    \"CERE\",\n    \"FOOD\",\n    \"MONO\",\n}\n",
+      None,
+    )
+    self.assertIn("    CERE .. MONO: return 3;", output)
+
+  def test_cargo_type_in_veh_mixed_ends_fall_back_per_end(self) -> None:
+    output = convert_with_tables(
+      switch_range_case_source("cargo_type_in_veh", "{(0, 3): CB(1)}"),
+      "cargotable {\n    \"CERE\",\n    \"FOOD\",\n    \"MONO\",\n}\n",
+      None,
+    )
+    self.assertIn("    CERE .. 3: return 1;", output)
+
+  def test_cargo_type_in_veh_missing_ends_stay_numeric(self) -> None:
+    output = convert_with_tables(
+      switch_range_case_source("cargo_type_in_veh", "{(1, 3): CB(1)}"),
+      "cargotable {\n    \"CERE\",\n}\n",
+      None,
+    )
+    self.assertIn("    1 .. 3: return 1;", output)
+
+  def test_cargo_type_in_veh_without_table_stays_numeric(self) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+      directory = Path(tmp)
+      input_path = directory / "input.py"
+      output_path = directory / "output.nml"
+      input_path.write_text(
+        switch_range_case_source("cargo_type_in_veh", "{0: CB(1), (0, 2): CB(2)}"),
+        encoding="utf-8",
+      )
+      convert(str(input_path), str(output_path))
+      text = output_path.read_text(encoding="utf-8")
+      self.assertIn("    0: return 1;", text)
+      self.assertIn("    0 .. 2: return 2;", text)
+
+
 class VehicleTypePathTests(unittest.TestCase):
   def test_vehicle_type_paths_reject_numeric_parameters(self) -> None:
     from nml import generic

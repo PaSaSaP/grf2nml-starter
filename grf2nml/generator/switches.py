@@ -1,7 +1,8 @@
-"""Generowanie blokĂłw switch dla NML."""
+"""Generowanie blokÄ‚Ĺ‚w switch dla NML."""
 
 import ast
 import re
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -15,7 +16,7 @@ def _apply_active_return_transform(value: ast.AST) -> ast.AST:
   return transform(value)
 
 
-from ..label_tables import ConversionTables, RailtypeTable
+from ..label_tables import ConversionTables, LabelTable, RailtypeTable, format_label
 from .ast_helpers import ast_integer
 from .comments import normalize_feature_name, mark_generator_comments
 from .constants import CARGO_ID_CALLBACK_EXTRACTIONS
@@ -37,7 +38,7 @@ from .switch_modify_sprites import (
 from .callback_results import apply_callback_return_codes
 from .references import resolve_action2_name
 from .variable_sizes import resolve_size_override_set
-from ..cargotable import resolve_cargo_label
+from ..cargotable import coerce_cargo_table, resolve_cargo_label
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 from .node_args import SwitchArgs
@@ -413,10 +414,10 @@ def format_range_bounds(bounds: tuple[int, int]) -> str:
 
 @dataclass
 class _SwitchContext:
-  """Kontekst generowania switcha â€” dane wspĂłlne dla wszystkich etapĂłw.
+  """Kontekst generowania switcha Ă˘â‚¬â€ť dane wspÄ‚Ĺ‚lne dla wszystkich etapÄ‚Ĺ‚w.
 
-  Grupuje argumenty, ktĂłre wielokrotnie przekazywane sÄ… miÄ™dzy helperami,
-  aby generate_switch() mogĹ‚a koordynowaÄ‡ przepĹ‚yw bez dĹ‚ugich list parametrĂłw.
+  Grupuje argumenty, ktÄ‚Ĺ‚re wielokrotnie przekazywane sĂ„â€¦ miĂ„â„˘dzy helperami,
+  aby generate_switch() mogÄąâ€ša koordynowaĂ„â€ˇ przepÄąâ€šyw bez dÄąâ€šugich list parametrÄ‚Ĺ‚w.
   """
 
   feat_feature: str
@@ -548,6 +549,8 @@ _RAILTYPE_SWITCH_VARIABLES = frozenset(
   }
 )
 
+_CARGO_SWITCH_VARIABLES = frozenset({"cargo_type_in_veh"})
+
 
 def _is_railtyable_switch_code(code: str) -> bool:
   """Return whether a switch expression indexes a railtype table by ID."""
@@ -557,23 +560,38 @@ def _is_railtyable_switch_code(code: str) -> bool:
   return any(stripped.startswith(f"{name}(") for name in _RAILTYPE_SWITCH_VARIABLES)
 
 
-def _map_railtyable_range_key(
+def _is_cargo_switch_code(code: str) -> bool:
+  """Return whether a switch expression indexes a cargo table by ID."""
+  return code.strip() in _CARGO_SWITCH_VARIABLES
+
+
+def _coerce_label_table(labels: object) -> LabelTable | None:
+  if isinstance(labels, LabelTable):
+    return labels
+  if isinstance(labels, Mapping):
+    return coerce_cargo_table(labels)
+  return None
+
+
+def _map_label_range_key(
+  table: LabelTable,
   key_node: ast.AST,
-  table: RailtypeTable,
   context: str | None,
 ) -> str | None:
   bounds = switch_range_bounds(key_node)
   if bounds is None:
     return None
   low, high = bounds
-  low_text, _low_found = table.format(
+  low_text = format_label(
+    table,
     low,
     quoted=False,
     fallback=switch_range_key(ast.Constant(low), context),
   )
   if low == high:
     return low_text
-  high_text, _high_found = table.format(
+  high_text = format_label(
+    table,
     high,
     quoted=False,
     fallback=switch_range_key(ast.Constant(high), context),
@@ -765,9 +783,15 @@ def _process_ranges(
                 fallback=key_text,
               )
         if _is_railtyable_switch_code(effective_code) and ctx.railtyable_table is not None:
-          mapped_key = _map_railtyable_range_key(key_node, ctx.railtyable_table, code_constant_context)
+          mapped_key = _map_label_range_key(ctx.railtyable_table, key_node, code_constant_context)
           if mapped_key is not None:
             key_text = mapped_key
+        if _is_cargo_switch_code(effective_code):
+          cargo_table = _coerce_label_table(ctx.cargo_labels)
+          if cargo_table is not None:
+            mapped_key = _map_label_range_key(cargo_table, key_node, code_constant_context)
+            if mapped_key is not None:
+              key_text = mapped_key
         return_value = switch_return_value(
           value_node,
           ctx.action2_nodes_by_name,
@@ -954,11 +978,11 @@ def generate_switch_impl(inputs) -> str:
       ctx.object_new_names,
     )
 
-  # Etap 1: przetwarzanie zakresĂłw (ranges) switcha.
+  # Etap 1: przetwarzanie zakresÄ‚Ĺ‚w (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)
 
-  # ModifySprites wymaga zachowania wszystkich gaĹ‚Ä™zi i oryginalnej kolejnoĹ›ci;
-  # optymalizacja porĂłwnawcza mogĹ‚aby usunÄ…Ä‡/poĹ‚Ä…czyÄ‡ pola wskazane przez offsety.
+  # ModifySprites wymaga zachowania wszystkich gaÄąâ€šĂ„â„˘zi i oryginalnej kolejnoÄąâ€şci;
+  # optymalizacja porÄ‚Ĺ‚wnawcza mogÄąâ€šaby usunĂ„â€¦Ă„â€ˇ/poÄąâ€šĂ„â€¦czyĂ„â€ˇ pola wskazane przez offsety.
   optimized = (
     None
     if modify_sprites
@@ -972,7 +996,7 @@ def generate_switch_impl(inputs) -> str:
     )
   )
 
-  # Etap 3: sformatowanie wyraĹĽenia switcha.
+  # Etap 3: sformatowanie wyraÄąÄ˝enia switcha.
   optimized_range_entries: list[tuple[str, str]] | None = None
   optimized_default: str | None = None
   if optimized is not None:
@@ -1006,7 +1030,7 @@ def generate_switch_impl(inputs) -> str:
       production_cargo_ids=ctx.expr_production_cargo_ids,
     )
 
-  # Etap 4: zastosowanie kodĂłw zwrotnych callbackĂłw.
+  # Etap 4: zastosowanie kodÄ‚Ĺ‚w zwrotnych callbackÄ‚Ĺ‚w.
   range_entries = _apply_callback_codes_to_entries(ctx, range_entries)
   if optimized is not None and optimized_default is not None:
     optimized_default = _apply_callback_code_to_default(ctx, optimized_default)
@@ -1031,15 +1055,15 @@ def generate_switch_impl(inputs) -> str:
       default_override=default_override,
     )
 
-  # Etap 5: deduplikacja przypadkĂłw gdy wszystkie gaĹ‚Ä™zie zwracajÄ… to samo.
+  # Etap 5: deduplikacja przypadkÄ‚Ĺ‚w gdy wszystkie gaÄąâ€šĂ„â„˘zie zwracajĂ„â€¦ to samo.
   if ctx.default_node is not None and range_entries:
     default_return_value = _compute_default_return_value(ctx, ctx.default_node, optimized, optimized_default)
     range_entries = _deduplicate_switch_cases(range_entries, default_return_value)
 
-  # Etap 6: podstawienie nowych nazw obiektĂłw w wyraĹĽeniu.
+  # Etap 6: podstawienie nowych nazw obiektÄ‚Ĺ‚w w wyraÄąÄ˝eniu.
   expression = _substitute_object_names(ctx, expression)
 
-  # Etap 7: zbudowanie wynikowych linii wyjĹ›cia.
+  # Etap 7: zbudowanie wynikowych linii wyjÄąâ€şcia.
   return _build_switch_output(
     ctx,
     expression,
@@ -1069,7 +1093,7 @@ def generate_switch(
   node_index: int | None = None,
   conversion_tables: ConversionTables | None = None,
 ) -> str:
-  """Publiczny wrapper zachowujÄ…cy dotychczasowÄ… sygnaturÄ™."""
+  """Publiczny wrapper zachowujĂ„â€¦cy dotychczasowĂ„â€¦ sygnaturĂ„â„˘."""
   from .inputs import SwitchInputs
   from .node_context import ResolutionContext
 
