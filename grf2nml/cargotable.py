@@ -25,7 +25,10 @@ def _is_identifier(value: str) -> bool:
   return bool(_IDENTIFIER_RE.match(value))
 
 
-class CargoTable:
+from .label_tables import LabelTable
+
+
+class CargoTable(LabelTable):
   """Mapa indeksów cargo na etykiety z zewnętrznego pliku cargotable."""
 
   def __init__(

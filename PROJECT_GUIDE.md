@@ -31,7 +31,8 @@ grf2nml_starter/                 # repository root / working directory
 │   └── .git/                    # nested git repo for external_doc (do not touch)
 └── grf2nml/                     # Python package (the converter)
     ├── __init__.py              # one-line docstring
-    ├── main.py                  # argparse CLI (input, -o, --cargotable, --size-config, --log-file, --log-level)
+    ├── label_tables.py          # Shared LabelTable protocol, RailtypeTable, ConversionTables
+├── main.py                  # argparse CLI (input, -o, --cargotable, --railtyable-table, --size-config, --log-file, --log-level)
     ├── converter.py             # convert(): parse -> collect callback contexts -> generate per node -> write NML
     ├── parser.py                # Node dataclass, parse_file(), SUPPORTED_KINDS, get_arguments/get_positional
     ├── project_logging.py       # logging + Progress helper
@@ -51,6 +52,7 @@ grf2nml_starter/                 # repository root / working directory
 | `converter.py` | Conversion orchestration | `convert(input, output, …)`; stages: parse, collect Action3 callback contexts, build Action2 maps, generate per node, write header + chunks | production |
 | `parser.py` | GRF decompiler-output parser | `Node` dataclass (kind/name/call/line/source), `parse_file()` yields Nodes for `SUPPORTED_KINDS`; `get_arguments()`, `get_positional()` | production |
 | `project_logging.py` | Logging + progress | `setup_logging()`, `get_logger()`, `Progress` (single-line terminal progress) | production |
+| `label_tables.py` | Shared label-table abstraction | `LabelTable`, `RailtypeTable`, `ConversionTables`, `coerce_conversion_tables()` | production |
 | `cargotable.py` | Cargo label table | `CargoTable`, `parse_cargotable()`, `load_cargotable()`, `resolve_cargo_label()` | production |
 | `generator/__init__.py` | Re-export surface | Re-exports all public names from generator sub-modules | production |
 | `generator/constants.py` | Static mapping data | `FEATURE_NAMES`, `ACTION3_FEATURE_NAMES`, `DEFINE_PROPERTY_MAP`, `INDUSTRY_*_MAP/FLAGS`, `BITMASK_PROPERTIES`, `CARGO_ACCEPTANCE_PROPERTIES`, `CONSTANT_CONTEXT_PREFIXES`, `VARIABLE_CONSTANT_CONTEXTS`, `SOURCE_ZOOM_LEVELS`, `GLOBAL_SPRITE_NAMES`, `SPRITE_PALETTE_NAMES`, `ACTION2_FEATURE_PARENTS`, `FEATURE_ABBREVIATIONS`, `CARGO_ID_CALLBACK_EXTRACTIONS` | production |
@@ -207,6 +209,17 @@ flowchart TD
 
 `main.py`/converter support `--split <dir>`: writes per-owner chunks (`house_<id>.pnml`, `industry_<id>.pnml`, `industry_tile_<id>.pnml`, `train_<id>.pnml`, shared `shared.pnml`/`shared_<category>.pnml`, plus `all.pnml` and a manifest) instead of one file. A TRAIN `DefineMultiple` range is emitted in `train_<first_id>.pnml`, and TRAIN Action3 ids inside that range resolve to the same owner; ids outside the range get their own `train_<id>.pnml`. Train-only shared elements use `shared_train.pnml`; mixed-category shared elements still use `shared.pnml`. Splitting uses intermediate Node structures + reference resolution (each element emitted once; owners propagated via a dependency graph), with chunk reuse from the standard path. Standard (non-`--split`) output is byte-identical with or without `--split`.
 
+### 2.8 Label tables (`--cargotable`, `--railtyable-table`)
+
+Cargo and railtype tables use implicit 0-based ordered entries in NML-like blocks:
+
+```text
+cargotable { "CERE", "FOOD" }
+railtyptable { "RAIL", "ELRL", "MONO" }
+```
+
+Comments, trailing commas, BOM, and quoted labels are supported, matching the cargo parser. Railtype labels must encode to exactly 4 bytes. Precedence is explicit programmatic table > CLI/file table > inline `GLOBAL_VAR` table > no table. An external railtype table overrides, rather than silently merges with, an inline `railtype_table`. `track_type` and `track_type_list` use the effective railtype table to replace numeric IDs; missing IDs warn and fall back to the numeric value. `vehicle_railtype`, `vehicle_roadtype`, and `vehicle_tramtype` require 4-byte labels and do not accept numeric IDs. The static `railtypetable { ... }` block remains static; ModifySprites overlaps still produce a TODO. With no table, output is unchanged from the inline-only behavior.
+
 ### 2.7 Module companions (split)
 
 Large modules were split into companion modules while preserving the public API via re-exports; generated NML output is byte-identical. Companions: `callback_graph.py` (callback analysis, from converter.py), `generator/action3_analysis.py` (Action3 analysis/naming, from action3.py), `generator/expressions_internal.py` (expression leaf helpers, from expressions.py), `generator/defines_compute.py` (compute-parameter/GRM helpers, from defines.py). Sprite code was split into `generator/sprite_action1.py` (Action1 spritesets/set splitting), `generator/sprite_groups.py` (vehicle GenericSpriteLayout spritegroups), `generator/sprite_files.py` (FileSprite/ReplaceOldSprites), and `generator/sprite_layout.py` (sprite layouts), re-exported through the `generator/sprites.py` facade. Companions are self-contained (no import back into the original module).
@@ -246,6 +259,7 @@ The table below reflects the **actual** implementation. "Partially" means only a
 | Persistent storage (var 0x7C), temp storage (0x7D), GRF param (0x7F) | `variables.py` | `LOAD_PERM(0xXX)`, `LOAD_TEMP(0xXX)`, `param[0xXX]` | Implemented when register/shift/mask are constants. |
 | Global constants (CLIMATE_*, GROUNDSPRITE_*, SOUND_*, etc.) | `loader.py` loads `global_constants.py` | named constant when unambiguous per context | Implemented via `CONSTANT_CONTEXT_PREFIXES` / `_global_constant_name()`. |
 | Cargo labels | `cargotable.py` + `--cargotable` CLI flag | `CARGO_0xXX` replaced by label (quoted or identifier) | Optional; numeric IDs kept when no table. |
+| Railtype labels | `label_tables.py` + `--railtyable-table`/`--railtype-table` CLI flag | `track_type`/`track_type_list` numeric IDs replaced by railtype labels; static `railtypetable { ... }` block supplied/overridden by an external ordered 4-byte-label table | Optional; defaults RAIL/MONO/MGLV preserved when no table. |
 | Variable size overrides | `variable_sizes.py` + `--size-config` | `name = size` overlay on Action2 tables | Optional; originals never mutated. |
 
 ### 3.1.1 TRAIN `climates_available = NO_CLIMATE` -> `disable_item`
@@ -497,11 +511,11 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ```bash
 python main.py input.py -o output.nml
-python main.py input.py -o output.nml --cargotable cargotable.txt --size-config sizes.txt
+python main.py input.py -o output.nml --cargotable cargotable.txt --railtyable-table railtyable_table.txt --size-config sizes.txt
 python -m grf2nml.main input.py -o output.nml
 ```
 
-CLI flags: `input` (positional), `-o/--output` (default `output.nml`), `--cargotable`/`--cargo-table`, `--size-config`/`--variable-size-config`, `--log-file`, `--log-level` (DEBUG|INFO|WARNING|ERROR).
+CLI flags: `input` (positional), `-o/--output` (default `output.nml`), `--cargotable`/`--cargo-table`, `--railtyable-table`/`--railtype-table`, `--size-config`/`--variable-size-config`, `--log-file`, `--log-level` (DEBUG|INFO|WARNING|ERROR), `--split`, `--line-numbers`.
 
 ### 7.3 Quality checks
 

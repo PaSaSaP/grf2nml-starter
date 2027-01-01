@@ -20,7 +20,7 @@ Requires Python 3. No package installation is needed; run from the repository ro
 python main.py input.py -o output.nml
 ```
 
-Optional flags: `--cargotable`/`--cargo-table`, `--size-config`/`--variable-size-config`, `--log-file`, `--log-level`. See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) (sections 2.6 and 7.2) for details.
+Optional flags: `--cargotable`/`--cargo-table`, `--railtyable-table`/`--railtype-table`, `--size-config`/`--variable-size-config`, `--log-file`, `--log-level`, `--split`, `--line-numbers`. See [PROJECT_GUIDE.md](PROJECT_GUIDE.md) (sections 2.6 and 7.2) for details.
 
 ## License
 

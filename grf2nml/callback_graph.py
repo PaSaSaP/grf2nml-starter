@@ -11,7 +11,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .cargotable import CargoTable, load_cargotable
 from .project_logging import get_logger, Progress, setup_logging
 from .parser import Node, literal, parse_file, ParseError, NodeArguments
 from .generator import (
