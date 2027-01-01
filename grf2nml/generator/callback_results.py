@@ -410,6 +410,13 @@ def _format_house_cargo_production_return(
 
 _VISUAL_EFFECT_CALLBACK_NAMES = frozenset({"visual_effect_and_powered", "effect_spawn_model_and_powered"})
 
+_SPAWN_MODEL_NAMES = {
+  0x40: "EFFECT_SPAWN_MODEL_NONE",
+  0x41: "EFFECT_SPAWN_MODEL_STEAM",
+  0x42: "EFFECT_SPAWN_MODEL_DIESEL",
+  0x43: "EFFECT_SPAWN_MODEL_ELECTRIC",
+}
+
 _VISUAL_EFFECT_RANGES = (
   (0x00, 0x0F, "VISUAL_EFFECT_DEFAULT"),
   (0x10, 0x1F, "VISUAL_EFFECT_STEAM"),
@@ -419,15 +426,29 @@ _VISUAL_EFFECT_RANGES = (
 )
 
 
+def _format_visual_effect_spawn_return(value: int) -> str | None:
+  if value < 0 or value > 0xFF:
+    return None
+  model = _SPAWN_MODEL_NAMES.get(value & 0x7F)
+  if model is None:
+    return None
+  powered = "" if (value & 0x80) else " | ENABLE_WAGON_POWER"
+  return f"return {model}{powered};"
+
+
 def _format_visual_effect_return(
   value: int,
   callback_names: Collection[str] | None,
 ) -> str | None:
   if not callback_names:
     return None
-  if not all(name in _VISUAL_EFFECT_CALLBACK_NAMES for name in callback_names):
-    return None
   if value < 0 or value > 0xFF:
+    return None
+  if "effect_spawn_model_and_powered" in callback_names:
+    if "visual_effect_and_powered" in callback_names:
+      return None
+    return _format_visual_effect_spawn_return(value)
+  if not all(name in _VISUAL_EFFECT_CALLBACK_NAMES for name in callback_names):
     return None
   powered = "DISABLE_WAGON_POWER" if (value & 0x80) else "ENABLE_WAGON_POWER"
   base = value & 0x7F
@@ -439,7 +460,7 @@ def _format_visual_effect_return(
   if effect_name is None:
     return None
   offset = (value & 0x0F) - 8
-  return "return visual_effect_and_powered(%s, %d, %s);" % (effect_name, offset, powered)
+  return f"return visual_effect_and_powered({effect_name}, {offset}, {powered});"
 
 
 def apply_callback_return_codes(

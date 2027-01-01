@@ -68,7 +68,20 @@ def is_current_callback_expression(code: object) -> bool:
     and ast_integer(expression.args[2]) == 8
   ):
     return True
-  return bool(isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name) and expression.func.id == "var" and len(expression.args) == 1 and ast_integer(expression.args[0]) == 12 and all(keyword.arg == "shift" and ast_integer(keyword.value) == 0 or keyword.arg == "and" and ast_integer(keyword.value) in {255, 65535} for keyword in expression.keywords))
+  return bool(
+    isinstance(expression, ast.Call)
+    and isinstance(expression.func, ast.Name)
+    and expression.func.id == "var"
+    and len(expression.args) == 1
+    and ast_integer(expression.args[0]) == 12
+    and all(
+      keyword.arg == "shift"
+      and ast_integer(keyword.value) == 0
+      or keyword.arg == "and"
+      and ast_integer(keyword.value) in {255, 65535}
+      for keyword in expression.keywords
+    )
+  )
 
 
 def action3_dispatcher(
@@ -293,11 +306,12 @@ def collect_contexts_by_node(
       if candidate is None:
         continue
       for target in iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code):
-        if target in boundaries and target in dispatcher_targets:
+        if (
+          target in boundaries and target in dispatcher_targets and target not in dispatcher_targets.get(current, set())
+        ):
           # Plain (non-callback) dependency into a dispatcher
           # boundary must not carry context into it.
-          if target not in dispatcher_targets.get(current, set()):
-            continue
+          continue
         stack.append((target, current_context))
 
   for node in all_nodes:
@@ -396,6 +410,34 @@ def callback_name_resolution_diagnostic(feat_feature: str, callback_id: int) -> 
   return f"callback is not defined for feature {feat_feature}"
 
 
+def _range_contains(bounds: tuple[int, int] | None, value: int) -> bool:
+  return bounds is not None and bounds[0] <= value <= bounds[1]
+
+
+def _has_callback_in_ranges(
+  callback_ranges: list[tuple[ast.AST, ast.AST]],
+  callback_id: int,
+) -> bool:
+  return any(_range_contains(switch_range_bounds(key_node), callback_id) for key_node, _ in callback_ranges)
+
+
+def resolve_train_visual_effect_name(
+  callback_ranges: list[tuple[ast.AST, ast.AST]],
+) -> str | None:
+  """Resolve the TRAIN 0x10 callback name from its dispatcher ranges.
+
+  The table declares two NML names for the same callback ID 0x10.  The
+  resolver picks the spawn-model variant when the same dispatcher also
+  defines create_effect (0x160), and the plain visual variant otherwise.
+  """
+  has_create_effect = _has_callback_in_ranges(callback_ranges, 0x160)
+  return CALLBACK_RESOLVER.resolve(
+    "FEAT_TRAINS",
+    0x10,
+    CallbackResolutionContext(has_create_effect=has_create_effect),
+  )
+
+
 def plan_callback_name_seeds(
   action3: Node,
   nodes_by_name: dict[str, Node],
@@ -464,14 +506,17 @@ def plan_callback_name_seeds(
                 continue
               resolved = resolve_reference_name(v, nodes_by_name, nodes_by_ref_id)
               if resolved is not None:
-                candidates.append((v, CallbackUsage(source="action3", callback_id=0x36, name=cb_name, feat_feature=feat_feature, weak=False)))
+                candidates.append(
+                  (
+                    v,
+                    CallbackUsage(
+                      source="action3", callback_id=0x36, name=cb_name, feat_feature=feat_feature, weak=False
+                    ),
+                  )
+                )
             continue
         if feat_feature == "FEAT_TRAINS" and callback_id == 0x10:
-          has_create_effect = any(
-            0xA0 in range(switch_range_bounds(kn)[0], switch_range_bounds(kn)[1] + 1)
-            for kn, _ in callback_ranges
-            if switch_range_bounds(kn) is not None
-          )
+          has_create_effect = _has_callback_in_ranges(callback_ranges, 0x160)
           candidates.append(
             (
               target_node,
@@ -520,7 +565,10 @@ def plan_callback_name_seeds(
       if context_name is None:
         continue
       candidates.append(
-        (value_node, CallbackUsage(source="maps", callback_id=None, name=context_name, feat_feature=feat_feature, weak=True))
+        (
+          value_node,
+          CallbackUsage(source="maps", callback_id=None, name=context_name, feat_feature=feat_feature, weak=True),
+        )
       )
 
   # Single loop: resolve the target name once and record every seed.
@@ -861,9 +909,7 @@ def collect_switch_naming_diagnostics(
   cached = _NAMING_DIAGNOSTICS_CACHE.get(key)
   if cached is not None:
     return cached
-  result = _collect_switch_naming_diagnostics_uncached(
-    all_nodes, switch_callback_contexts, object_new_names
-  )
+  result = _collect_switch_naming_diagnostics_uncached(all_nodes, switch_callback_contexts, object_new_names)
   _NAMING_DIAGNOSTICS_CACHE[key] = result
   _NAMING_DIAGNOSTICS_REFS.append((all_nodes, switch_callback_contexts, object_new_names))
   return result

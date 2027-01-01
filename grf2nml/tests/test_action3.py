@@ -1271,7 +1271,7 @@ ref_242_1 = Switch(feature=TRAIN, ref_id=242, related_scope=False, code='1', ran
 Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)
 """
     output = self._convert(source)
-    self.assertIn("effect_spawn_model_and_powered: cb_visual_effect_and_powered_switch_veh_ref_241_1;", output)
+    self.assertIn("effect_spawn_model_and_powered: cb_effect_spawn_model_and_powered_switch_veh_ref_241_1;", output)
     self.assertIn("create_effect: cb_create_effect_switch_veh_ref_242_1;", output)
     self.assertNotIn("visual_effect_and_powered:", output)
 
@@ -1295,7 +1295,7 @@ ref_242_1 = Switch(feature=TRAIN, ref_id=242, related_scope=False, code='1', ran
 Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)
 """
     output = self._convert(source)
-    self.assertIn("effect_spawn_model_and_powered: cb_visual_effect_and_powered_switch_veh_ref_241_1;", output)
+    self.assertIn("effect_spawn_model_and_powered: cb_effect_spawn_model_and_powered_switch_veh_ref_241_1;", output)
     self.assertIn("create_effect: cb_create_effect_switch_veh_ref_242_1;", output)
     self.assertNotIn("visual_effect_and_powered:", output)
 
@@ -1316,7 +1316,7 @@ ref_242_1 = Switch(feature=TRAIN, ref_id=242, related_scope=False, code='1', ran
 Action3(feature=TRAIN, wagon_override=False, ids=[1], default=ref_240_1)
 """
     output = self._convert(source)
-    self.assertIn("effect_spawn_model_and_powered: cb_visual_effect_and_powered_switch_veh_ref_241_1;", output)
+    self.assertIn("effect_spawn_model_and_powered: cb_effect_spawn_model_and_powered_switch_veh_ref_241_1;", output)
     self.assertNotIn("visual_effect_and_powered:", output)
 
 

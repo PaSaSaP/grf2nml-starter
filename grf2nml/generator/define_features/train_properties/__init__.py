@@ -8,6 +8,7 @@ from .air_drag_coefficient import AIR_DRAG_COEFFICIENT_SPEC
 from .badges import BADGES_SPEC
 from .bitmask_vehicle_info import BITMASK_VEHICLE_INFO_SPEC
 from .callback_flags import CALLBACK_FLAGS_SPEC
+from .create_effect import CREATE_EFFECT_SPEC
 from .cargo_allow_refit import CARGO_ALLOW_REFIT_SPEC
 from .cargo_age_period import CARGO_AGE_PERIOD_SPEC
 from .cargo_capacity import CARGO_CAPACITY_SPEC
@@ -42,7 +43,10 @@ from .tractive_effort_coefficient import TRACTIVE_EFFORT_COEFFICIENT_SPEC
 from .track_type import TRACK_TYPE_LIST_SPEC, TRACK_TYPE_SPEC
 from .vehicle_life import VEHICLE_LIFE_SPEC
 from .variant_group import VARIANT_GROUP_SPEC
-from .visual_effect_and_powered import VISUAL_EFFECT_AND_POWERED_SPEC
+from .visual_effect_and_powered import (
+  EFFECT_SPAWN_MODEL_AND_POWERED_SPEC,
+  VISUAL_EFFECT_AND_POWERED_SPEC,
+)
 from .weight import WEIGHT_SPEC
 
 __all__ = [
@@ -58,9 +62,11 @@ __all__ = [
   "CARGO_DISALLOW_REFIT_SPEC",
   "CLIMATES_AVAILABLE_SPEC",
   "COST_FACTOR_SPEC",
+  "CREATE_EFFECT_SPEC",
   "CURVE_SPEED_MOD_SPEC",
   "DEFAULT_CARGO_TYPE_SPEC",
   "DUAL_HEADED_SPEC",
+  "EFFECT_SPAWN_MODEL_AND_POWERED_SPEC",
   "ENGINE_CLASS_SPEC",
   "EXTRA_FLAGS_SPEC",
   "EXTRA_POWER_PER_WAGON_SPEC",

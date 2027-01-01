@@ -14,6 +14,7 @@ from .action3_analysis import (
   action3_dispatcher,
   callback_name_for_feature,
   callback_name_resolution_diagnostic,
+  resolve_train_visual_effect_name,
 )
 from .ast_helpers import ast_integer
 from .train_change_properties import (
@@ -47,7 +48,6 @@ def build_action3_entries(
   """
   from .action3 import action3_target, build_action3_map_entries
 
-  NodeArguments(node).normalized
   if dispatcher is None:
     dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)
 
@@ -149,18 +149,34 @@ def build_action3_entries(
               continue
             if cb_name in master_names:
               target_id = v.id if isinstance(v, ast.Name) else ast.unparse(v)
-              entries.append(("__comment__", f"/// TODO: Duplicate callback {cb_name} from 0x36 property dispatcher targeting {target_id}; master dispatcher entry takes precedence."))
+              entries.append(
+                (
+                  "__comment__",
+                  f"/// TODO: Duplicate callback {cb_name} from 0x36 property dispatcher targeting {target_id}; master dispatcher entry takes precedence.",
+                )
+              )
               continue
             tgt = action3_target(v, nodes_by_name, action2_by_ref_id, object_new_names)
             entries.append((cb_name, tgt))
           continue
         # fall through to default TODO handling
 
-      # whether create_effect (0x160) is defined for this vehicle. The
-      # target stays a switch reference or return value, like other callbacks.
+      # TRAIN visual effect callback (0x10): choose the NML property name with
+      # the existing CallbackResolver, based on whether create_effect (0x160)
+      # is defined for the same dispatcher.
       if feat_feature == "FEAT_TRAINS" and callback_id == 0x10:
-        has_create_effect = any(ast_integer(k) == 0x160 for k, _ in callback_ranges)
-        callback_name = "effect_spawn_model_and_powered" if has_create_effect else "visual_effect_and_powered"
+        callback_name = resolve_train_visual_effect_name(callback_ranges)
+        if callback_name is None:
+          entries.append(
+            (
+              "__comment__",
+              (
+                f"// TODO: No unique NML callback name for {feat_feature} callback ID 0x{callback_id:X}: "
+                f"{callback_name_resolution_diagnostic(feat_feature, callback_id)}"
+              ),
+            )
+          )
+          continue
         callback_target = action3_target(
           target_node,
           nodes_by_name,
@@ -175,8 +191,10 @@ def build_action3_entries(
         entries.append(
           (
             "__comment__",
-            (f"// TODO: No unique NML callback name for {feat_feature} callback ID 0x{callback_id:X}: "
-            f"{callback_name_resolution_diagnostic(feat_feature, callback_id)}"),
+            (
+              f"// TODO: No unique NML callback name for {feat_feature} callback ID 0x{callback_id:X}: "
+              f"{callback_name_resolution_diagnostic(feat_feature, callback_id)}"
+            ),
           )
         )
         continue

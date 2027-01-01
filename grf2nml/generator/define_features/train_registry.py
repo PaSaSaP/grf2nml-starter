@@ -43,6 +43,8 @@ try:
         "shorten_by": _tp.LENGTH_SPEC,
         "length": _tp.LENGTH_SPEC,
         "visual_effect_and_powered": _tp.VISUAL_EFFECT_AND_POWERED_SPEC,
+        "effect_spawn_model_and_powered": _tp.EFFECT_SPAWN_MODEL_AND_POWERED_SPEC,
+        "create_effect": _tp.CREATE_EFFECT_SPEC,
         "extra_power_per_wagon": _tp.EXTRA_POWER_PER_WAGON_SPEC,
         "extra_weight_per_wagon": _tp.EXTRA_WEIGHT_PER_WAGON_SPEC,
         "retire_early": _tp.RETIRE_EARLY_SPEC,

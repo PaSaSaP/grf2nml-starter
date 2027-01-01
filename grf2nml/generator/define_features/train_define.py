@@ -181,13 +181,25 @@ def _emit_train_properties(
     _emit_standard_train_property(lines, source_name, value, property_context)
 
 
+def _with_effect_spawn_model(props: list[tuple[str, object]]) -> dict[str, object]:
+  """Map visual_effect_and_powered to its spawn variant when create_effect exists."""
+  has_create_effect = any(name == "create_effect" for name, _ in props)
+  effective: dict[str, object] = {}
+  for source_name, value in props:
+    if source_name == "visual_effect_and_powered" and has_create_effect:
+      effective["effect_spawn_model_and_powered"] = value
+    else:
+      effective[source_name] = value
+  return effective
+
+
 def generate_train_define(
   item_id: object,
   props: list[tuple[str, object]],
   declared_items: set[tuple[str, str]] | None = None,
   cargo_labels: CargoTable | Mapping[int, str] | None = None,
 ) -> str:
-  prop_values = dict(props)
+  prop_values = _with_effect_spawn_model(props)
   table = coerce_cargo_table(cargo_labels)
   missing: list[int] = []
   property_context = PropertyContext(values=prop_values, cargo_table=table, missing=missing)

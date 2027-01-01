@@ -176,7 +176,12 @@ def dispatch_define_feature(
   if feat_feature == "FEAT_HOUSES":
     return generate_house_define(item_id, props, declared_items, table)
   if feat_feature == "FEAT_TRAINS":
-    return generate_train_define(item_id, props, declared_items, table)
+    return generate_train_define(
+      item_id,
+      props,
+      declared_items,
+      table,
+    )
   if feat_feature == "FEAT_RAILTYPES":
     return generate_railtype_define(item_id, props, declared_items, table)
   if feat_feature == "FEAT_CARGOS":
