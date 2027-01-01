@@ -69,6 +69,10 @@ class RailtypeTableParsingTests(unittest.TestCase):
       {0: "RAIL", 1: "ELRL", 2: "MONO"},
     )
 
+  def test_accepts_bare_identifiers(self) -> None:
+    table = parse_railtyable_table("railtypetable {\n    RAIL,\n    ELRL,\n}\n")
+    self.assertEqual(table.labels, {0: "RAIL", 1: "ELRL"})
+
   def test_handles_comments_crlf_and_bom(self) -> None:
     source = '\ufeffrailtyptable /* block */ {\r\n    // comment\r\n    "RAIL",\r\n    "ELRL",\r\n}\r\n'
     table = parse_railtyable_table(source)
@@ -78,6 +82,10 @@ class RailtypeTableParsingTests(unittest.TestCase):
     with self.assertRaises(RailtypeTableError) as context:
       parse_railtyable_table('railtyptable {\n    "RAI",\n}\n')
     self.assertIn("expected exactly 4", str(context.exception))
+
+  def test_accepts_railtypetable_keyword(self) -> None:
+    table = parse_railtyable_table('railtypetable {\n    "RAIL",\n    "ELRL",\n}\n')
+    self.assertEqual(table.labels, {0: "RAIL", 1: "ELRL"})
 
   def test_rejects_wrong_keyword(self) -> None:
     with self.assertRaises(RailtypeTableError):

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("grf2nml.label_tables")
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
-_RAILTYPE_KEYWORDS = ("railtyptable", "railtype_table", "railtyable_table")
+_RAILTYPE_KEYWORDS = ("railtyptable", "railtypetable", "railtype_table", "railtyable_table")
 
 
 class LabelTableError(Exception):
@@ -176,8 +176,8 @@ def parse_railtyable_table(
 ) -> RailtypeTable:
   """Parse an ordered railtyable table in NML-like syntax.
 
-  Accepted keywords are ``railtyptable``, ``railtype_table`` and
-  ``railtyable_table``.  Entries are quoted strings, one per line, with the
+  Accepted keywords are ``railtyptable``, ``railtypetable``,
+  ``railtype_table`` and ``railtyable_table``.  Entries are quoted strings or bare identifiers, one per line, with the
   same comments/commas/escapes as a cargotable.  Indices are implicit and
   zero-based; every entry must encode to exactly four bytes.
   """
@@ -289,7 +289,15 @@ def parse_railtyable_table(
     if source[position] == ",":
       raise error("unexpected ',' before first railtyable label")
 
-    label = parse_string()
+    if source[position] == '"':
+      label = parse_string()
+    else:
+      token_start = position
+      while position < length and source[position] not in ",} \t\r\n":
+        position += 1
+      label = source[token_start:position]
+      if _IDENTIFIER_RE.fullmatch(label) is None:
+        raise error("expected a quoted or identifier railtyable label")
     try:
       encoded = label.encode("latin-1")
     except UnicodeEncodeError as exc:

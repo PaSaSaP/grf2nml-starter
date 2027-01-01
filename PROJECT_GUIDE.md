@@ -216,6 +216,7 @@ Cargo and railtype tables use implicit 0-based ordered entries in NML-like block
 ```text
 cargotable { "CERE", "FOOD" }
 railtyptable { "RAIL", "ELRL", "MONO" }
+railtypetable { "RAIL", "ELRL", "MONO" }
 ```
 
 Comments, trailing commas, BOM, and quoted labels are supported, matching the cargo parser. Railtype labels must encode to exactly 4 bytes. Precedence is explicit programmatic table > CLI/file table > inline `GLOBAL_VAR` table > no table. An external railtype table overrides, rather than silently merges with, an inline `railtype_table`. `track_type` and `track_type_list` use the effective railtype table to replace numeric IDs; missing IDs warn and fall back to the numeric value. `vehicle_railtype`, `vehicle_roadtype`, and `vehicle_tramtype` require 4-byte labels and do not accept numeric IDs. The static `railtypetable { ... }` block remains static; ModifySprites overlaps still produce a TODO. With no table, output is unchanged from the inline-only behavior.
