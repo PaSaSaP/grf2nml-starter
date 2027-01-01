@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from typing import TypedDict
 
 
@@ -39,6 +40,9 @@ class SwitchArgs(BaseArgs, total=False):
 
   related_scope: bool
   code: str
+  code_ast: ast.Module | None
+  original_code: str
+  code_error: str | None
 
 
 class RandomSwitchArgs(BaseArgs, total=False):

@@ -23,6 +23,9 @@ class Node:
   sprite_number: int | None = None
   _raw_args: tuple[ast.Call, dict[str, ast.AST]] | None = field(default=None, compare=False, repr=False)
   _normalized_args: tuple[ast.Call, dict[str, Any]] | None = field(default=None, compare=False, repr=False)
+  _switch_code_cache: tuple[ast.Call, ast.Module | None, str, str | None] | None = field(
+    default=None, compare=False, repr=False
+  )
 
 
 class NodeArguments:

@@ -37,6 +37,7 @@ from .switch_modify_sprites import (
 )
 from .callback_results import apply_callback_return_codes
 from .references import resolve_action2_name
+from .switch_code import SwitchCodeParseError, parse_switch_code, switch_code_parts
 from .variable_sizes import resolve_size_override_set
 from ..cargotable import coerce_cargo_table, resolve_cargo_label
 from ..project_logging import get_logger
@@ -425,6 +426,9 @@ class _SwitchContext:
   switch_name: str
   original_switch_name: str
   code: str
+  code_ast: ast.Module | None
+  original_code: str
+  code_error: str | None
   store_condition: bool
   ranges_node: ast.AST | None
   default_node: ast.AST | None
@@ -599,6 +603,14 @@ def _map_label_range_key(
   return f"{low_text} .. {high_text}"
 
 
+def _refresh_switch_code_ast(ctx: _SwitchContext, node: Node) -> None:
+  try:
+    ctx.code_ast = parse_switch_code(ctx.code, switch_name=ctx.original_switch_name, line=node.line)
+    ctx.code_error = None
+  except SwitchCodeParseError as exc:
+    ctx.code_error = str(exc)
+
+
 def _build_switch_context(
   node: Node,
   callback_variable_contexts: dict[str, str] | None,
@@ -621,11 +633,14 @@ def _build_switch_context(
   args_node = node_arguments.raw
   args = node_arguments.normalized
 
-  _code_raw = args.get("code", "")
+  code_ast, original_code, code_error = switch_code_parts(node)
   _switch_args: SwitchArgs = {
     "feature": normalize_feature_name(args.get("feature", "UNKNOWN")),
     "related_scope": args.get("related_scope") is True,
-    "code": _code_raw if isinstance(_code_raw, str) else str(_code_raw),
+    "code": original_code,
+    "code_ast": code_ast,
+    "original_code": original_code,
+    "code_error": code_error,
   }
   feat_feature = _switch_args.get("feature", "UNKNOWN")
   scope = "PARENT" if _switch_args.get("related_scope", False) else "SELF"
@@ -647,6 +662,9 @@ def _build_switch_context(
     switch_name=switch_name,
     original_switch_name=original_switch_name,
     code=code,
+    code_ast=code_ast,
+    original_code=original_code,
+    code_error=code_error,
     store_condition=store_condition,
     ranges_node=args_node.get("ranges"),
     default_node=args_node.get("default"),
@@ -930,9 +948,7 @@ def generate_switch_impl(inputs) -> str:
   resolution = inputs.resolution
   cargo_labels = inputs.cargo_labels
   conversion_tables = inputs.conversion_tables
-  railtyable_table = (
-    conversion_tables.effective_railtyable_table if conversion_tables is not None else None
-  )
+  railtyable_table = conversion_tables.effective_railtyable_table if conversion_tables is not None else None
   size_config = inputs.size_config
   acceptance_cargo_ids = inputs.acceptance_cargo_ids
   production_cargo_ids = inputs.production_cargo_ids
@@ -977,6 +993,8 @@ def generate_switch_impl(inputs) -> str:
       inputs.node_index,
       ctx.object_new_names,
     )
+
+  _refresh_switch_code_ast(ctx, node)
 
   # Etap 1: przetwarzanie zakresÄ‚Ĺ‚w (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)

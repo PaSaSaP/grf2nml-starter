@@ -91,6 +91,7 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/error_messages.py` | Error messages | `generate_error_message()` | production |
 | `generator/expression_format.py` | Expression formatting | `_format_switch_expression()`, expression helpers | production |
 | `generator/expression_stores.py` | Expression stores | Store-condition switch expression helpers | production |
+| `generator/switch_code.py` | Switch.code AST boundary | Parse/normalize/cache `ast.Module` for Switch.code while retaining original text | production |
 | `generator/inputs.py` | Input handling | Input parsing and normalization | production |
 | `generator/node_context.py` | Node context | Node context tracking | production |
 
@@ -121,6 +122,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_sprites.py` | Action1 spritesets, sprite layouts, ReplaceOldSprites, ModifySprites+Switch mapping, and TODO fallback for unsupported next nodes |
 | `test_stubs.py` | Unsupported-kind stubs |
 | `test_switch_store_condition_formatting.py` | Store-condition switch expression |
+| `test_switch_code_ast_contract.py` | Switch.code AST contract, assignment normalization, cache, and errors |
 | `test_switches.py` | Switch generation, comparison optimization |
 | `test_variables.py` | Var resolution, VA2/Action2 mapping |
 
@@ -220,6 +222,10 @@ railtypetable { "RAIL", "ELRL", "MONO" }
 ```
 
 Comments, trailing commas, BOM, and quoted labels are supported, matching the cargo parser. Railtype labels must encode to exactly 4 bytes. Precedence is explicit programmatic table > CLI/file table > inline `GLOBAL_VAR` table > no table. An external railtype table overrides, rather than silently merges with, an inline `railtype_table`. `track_type` and `track_type_list` use the effective railtype table to replace numeric IDs; missing IDs warn and fall back to the numeric value. Switch cases for `current_railtype`, `tile_supports_railtype`, `tile_powers_railtype`, `tile_is_railtype`, and `tile_has_railtype_badge` map single numeric keys and both ends of `lower .. upper` ranges through the same table; missing ends fall back numerically and still warn. The `cargo_type_in_veh` switch variable maps its cases through `--cargotable` using the same shared range logic. Without a table, switch cases remain numeric. `vehicle_railtype`, `vehicle_roadtype`, and `vehicle_tramtype` require 4-byte labels and do not accept numeric IDs. The static `railtypetable { ... }` block remains static; ModifySprites overlaps still produce a TODO. With no table, output is unchanged from the inline-only behavior.
+
+### 2.9 Switch.code AST boundary (transitional)
+
+`Switch.code` remains text for generation (`SwitchArgs.code`), but `generator/switch_code.py` builds and caches a standard `ast.Module` with TEMP/PERM assignments normalized to `_assign_temp`/`_assign_perm`. `SwitchArgs.code_ast`, `original_code`, and `code_error`, plus `_SwitchContext`, carry the AST, original text, and parse errors. `_refresh_switch_code_ast()` rebuilds the AST after `ModifySprites` code edits and `call(ref_id)` replacement. Generation still uses the text path; Stage 4 will migrate consumers. Invalid code is recorded in `code_error` without changing generated NML.
 
 ### 2.7 Module companions (split)
 
@@ -493,7 +499,7 @@ python -m pytest grf2nml/tests/test_defines.py::GenerateIndustryTileDefineTests:
 
 ### 6.3 Coverage reality
 
-- 1173 tests, 1257 subtests pass (as of this writing; includes `test_split.py`, `test_action1_generic_layout.py`, and `test_modify_sprites_switch.py`).
+- 1276 tests, 1267 subtests pass (as of this writing; includes `test_split.py`, `test_action1_generic_layout.py`, `test_modify_sprites_switch.py`, and `test_switch_code_ast_contract.py`).
 - Tests assert **exact generated NML strings** (including TODO comment placement and ordering), so they verify real generator output, not just fragments.
 - Coverage is strongest for: defines (industry/industry-tile/train/house/railtype), switches, callbacks return codes, sprites (Action1/layouts/ReplaceOldSprites), cargotable, size overrides.
 - Weak or absent coverage for: Action3 cargo-specific paths, some Action0 feature defines, end-to-end NML compilation, round-trip fidelity.
