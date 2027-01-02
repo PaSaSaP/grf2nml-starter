@@ -295,6 +295,72 @@ def format_switch_expression(
   )
 
 
+def format_switch_expression_ast(
+  code_ast: ast.AST,
+  feat_feature: str = "",
+  switch_ranges: list[tuple[int, int]] | None = None,
+  default_range_exists: bool = False,
+  allow_persistent_storage: bool = True,
+  callback_variable_contexts: dict[str, str] | None = None,
+  cargo_labels: CargoTable | dict[int, str] | None = None,
+  variable_feature: str | None = None,
+  variable_index: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] | None = None,
+  action2_tables: dict[str, dict[str, dict[str, object]]] | None = None,
+  format_store_condition: bool = False,
+  acceptance_cargo_ids: list[int] | None = None,
+  production_cargo_ids: list[int] | None = None,
+  original_code: str | None = None,
+) -> tuple[str, str | None]:
+  """Format a switch expression already represented as an AST.
+
+  The AST is serialized back to text only at this boundary so the existing
+  formatter keeps its exact NML spelling rules (hex, parentheses, TODO text).
+  ``original_code`` lets hex literals keep their original spelling when the
+  AST still has source locations.
+  """
+  if not isinstance(code_ast, ast.AST):
+    return str(code_ast), "// TODO: Cannot convert non-string switch expression"
+
+  if original_code is not None:
+    # Keep the source spelling for constants/parentheses; the AST is used by
+    # callers for decisions and for store extraction, not as a replacement
+    # for the NML formatter's source-aware spelling rules.
+    return format_switch_expression(
+      original_code,
+      feat_feature,
+      switch_ranges,
+      default_range_exists,
+      allow_persistent_storage,
+      callback_variable_contexts,
+      cargo_labels,
+      variable_feature,
+      variable_index,
+      action2_tables,
+      format_store_condition,
+      acceptance_cargo_ids,
+      production_cargo_ids,
+    )
+
+  source = ""
+  expression_text = unparse_preserving_hex(source, code_ast)
+  expression_text = unescape_python_keywords(expression_text)
+  return format_switch_expression(
+    expression_text,
+    feat_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    callback_variable_contexts,
+    cargo_labels,
+    variable_feature,
+    variable_index,
+    action2_tables,
+    format_store_condition,
+    acceptance_cargo_ids,
+    production_cargo_ids,
+  )
+
+
 def prepare_expression(
   code: object,
   feat_feature: str,

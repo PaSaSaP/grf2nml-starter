@@ -30,6 +30,7 @@ from .expression_format import (
   format_named_action2_calls,
   format_pseudo_operator,
   format_switch_expression,
+  format_switch_expression_ast,
   format_switch_store_condition,
   format_store_value,
   is_direct_store_condition,

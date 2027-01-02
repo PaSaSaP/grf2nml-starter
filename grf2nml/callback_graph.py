@@ -94,8 +94,9 @@ def build_callback_graph(
   for name, node in nodes_by_name.items():
     if node.kind not in ("Switch", "RandomSwitch"):
       continue
-    args = NodeArguments(node).normalized
-    is_dispatcher = is_current_callback_expression(args.get("code"))
+    if node.kind not in ("Switch", "RandomSwitch"):
+      continue
+    is_dispatcher = is_current_callback_expression(NodeArguments(node).raw.get("code"))
     if is_dispatcher:
       dispatchers.add(name)
 

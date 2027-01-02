@@ -252,8 +252,8 @@ def _expand_purchase_switch(
 
   args = NodeArguments(switch_node).raw
   raw_code = args.get("code")
-  code = raw_code.value if isinstance(raw_code, ast.Constant) and isinstance(raw_code.value, str) else raw_code
-  if not (is_current_callback_expression(code) or is_change_properties_subdispatcher(raw_code)):
+  code_arg = raw_code.value if isinstance(raw_code, ast.Constant) and isinstance(raw_code.value, str) else raw_code
+  if not (is_current_callback_expression(code_arg) or is_change_properties_subdispatcher(raw_code)):
     return None
 
   ranges = args.get("ranges")
@@ -309,11 +309,11 @@ def _expand_purchase_switch(
               nested_node,
               nodes_by_name,
               action2_by_ref_id,
-            object_new_names,
-            active,
-            seen_keys,
-            target_resolver,
-          )
+              object_new_names,
+              active,
+              seen_keys,
+              target_resolver,
+            )
           )
           continue
       entries.append(

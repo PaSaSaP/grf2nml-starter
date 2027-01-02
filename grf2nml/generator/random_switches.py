@@ -9,7 +9,7 @@ from .callback_results import apply_callback_return_codes
 from .callback_resolver import SwitchCallbackContext, resolve_context_names
 from .loader import CALLBACK_RESOLVER
 from .comments import normalize_feature_name
-from .expressions import format_switch_expression
+from .expressions import format_switch_expression, format_switch_expression_ast
 from .references import resolve_action2_name
 from .switches import switch_return_value
 from .switch_modify_sprites import apply_random_switch_modifications
@@ -24,8 +24,8 @@ def _format_random_switch_var(
 ) -> str | None:
   """Format a var() group expression using the switch's own scope."""
 
-  formatted, todo = format_switch_expression(
-    ast.unparse(value),
+  formatted, todo = format_switch_expression_ast(
+    value,
     feat_feature,
     variable_index=variable_index,
     action2_tables=action2_tables,

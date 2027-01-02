@@ -25,7 +25,9 @@ from .expressions import (
   constant_context_for_expression,
   format_pseudo_operator,
   format_switch_expression,
+  format_switch_expression_ast,
   is_store_condition,
+  unescape_python_keywords,
   global_constant_name,
   split_expression_arguments,
   split_switch_statements,
@@ -99,8 +101,19 @@ def switch_return_value(
   return f"// TODO: Cannot decode switch return: {ast.unparse(value)}"
 
 
+def _expression_to_text(code: object) -> str | None:
+  if isinstance(code, ast.AST):
+    return unescape_python_keywords(ast.unparse(code))
+  if isinstance(code, str):
+    return code
+  return None
+
+
 def _is_cargo_id_extraction_expression(code: object, spec: tuple[int, int, int, str] | None = None) -> bool:
-  if not isinstance(code, str) or spec is None:
+  if spec is None:
+    return False
+  code = _expression_to_text(code)
+  if code is None:
     return False
   variable_id, start, mask, name = spec
   # Direct getbits form: getbits(<name>, start, width)
@@ -214,15 +227,34 @@ def parse_comparison_call(code: str) -> tuple[str, str, str] | None:
   return operator, left, right
 
 
+def _parse_comparison_call_ast(code: ast.AST) -> tuple[str, str, str] | None:
+  if not (
+    isinstance(code, ast.Call)
+    and isinstance(code.func, ast.Name)
+    and code.func.id.lower() in {"cmpu", "cmps", "cmp", "ucmp"}
+    and len(code.args) == 2
+    and not code.keywords
+  ):
+    return None
+  left = format_pseudo_operator(unescape_python_keywords(ast.unparse(code.args[0])))
+  right = format_pseudo_operator(unescape_python_keywords(ast.unparse(code.args[1])))
+  return code.func.id.lower(), left, right
+
+
 def optimize_comparison_switch(
-  code: str,
+  code: str | ast.AST,
   range_entries: list[tuple[ast.AST, str]],
   default_node: ast.AST | None,
   nodes_by_name: dict[str, Node] | None = None,
   action2_by_ref_id: dict[int, list[str]] | None = None,
   object_new_names: dict[str, str] | None = None,
+  source_code: str | None = None,
 ) -> tuple[str, list[tuple[str, str]], str | None] | None:
-  parsed = parse_comparison_call(code)
+  if isinstance(code, ast.AST) and source_code is not None:
+    parsed = parse_comparison_call(source_code)
+    if parsed is not None:
+      code = source_code
+  parsed = _parse_comparison_call_ast(code) if isinstance(code, ast.AST) else parse_comparison_call(code)
   if parsed is None:
     return None
   if isinstance(default_node, ast.Constant) and default_node.value is None:
@@ -311,6 +343,10 @@ def rewrite_industry_var_64_switch(
 ) -> tuple[str, list[tuple[int, int]], str | None] | None:
   if feat_feature != "FEAT_INDUSTRIES" or not isinstance(ranges_node, ast.Dict):
     return None
+  if isinstance(effective_code, ast.AST):
+    effective_code = unescape_python_keywords(ast.unparse(effective_code))
+  if not isinstance(effective_code, str):
+    return None
   spec = parse_var_spec(effective_code, default_mask=0xFFFFFFFF)
   if spec is None:
     return None
@@ -363,7 +399,11 @@ def is_raw_transported_pct_expression(
   effective_code: object,
   ranges_node: ast.AST | None,
 ) -> bool:
-  if feat_feature != "FEAT_INDUSTRIES" or not isinstance(effective_code, str):
+  if feat_feature != "FEAT_INDUSTRIES":
+    return False
+  if isinstance(effective_code, ast.AST):
+    effective_code = unescape_python_keywords(ast.unparse(effective_code))
+  if not isinstance(effective_code, str):
     return False
   stripped = effective_code.strip()
   if stripped in {
@@ -556,17 +596,21 @@ _RAILTYPE_SWITCH_VARIABLES = frozenset(
 _CARGO_SWITCH_VARIABLES = frozenset({"cargo_type_in_veh"})
 
 
-def _is_railtyable_switch_code(code: str) -> bool:
+def _is_railtyable_switch_code(code: object) -> bool:
   """Return whether a switch expression indexes a railtype table by ID."""
-  stripped = code.strip()
+  text = _expression_to_text(code)
+  if text is None:
+    return False
+  stripped = text.strip()
   if stripped in _RAILTYPE_SWITCH_VARIABLES:
     return True
   return any(stripped.startswith(f"{name}(") for name in _RAILTYPE_SWITCH_VARIABLES)
 
 
-def _is_cargo_switch_code(code: str) -> bool:
+def _is_cargo_switch_code(code: object) -> bool:
   """Return whether a switch expression indexes a cargo table by ID."""
-  return code.strip() in _CARGO_SWITCH_VARIABLES
+  text = _expression_to_text(code)
+  return text is not None and text.strip() in _CARGO_SWITCH_VARIABLES
 
 
 def _coerce_label_table(labels: object) -> LabelTable | None:
@@ -609,6 +653,23 @@ def _refresh_switch_code_ast(ctx: _SwitchContext, node: Node) -> None:
     ctx.code_error = None
   except SwitchCodeParseError as exc:
     ctx.code_error = str(exc)
+
+
+def _parse_switch_code_ast(code: str, ctx: _SwitchContext, node: Node) -> ast.Module | None:
+  try:
+    return parse_switch_code(code, switch_name=ctx.original_switch_name, line=node.line)
+  except SwitchCodeParseError:
+    return None
+
+
+def _effective_expression_ast(code_ast: ast.Module | None) -> ast.AST | None:
+  if code_ast is None:
+    return None
+  if code_ast.body:
+    last = code_ast.body[-1]
+    if isinstance(last, ast.Expr):
+      return last.value
+  return code_ast
 
 
 def _build_switch_context(
@@ -688,6 +749,7 @@ def _build_switch_context(
 
 def _process_ranges(
   ctx: _SwitchContext,
+  node: Node,
 ) -> tuple[
   list[tuple[str, str]],
   list[tuple[int, int]] | None,
@@ -700,6 +762,8 @@ def _process_ranges(
   switch_ranges: list[tuple[int, int]] | None = None
   code = ctx.code
   effective_code = code
+  effective_ast: ast.Module | None = _parse_switch_code_ast(code, ctx, node)
+  effective_expression: ast.AST | str = _effective_expression_ast(effective_ast) or effective_code
   code_statements: list[str] = []
   if isinstance(code, str):
     code_statements = split_switch_statements(code.strip())
@@ -707,7 +771,11 @@ def _process_ranges(
       effective_code = code_statements[-1]
 
   range_values: dict[ast.AST, str] = {}
-  var64_rewrite = rewrite_industry_var_64_switch(ctx.variable_feature, effective_code, ctx.ranges_node)
+  var64_rewrite = rewrite_industry_var_64_switch(
+    ctx.variable_feature,
+    effective_expression,
+    ctx.ranges_node,
+  )
   if var64_rewrite is not None:
     replacement_expr, remapped_bounds, var64_note = var64_rewrite
     if len(code_statements) > 1:
@@ -715,6 +783,8 @@ def _process_ranges(
     else:
       code = replacement_expr
     effective_code = replacement_expr
+    effective_ast = _parse_switch_code_ast(code, ctx, node)
+    effective_expression = _effective_expression_ast(effective_ast) or effective_code
     if var64_note:
       switch_notes.append(var64_note)
     if isinstance(ctx.ranges_node, ast.Dict):
@@ -753,7 +823,11 @@ def _process_ranges(
       ctx.callback_variable_contexts,
       ctx.variable_index,
     )
-    scale_pct = is_raw_transported_pct_expression(ctx.variable_feature, effective_code, ctx.ranges_node)
+    scale_pct = is_raw_transported_pct_expression(
+      ctx.variable_feature,
+      effective_expression,
+      ctx.ranges_node,
+    )
     if scale_pct:
       pct_spec = parse_var_spec(effective_code, default_mask=0xFF)
       if pct_spec is not None and pct_spec[0] in {0x9C, 0x9D}:
@@ -767,6 +841,8 @@ def _process_ranges(
         else:
           code = replacement_expr
         effective_code = replacement_expr
+        effective_ast = _parse_switch_code_ast(code, ctx, node)
+        effective_expression = _effective_expression_ast(effective_ast) or effective_code
 
     scaled_bounds_seen: list[tuple[int, int]] = []
     if isinstance(ctx.ranges_node, ast.Dict):
@@ -790,7 +866,10 @@ def _process_ranges(
           if (
             ctx.is_cargo_callback
             and ctx.cargo_labels is not None
-            and _is_cargo_id_extraction_expression(code, ctx.cargo_extraction_spec)
+            and _is_cargo_id_extraction_expression(
+              effective_expression,
+              ctx.cargo_extraction_spec,
+            )
           ):
             integer = ast_integer(key_node)
             if integer is not None:
@@ -800,11 +879,11 @@ def _process_ranges(
                 quoted=False,
                 fallback=key_text,
               )
-        if _is_railtyable_switch_code(effective_code) and ctx.railtyable_table is not None:
+        if _is_railtyable_switch_code(effective_expression) and ctx.railtyable_table is not None:
           mapped_key = _map_label_range_key(ctx.railtyable_table, key_node, code_constant_context)
           if mapped_key is not None:
             key_text = mapped_key
-        if _is_cargo_switch_code(effective_code):
+        if _is_cargo_switch_code(effective_expression):
           cargo_table = _coerce_label_table(ctx.cargo_labels)
           if cargo_table is not None:
             mapped_key = _map_label_range_key(cargo_table, key_node, code_constant_context)
@@ -996,21 +1075,23 @@ def generate_switch_impl(inputs) -> str:
 
   _refresh_switch_code_ast(ctx, node)
 
-  # Etap 1: przetwarzanie zakresÄ‚Ĺ‚w (ranges) switcha.
-  range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx)
+  # Etap 1: przetwarzanie zakresów (ranges) switcha.
+  range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx, node)
+  final_ast = _parse_switch_code_ast(code, ctx, node)
 
-  # ModifySprites wymaga zachowania wszystkich gaÄąâ€šĂ„â„˘zi i oryginalnej kolejnoÄąâ€şci;
-  # optymalizacja porÄ‚Ĺ‚wnawcza mogÄąâ€šaby usunĂ„â€¦Ă„â€ˇ/poÄąâ€šĂ„â€¦czyĂ„â€ˇ pola wskazane przez offsety.
+  # ModifySprites wymaga zachowania wszystkich gałęzi i oryginalnej kolejności;
+  # optymalizacja porównawcza mogaby usunąć/poluzować pola wskazane przez offsety.
   optimized = (
     None
     if modify_sprites
     else optimize_comparison_switch(
-      code,
+      _effective_expression_ast(final_ast) or code,
       ast_range_entries,
       ctx.default_node,
       ctx.action2_nodes_by_name,
       ctx.action2_by_ref_id,
       ctx.object_new_names,
+      source_code=code,
     )
   )
 
@@ -1019,34 +1100,67 @@ def generate_switch_impl(inputs) -> str:
   optimized_default: str | None = None
   if optimized is not None:
     expression, optimized_range_entries, optimized_default = optimized
-    expression, expression_todo = format_switch_expression(
-      expression,
-      ctx.feat_feature,
-      callback_variable_contexts=ctx.callback_variable_contexts,
-      cargo_labels=ctx.cargo_labels,
-      variable_feature=ctx.variable_feature,
-      variable_index=ctx.variable_index,
-      action2_tables=ctx.action2_tables,
-      format_store_condition=ctx.store_condition,
-      acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
-      production_cargo_ids=ctx.expr_production_cargo_ids,
-    )
+    optimized_ast = _parse_switch_code_ast(expression, ctx, node)
+    if optimized_ast is not None:
+      expression, expression_todo = format_switch_expression_ast(
+        optimized_ast,
+        ctx.feat_feature,
+        callback_variable_contexts=ctx.callback_variable_contexts,
+        cargo_labels=ctx.cargo_labels,
+        variable_feature=ctx.variable_feature,
+        variable_index=ctx.variable_index,
+        action2_tables=ctx.action2_tables,
+        format_store_condition=ctx.store_condition,
+        acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+        production_cargo_ids=ctx.expr_production_cargo_ids,
+        original_code=expression,
+      )
+    else:
+      expression, expression_todo = format_switch_expression(
+        expression,
+        ctx.feat_feature,
+        callback_variable_contexts=ctx.callback_variable_contexts,
+        cargo_labels=ctx.cargo_labels,
+        variable_feature=ctx.variable_feature,
+        variable_index=ctx.variable_index,
+        action2_tables=ctx.action2_tables,
+        format_store_condition=ctx.store_condition,
+        acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+        production_cargo_ids=ctx.expr_production_cargo_ids,
+      )
     range_entries = optimized_range_entries or []
   else:
-    expression, expression_todo = format_switch_expression(
-      code,
-      ctx.feat_feature,
-      switch_ranges,
-      ctx.default_node is not None,
-      callback_variable_contexts=ctx.callback_variable_contexts,
-      cargo_labels=ctx.cargo_labels,
-      variable_feature=ctx.variable_feature,
-      variable_index=ctx.variable_index,
-      action2_tables=ctx.action2_tables,
-      format_store_condition=ctx.store_condition,
-      acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
-      production_cargo_ids=ctx.expr_production_cargo_ids,
-    )
+    if final_ast is not None:
+      expression, expression_todo = format_switch_expression_ast(
+        final_ast,
+        ctx.feat_feature,
+        switch_ranges,
+        ctx.default_node is not None,
+        callback_variable_contexts=ctx.callback_variable_contexts,
+        cargo_labels=ctx.cargo_labels,
+        variable_feature=ctx.variable_feature,
+        variable_index=ctx.variable_index,
+        action2_tables=ctx.action2_tables,
+        format_store_condition=ctx.store_condition,
+        acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+        production_cargo_ids=ctx.expr_production_cargo_ids,
+        original_code=code,
+      )
+    else:
+      expression, expression_todo = format_switch_expression(
+        code,
+        ctx.feat_feature,
+        switch_ranges,
+        ctx.default_node is not None,
+        callback_variable_contexts=ctx.callback_variable_contexts,
+        cargo_labels=ctx.cargo_labels,
+        variable_feature=ctx.variable_feature,
+        variable_index=ctx.variable_index,
+        action2_tables=ctx.action2_tables,
+        format_store_condition=ctx.store_condition,
+        acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+        production_cargo_ids=ctx.expr_production_cargo_ids,
+      )
 
   # Etap 4: zastosowanie kodÄ‚Ĺ‚w zwrotnych callbackÄ‚Ĺ‚w.
   range_entries = _apply_callback_codes_to_entries(ctx, range_entries)

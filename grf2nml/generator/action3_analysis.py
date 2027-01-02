@@ -51,11 +51,20 @@ def reset_action3_analysis_caches() -> None:
 
 
 def is_current_callback_expression(code: object) -> bool:
-  if not isinstance(code, str):
-    return False
-  try:
-    expression = ast.parse(code, mode="eval").body
-  except SyntaxError:
+  if isinstance(code, ast.Constant) and isinstance(code.value, str):
+    code = code.value
+  if isinstance(code, ast.Module):
+    if not code.body or not isinstance(code.body[-1], ast.Expr):
+      return False
+    expression = code.body[-1].value
+  elif isinstance(code, ast.AST):
+    expression = code
+  elif isinstance(code, str):
+    try:
+      expression = ast.parse(code.strip(), mode="eval").body
+    except SyntaxError:
+      return False
+  else:
     return False
 
   def is_callback_name(node: ast.AST) -> bool:
@@ -92,6 +101,24 @@ def is_current_callback_expression(code: object) -> bool:
   )
 
 
+def code_ast_from_node(node: Node) -> ast.AST | None:
+  """Return the AST for a Switch/RandomSwitch code expression, if available."""
+  value = NodeArguments(node).raw.get("code")
+  if isinstance(value, ast.Constant) and isinstance(value.value, str):
+    try:
+      return ast.parse(value.value.strip(), mode="eval").body
+    except (SyntaxError, ValueError):
+      return None
+  if isinstance(value, ast.AST):
+    return value
+  if isinstance(value, str):
+    try:
+      return ast.parse(value.strip(), mode="eval").body
+    except (SyntaxError, ValueError):
+      return None
+  return None
+
+
 def action3_dispatcher(
   action3: Node,
   feat_feature: str,
@@ -104,9 +131,10 @@ def action3_dispatcher(
   if dispatcher is None or dispatcher.kind != "Switch":
     return None
   dispatcher_args = NodeArguments(dispatcher).normalized
+  dispatcher_raw = NodeArguments(dispatcher).raw
   if normalize_feature_name(
     dispatcher_args.get("feature", "UNKNOWN")
-  ) != feat_feature or not is_current_callback_expression(dispatcher_args.get("code")):
+  ) != feat_feature or not is_current_callback_expression(dispatcher_raw.get("code")):
     return None
 
   ranges_node = NodeArguments(dispatcher).raw.get("ranges")
@@ -214,9 +242,13 @@ def iter_reference_edges(
       yield from reference_targets_in_ast(body, nodes_by_name, nodes_by_ref_id)
 
   if include_code:
-    code = code_from_node(node)
-    if code:
-      yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
+    code_ast = code_ast_from_node(node)
+    if code_ast is not None:
+      yield from reference_targets_in_ast(code_ast, nodes_by_name, nodes_by_ref_id)
+    else:
+      code = code_from_node(node)
+      if code:
+        yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
 
 
 def iter_code_reference_edges(
@@ -231,9 +263,14 @@ def iter_code_reference_edges(
   boundary: the caller invokes it, rather than merely depending on it.
   """
   code = NodeArguments(node).raw.get("code")
-  if not (isinstance(code, ast.Constant) and isinstance(code.value, str)):
+  if isinstance(code, ast.Constant) and isinstance(code.value, str):
+    yield from reference_targets_in_text(code.value, nodes_by_name, nodes_by_ref_id)
     return
-  yield from reference_targets_in_text(code.value, nodes_by_name, nodes_by_ref_id)
+  if isinstance(code, ast.AST):
+    yield from reference_targets_in_ast(code, nodes_by_name, nodes_by_ref_id)
+    return
+  if isinstance(code, str):
+    yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
 
 
 def _collect_boundary_info_uncached(
@@ -255,7 +292,7 @@ def _collect_boundary_info_uncached(
     if node.kind not in {"Switch", "RandomSwitch"}:
       continue
     args = NodeArguments(node).normalized
-    if not is_current_callback_expression(args.get("code")):
+    if not is_current_callback_expression(NodeArguments(node).raw.get("code")):
       continue
     targets: set[str] = set()
     ranges_node = args.get("ranges")
@@ -851,8 +888,10 @@ def extract_names_from_ast(node: ast.AST | None) -> set[str]:
   return names
 
 
-def extract_names_from_code(code: str | None) -> set[str]:
-  """Extract all ast.Name ids from a switch code expression string."""
+def extract_names_from_code(code: str | ast.AST | None) -> set[str]:
+  """Extract all ast.Name ids from a switch code expression string or AST."""
+  if isinstance(code, ast.AST):
+    return extract_names_from_ast(code)
   if not code or not isinstance(code, str):
     return set()
   try:
@@ -903,7 +942,11 @@ def collect_object_callback_names(
       continue
 
     referenced: set[str] = set()
-    referenced |= extract_names_from_code(code_from_node(node))
+    code_ast = code_ast_from_node(node)
+    if code_ast is not None:
+      referenced |= extract_names_from_ast(code_ast)
+    else:
+      referenced |= extract_names_from_code(code_from_node(node))
     args_node = NodeArguments(node).raw
     ranges_node = args_node.get("ranges")
     if isinstance(ranges_node, ast.Dict):
