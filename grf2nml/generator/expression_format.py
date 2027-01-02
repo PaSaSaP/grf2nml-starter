@@ -182,6 +182,100 @@ def format_expression_constants(
   return result
 
 
+def _build_switch_expression_status(
+  expression: str,
+  lookup_feature: str,
+  switch_ranges: list[tuple[int, int]] | None,
+  default_range_exists: bool,
+  allow_persistent_storage: bool,
+  table: CargoTable | dict[int, str] | None,
+  action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+  original_code: str,
+  format_store_condition: bool,
+) -> tuple[tuple[str, str | None] | None, str | None]:
+  from .switch_stores import build_switch_expression_ast_status
+
+  return build_switch_expression_ast_status(
+    expression,
+    lookup_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    table,
+    action2_tables,
+    original_code,
+    format_store_condition,
+  )
+
+
+def _switch_unsupported_todo(reason: str, original_code: str) -> str:
+  detail = reason.removeprefix("invalid switch code: ")
+  return (
+    "// TODO: Switch code cannot be represented by the AST boundary; "
+    f"reason: {detail}\n"
+    "// Original expression (not emitted):\n" + "\n".join("// " + line for line in (original_code.splitlines() or [""]))
+  )
+
+
+def _has_temp_perm_assignment(expression: str) -> bool:
+  return re.search(r"\b(?:TEMP|PERM)\s*\[[^\]]*\]\s*=(?!=)", expression) is not None
+
+
+def _needs_text_pseudo_boundary(expression: str) -> bool:
+  """Return True for NML pseudo syntax the Python AST boundary rejects.
+
+  ``cmpu``/``minu``/``maxs``/etc. are lowered to NML ``?:`` expressions and
+  logical negation is written as ``!``.  These are valid NML but not Python
+  syntax.  The text formatter owns this narrow boundary; expressions with a
+  TEMP/PERM assignment still go through the AST path or a TODO.
+  """
+
+  if _has_temp_perm_assignment(expression):
+    return False
+  return re.search(r"\?(?::|\s)", expression) is not None or re.search(r"!(?!=)", expression) is not None
+
+
+def _format_text_pipeline(
+  expression: str,
+  lookup_feature: str,
+  switch_ranges: list[tuple[int, int]] | None,
+  default_range_exists: bool,
+  allow_persistent_storage: bool,
+  table: CargoTable | dict[int, str] | None,
+  action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+  original_code: str,
+  format_store_condition: bool,
+) -> tuple[str, str | None]:
+  expression, var_placeholders = extract_var_placeholders(
+    expression,
+    lookup_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    table,
+    action2_tables,
+  )
+
+  from . import switch_stores
+
+  built = switch_stores.build_switch_expression(
+    expression,
+    var_placeholders,
+    original_code,
+    format_store_condition,
+  )
+  if built is not None:
+    return built
+
+  return finalize_expression(
+    expression,
+    [],
+    var_placeholders,
+    format_store_condition,
+    None,
+  )
+
+
 def format_switch_expression(
   code: object,
   feat_feature: str = "",
@@ -228,10 +322,26 @@ def format_switch_expression(
     original_code,
   ) = prepared
 
-  # Etap 2: ekstrakcja placeholderów zmiennych na AST.
-  from .switch_stores import build_switch_expression_ast
+  if (
+    "/*" in expression
+    and not _has_temp_perm_assignment(expression)
+    and not re.search(r"\b(?:TEMP|PERM)\s*\[", expression)
+  ):
+    expression, var_placeholders = extract_var_placeholders(
+      expression,
+      lookup_feature,
+      switch_ranges,
+      default_range_exists,
+      allow_persistent_storage,
+      table,
+      action2_tables,
+    )
+    return finalize_expression(expression, [], var_placeholders, format_store_condition, None)
 
-  built = build_switch_expression_ast(
+  # The AST is authoritative for any expression containing TEMP/PERM or stores.
+  # If it cannot represent the code, return an explicit TODO instead of falling
+  # through to textual instruction splitting.
+  built, reason = _build_switch_expression_status(
     expression,
     lookup_feature,
     switch_ranges,
@@ -243,10 +353,31 @@ def format_switch_expression(
     format_store_condition,
   )
   if built is not None:
-    return built
+    built_expression, built_todo = built
+    if built_todo is not None and built_expression == original_code and "semantics preserved" not in built_todo:
+      built_expression = "0"
+    return built_expression, built_todo
+  if reason != "no_store":
+    if reason.startswith("invalid switch code:") and _needs_text_pseudo_boundary(expression):
+      built = _format_text_pipeline(
+        expression,
+        lookup_feature,
+        switch_ranges,
+        default_range_exists,
+        allow_persistent_storage,
+        table,
+        action2_tables,
+        original_code,
+        format_store_condition,
+      )
+      if built[1] is None:
+        return built
+    return "0", _switch_unsupported_todo(reason, original_code)
 
-  # Zgodność: tekstowa ekstrakcja placeholderów, gdy AST nie jest dostępne.
-  expression, var_placeholders = extract_var_placeholders(
+  # Valid expressions without TEMP/PERM retain the existing text formatter so
+  # constant/Action2 spelling rules stay stable. This is not a store fallback:
+  # the AST classifier already proved there is no TEMP/PERM access.
+  return _format_text_pipeline(
     expression,
     lookup_feature,
     switch_ranges,
@@ -254,44 +385,8 @@ def format_switch_expression(
     allow_persistent_storage,
     table,
     action2_tables,
-  )
-
-  from . import switch_stores
-
-  built = switch_stores.build_switch_expression(
-    expression,
-    var_placeholders,
     original_code,
     format_store_condition,
-  )
-  if built is not None:
-    return built
-
-  # Etap 3: ekstrakcja zagnieżdżonych operacji store (TEMP/PERM).
-  expression, nested_stores, todo_comment, is_unsupported = extract_nested_stores(
-    expression, var_placeholders, original_code
-  )
-  if is_unsupported:
-    return expression, todo_comment
-
-  # Etap 4: podział i budowanie instrukcji store.
-  result = split_and_build_stores(
-    expression,
-    nested_stores,
-    var_placeholders,
-    format_store_condition,
-    todo_comment,
-  )
-  if result is not None:
-    return result
-
-  # Etap 5: finalizacja wynikowego wyrażenia.
-  return finalize_expression(
-    expression,
-    nested_stores,
-    var_placeholders,
-    format_store_condition,
-    todo_comment,
   )
 
 

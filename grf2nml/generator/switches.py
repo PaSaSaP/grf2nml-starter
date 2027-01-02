@@ -465,10 +465,12 @@ class _SwitchContext:
   scope: str
   switch_name: str
   original_switch_name: str
+  line: int
   code: str
   code_ast: ast.Module | None
   original_code: str
   code_error: str | None
+  code_non_string: bool
   store_condition: bool
   ranges_node: ast.AST | None
   default_node: ast.AST | None
@@ -648,6 +650,8 @@ def _map_label_range_key(
 
 
 def _refresh_switch_code_ast(ctx: _SwitchContext, node: Node) -> None:
+  if ctx.code_non_string:
+    return
   try:
     ctx.code_ast = parse_switch_code(ctx.code, switch_name=ctx.original_switch_name, line=node.line)
     ctx.code_error = None
@@ -694,7 +698,12 @@ def _build_switch_context(
   args_node = node_arguments.raw
   args = node_arguments.normalized
 
+  raw_code_value = node_arguments.raw.get("code")
+  raw_value = raw_code_value.value if isinstance(raw_code_value, ast.Constant) else raw_code_value
+  code_non_string = not isinstance(raw_value, str)
   code_ast, original_code, code_error = switch_code_parts(node)
+  if code_non_string:
+    original_code = ""
   _switch_args: SwitchArgs = {
     "feature": normalize_feature_name(args.get("feature", "UNKNOWN")),
     "related_scope": args.get("related_scope") is True,
@@ -722,10 +731,12 @@ def _build_switch_context(
     scope=scope,
     switch_name=switch_name,
     original_switch_name=original_switch_name,
+    line=node.line,
     code=code,
     code_ast=code_ast,
     original_code=original_code,
     code_error=code_error,
+    code_non_string=code_non_string,
     store_condition=store_condition,
     ranges_node=args_node.get("ranges"),
     default_node=args_node.get("default"),
@@ -965,6 +976,33 @@ def _substitute_object_names(ctx: _SwitchContext, expression: str) -> str:
   return expression
 
 
+def _switch_location_header(ctx: _SwitchContext) -> str:
+  return f"// Switch {ctx.original_switch_name} (line {ctx.line}):"
+
+
+def _invalid_switch_output(ctx: _SwitchContext, node: Node) -> str:
+  original = "<non-string>" if ctx.code_non_string else (ctx.code or "")
+  lines = [
+    _switch_location_header(ctx),
+    f"// TODO: Switch code could not be formatted: {ctx.code_error or 'unknown error'}",
+    "// Original expression (not emitted):",
+  ]
+  if original:
+    lines.extend("// " + line for line in original.splitlines())
+  else:
+    lines.append("// <empty>")
+  return _build_switch_output(
+    ctx,
+    "0",
+    "\n".join(lines),
+    [],
+    None,
+    None,
+    ctx.default_node,
+    [],
+  )
+
+
 def _build_switch_output(
   ctx: _SwitchContext,
   expression: str,
@@ -978,6 +1016,11 @@ def _build_switch_output(
 ) -> str:
   lines: list[str] = []
   if expression_todo:
+    header = _switch_location_header(ctx)
+    if header not in expression_todo:
+      lines.append(header)
+    first_todo_line = expression_todo.splitlines()[0] if expression_todo.splitlines() else ""
+    logger.warning("Switch %s (line %d): %s", ctx.original_switch_name, ctx.line, first_todo_line)
     lines.extend(expression_todo.split("\n"))
     lines.append("")
   if ctx.naming_diagnostics is not None:
@@ -1074,6 +1117,9 @@ def generate_switch_impl(inputs) -> str:
     )
 
   _refresh_switch_code_ast(ctx, node)
+
+  if ctx.code_error:
+    return _invalid_switch_output(ctx, node)
 
   # Etap 1: przetwarzanie zakresów (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, code = _process_ranges(ctx, node)

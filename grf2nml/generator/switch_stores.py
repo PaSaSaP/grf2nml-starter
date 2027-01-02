@@ -428,6 +428,50 @@ def extract_var_placeholders_ast(
   return unescape_python_keywords(text), transformer.placeholders
 
 
+def build_switch_expression_ast_status(
+  expression: str,
+  lookup_feature: str,
+  switch_ranges: list[tuple[int, int]] | None,
+  default_range_exists: bool,
+  allow_persistent_storage: bool,
+  table: CargoTable | dict[int, str] | None,
+  action2_tables: dict[str, dict[str, dict[str, object]]] | None,
+  original_code: str,
+  format_store_condition: bool,
+) -> tuple[tuple[str, str | None] | None, str | None]:
+  """Build an AST-backed expression and report why it cannot be built.
+
+  Returns ``(built, None)`` for a supported expression, ``(None, "no_store")``
+  for a valid expression without TEMP/PERM (the caller may use the explicit
+  text formatter), and ``(None, reason)`` for parse/validation failures or
+  constructs the AST builder rejects.
+  """
+
+  try:
+    parse_source = prepare_switch_code_for_parse(expression)
+    module = parse_switch_code(expression)
+  except SwitchCodeParseError as exc:
+    return None, f"invalid switch code: {exc.reason}"
+  if not _contains_temp_perm_access(module):
+    return None, "no_store"
+  ast_expression, placeholders = extract_var_placeholders_ast(
+    module,
+    parse_source,
+    lookup_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    table,
+    action2_tables,
+  )
+  if ast_expression is None:
+    ast_expression = expression
+  built = build_switch_expression(ast_expression, placeholders, original_code, format_store_condition)
+  if built is None:
+    return None, "unsupported switch construct"
+  return built, None
+
+
 def build_switch_expression_ast(
   expression: str,
   lookup_feature: str,
@@ -441,26 +485,18 @@ def build_switch_expression_ast(
 ) -> tuple[str, str | None] | None:
   """Build NML using AST var extraction before the store builder."""
 
-  try:
-    parse_source = prepare_switch_code_for_parse(expression)
-    module = parse_switch_code(expression)
-  except SwitchCodeParseError:
-    return None
-  if not _contains_temp_perm_access(module):
-    return None
-  ast_expression, placeholders = extract_var_placeholders_ast(
-    module,
-    parse_source,
+  built, _reason = build_switch_expression_ast_status(
+    expression,
     lookup_feature,
     switch_ranges,
     default_range_exists,
     allow_persistent_storage,
     table,
     action2_tables,
+    original_code,
+    format_store_condition,
   )
-  if ast_expression is None:
-    ast_expression = expression
-  return build_switch_expression(ast_expression, placeholders, original_code, format_store_condition)
+  return built
 
 
 def build_switch_expression(

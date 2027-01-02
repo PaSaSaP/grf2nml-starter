@@ -96,6 +96,44 @@ def _strip_comments_outside_literals(text: str) -> str:
   return "".join(output)
 
 
+def _strip_block_comments(text: str) -> str:
+  """Remove NML ``/* ... */`` comments while preserving line structure."""
+
+  output: list[str] = []
+  index = 0
+  length = len(text)
+  quote: str | None = None
+  while index < length:
+    char = text[index]
+    if quote is not None:
+      output.append(char)
+      if char == "\\" and index + 1 < length:
+        output.append(text[index + 1])
+        index += 2
+        continue
+      if char == quote:
+        quote = None
+      index += 1
+      continue
+    if char in {"'", '"'}:
+      quote = char
+      output.append(char)
+      index += 1
+      continue
+    if text.startswith("/*", index):
+      end = text.find("*/", index + 2)
+      if end == -1:
+        output.append(" " * (length - index))
+        break
+      comment = text[index : end + 2]
+      output.append("".join("\n" if ch == "\n" else " " for ch in comment))
+      index = end + 2
+      continue
+    output.append(char)
+    index += 1
+  return "".join(output)
+
+
 def _prepare_parse_text(text: str) -> str:
   """Escape NML pseudo-keywords and unsigned division outside literals.
 
@@ -270,7 +308,7 @@ def parse_switch_code(
       switch_name=switch_name,
       line=line,
     )
-  stripped = original_code.strip()
+  stripped = _strip_block_comments(original_code.strip())
   if not stripped:
     raise SwitchCodeParseError(
       "switch code is empty",
@@ -312,12 +350,21 @@ def switch_code_parts(node: Node) -> tuple[ast.Module | None, str, str | None]:
     return cached[1], cached[2], cached[3]
 
   raw_code = NodeArguments(node).raw.get("code")
-  if isinstance(raw_code, ast.Constant) and isinstance(raw_code.value, str):
-    text = raw_code.value
-  elif isinstance(raw_code, str):
-    text = raw_code
+  if isinstance(raw_code, ast.Constant):
+    raw_value = raw_code.value
   else:
-    text = str(NodeArguments(node).normalized.get("code", ""))
+    raw_value = raw_code
+  if not isinstance(raw_value, str):
+    text = "" if raw_value is None else str(raw_value)
+    entry: tuple[ast.Call, ast.Module | None, str, str | None] = (
+      call,
+      None,
+      text,
+      f"switch code must be a string, got {type(raw_value).__name__}",
+    )
+    node._switch_code_cache = entry
+    return entry[1], entry[2], entry[3]
+  text = raw_value
 
   try:
     module = parse_switch_code(text, switch_name=node.name, line=node.line)

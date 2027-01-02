@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from grf2nml.callback_graph import build_callback_graph
 from grf2nml.generator.action3_analysis import (
   code_ast_from_node,
   is_current_callback_expression,
@@ -69,6 +70,19 @@ class Phase4ASTConsumerTests(unittest.TestCase):
 
     targets = list(iter_code_reference_edges(caller, {"helper": helper}, {}))
     self.assertIn("helper", targets)
+
+  def test_callback_graph_detects_dispatcher_from_constant_code(self) -> None:
+    helper = make_node(
+      "helper = Switch(feature='TRAIN', code='getbits(current_callback, 0, 8)', ranges={0: Ref(0)}, default=Ref(1))"
+    )
+    edges, dispatchers, missing = build_callback_graph(
+      {"helper": helper},
+      {0: ["CB0"], 1: ["CB1"]},
+    )
+
+    self.assertIn("helper", dispatchers)
+    self.assertEqual(edges["helper"], ["CB0"])
+    self.assertEqual(missing, set())
 
   def test_switch_predicates_accept_ast(self) -> None:
     ranges = ast.parse("{0xFFFF: CB(0)}", mode="eval").body
