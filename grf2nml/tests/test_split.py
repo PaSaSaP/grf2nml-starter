@@ -84,10 +84,7 @@ def _define_train(item_id: int, speed: int = 80) -> str:
 
 def _define_train_multiple(first_id: int, speeds: list[int]) -> str:
   speed_list = ", ".join(str(speed) for speed in speeds)
-  return (
-    f"DefineMultiple(feature=TRAIN, first_id={first_id}, count={len(speeds)}, "
-    f"props={{'speed': [{speed_list}]}})"
-  )
+  return f"DefineMultiple(feature=TRAIN, first_id={first_id}, count={len(speeds)}, props={{'speed': [{speed_list}]}})"
 
 
 def _switch_train(name: str, default: str = "CB(10)") -> str:
@@ -439,10 +436,11 @@ class SplitTrainTests(unittest.TestCase):
       files = self._run(source, tmp)
       self.assertIn("train_5.pnml", files)
       self.assertIn("train_7.pnml", files)
-      self.assertIn("shared_train.pnml", files)
+      self.assertIn("shared_group_train_1.pnml", files)
+      self.assertNotIn("shared_train.pnml", files)
       train5 = files["train_5.pnml"]
       train7 = files["train_7.pnml"]
-      shared = files["shared_train.pnml"]
+      shared = files["shared_group_train_1.pnml"]
       self.assertIn("item(FEAT_TRAINS, train_5, 5)", train5)
       self.assertIn("item(FEAT_TRAINS, train_6, 6)", train5)
       self.assertIn("item(FEAT_TRAINS, item_5)", train5)
@@ -454,7 +452,7 @@ class SplitTrainTests(unittest.TestCase):
       self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_train_5", train7)
       all_content = files["all.pnml"]
       self.assertLess(
-        all_content.index('#include "shared_train.pnml"'),
+        all_content.index('#include "shared_group_train_1.pnml"'),
         all_content.index('#include "train_5.pnml"'),
       )
       self.assertLess(
@@ -462,7 +460,7 @@ class SplitTrainTests(unittest.TestCase):
         all_content.index('#include "train_7.pnml"'),
       )
 
-  def test_two_trains_shared_switch_shared_train(self) -> None:
+  def test_two_trains_shared_switch_gets_train_group_file(self) -> None:
     source = "\n".join(
       [
         _define_train(5, 80),
@@ -474,22 +472,74 @@ class SplitTrainTests(unittest.TestCase):
     )
     with tempfile.TemporaryDirectory() as tmp:
       files = self._run(source, tmp)
-      self.assertIn("shared_train.pnml", files)
-      self.assertIn("switch(FEAT_TRAINS, SELF, ref_shared", files["shared_train.pnml"])
+      self.assertIn("shared_group_train_1.pnml", files)
+      self.assertNotIn("shared_train.pnml", files)
+      self.assertIn("switch(FEAT_TRAINS, SELF, ref_shared", files["shared_group_train_1.pnml"])
       self.assertIn("item(FEAT_TRAINS, train_5, 5)", files["train_5.pnml"])
       self.assertIn("item(FEAT_TRAINS, train_6, 6)", files["train_6.pnml"])
       self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_shared", files["train_5.pnml"])
       self.assertNotIn("switch(FEAT_TRAINS, SELF, ref_shared", files["train_6.pnml"])
       all_content = files["all.pnml"]
-      self.assertEqual(all_content.count('#include "shared_train.pnml"'), 1)
+      self.assertEqual(all_content.count('#include "shared_group_train_1.pnml"'), 1)
       self.assertLess(
-        all_content.index('#include "shared_train.pnml"'),
+        all_content.index('#include "shared_group_train_1.pnml"'),
         all_content.index('#include "train_5.pnml"'),
       )
       self.assertLess(
         all_content.index('#include "train_5.pnml"'),
         all_content.index('#include "train_6.pnml"'),
       )
+
+  def test_nested_dependencies_are_grouped_by_exact_train_owners(self) -> None:
+    source = "\n".join(
+      [
+        *(_define_train(train_id, 80 + train_id) for train_id in range(5, 9)),
+        "shared_leaf_56 = Switch(feature=TRAIN, ref_id=105, related_scope=False, code='1', ranges={}, default=CB(1))",
+        (
+          "shared_root_56 = Switch(feature=TRAIN, ref_id=104, related_scope=False, "
+          "code='1', ranges={1: shared_leaf_56}, default=CB(0))"
+        ),
+        (
+          "middle_5 = Switch(feature=TRAIN, ref_id=103, related_scope=False, "
+          "code='1', ranges={1: shared_root_56}, default=CB(0))"
+        ),
+        (
+          "outer_5 = Switch(feature=TRAIN, ref_id=102, related_scope=False, "
+          "code='1', ranges={1: middle_5}, default=CB(0))"
+        ),
+        "shared_leaf_78 = Switch(feature=TRAIN, ref_id=108, related_scope=False, code='1', ranges={}, default=CB(1))",
+        (
+          "shared_root_78 = Switch(feature=TRAIN, ref_id=107, related_scope=False, "
+          "code='1', ranges={1: shared_leaf_78}, default=CB(0))"
+        ),
+        _action3_train([5], "outer_5"),
+        _action3_train([6], "shared_root_56"),
+        _action3_train([7], "shared_root_78"),
+        _action3_train([8], "shared_root_78"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    first_group = files["shared_group_train_1.pnml"]
+    second_group = files["shared_group_train_2.pnml"]
+    self.assertIn("shared_root_56", first_group)
+    self.assertIn("shared_leaf_56", first_group)
+    self.assertIn("shared_root_78", second_group)
+    self.assertIn("shared_leaf_78", second_group)
+    self.assertNotIn("middle_5", first_group)
+    self.assertNotIn("outer_5", first_group)
+    self.assertNotIn("shared_train.pnml", files)
+    self.assertNotIn("shared.pnml", files)
+    all_content = files["all.pnml"]
+    self.assertLess(
+      all_content.index('#include "shared_group_train_1.pnml"'),
+      all_content.index('#include "shared_group_train_2.pnml"'),
+    )
+    self.assertLess(
+      all_content.index('#include "shared_group_train_2.pnml"'),
+      all_content.index('#include "train_5.pnml"'),
+    )
 
   def test_train_no_climate_define_multiple_all_disabled_in_range_file(self) -> None:
     source = "\n".join(
@@ -861,8 +911,10 @@ class SplitCycleTests(unittest.TestCase):
     source = "\n".join(
       [
         _define_house(8, 0),
-        ("ref_cycle = Switch(feature=HOUSE, ref_id=240, related_scope=False, "
-        "code='current_callback', ranges={0: ref_cycle}, default=CB(10))"),
+        (
+          "ref_cycle = Switch(feature=HOUSE, ref_id=240, related_scope=False, "
+          "code='current_callback', ranges={0: ref_cycle}, default=CB(10))"
+        ),
         _action3([8], "ref_cycle"),
       ]
     )
@@ -960,12 +1012,12 @@ class SplitManifestTests(unittest.TestCase):
 class SplitChunkReuseTests(unittest.TestCase):
   """Tests for chunk reuse from standard generation in split files."""
 
-  def _run(self, source: str, tmp: str) -> dict[str, str]:
+  def _run(self, source: str, tmp: str, line_numbers: bool = False) -> dict[str, str]:
     input_path = Path(tmp) / "input.py"
     output_path = Path(tmp) / "output.nml"
     split_dir = Path(tmp) / "split"
     input_path.write_text(source, encoding="utf-8")
-    convert(str(input_path), str(output_path), split_dir=str(split_dir))
+    convert(str(input_path), str(output_path), split_dir=str(split_dir), line_numbers=line_numbers)
     files = {}
     for f in split_dir.iterdir():
       if f.name.startswith("."):
@@ -1006,6 +1058,41 @@ class SplitChunkReuseTests(unittest.TestCase):
       shared = files["shared_house.pnml"]
       self.assertIn("switch(FEAT_HOUSES, SELF, ref_shared", shared)
       self.assertIn("return 10;", shared)
+
+  def test_modify_sprites_switch_chunk_and_line_numbers_are_reused(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(5, 80),
+        "ModifySprites([{'num': 126, 'size': 2, 'offset': 11}])",
+        (
+          "ref_train_5 = Switch(feature=TRAIN, ref_id=247, related_scope=False, "
+          "code='1', ranges={(1, 0): CB(0)}, default=CB(0))"
+        ),
+        _action3_train([5], "ref_train_5"),
+        _define_house(8, 0),
+        _switch("ref_house_8", "CB(10)"),
+        _action3([8], "ref_house_8"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp, line_numbers=True)
+      standard = (Path(tmp) / "output.nml").read_text(encoding="utf-8")
+      split = files["train_5.pnml"]
+      house_split = files["house_8.pnml"]
+
+    def switch_chunk(output: str) -> str:
+      marker = "/// line: 3\n"
+      start = output.index(marker)
+      end = output.find("\n/// line: ", start + len(marker))
+      return output[start : end if end >= 0 else None].strip()
+
+    self.assertIn("/// line: 1", split)
+    self.assertIn("/// line: 4", split)
+    self.assertIn("/// line: 5", house_split)
+    self.assertIn("/// line: 7", house_split)
+    self.assertIn("param[0x7E]", standard)
+    self.assertIn("param[0x7E]", split)
+    self.assertEqual(switch_chunk(standard), switch_chunk(split))
 
   def test_no_node_chunks_fallback(self) -> None:
     """generate_split_files works without node_chunks (backward compat)."""
@@ -1225,8 +1312,10 @@ class SplitSpritesetTests(unittest.TestCase):
         _define_house(0, 0),
         # Unnamed Action1 — no variable assignment
         "Action1(feature=HOUSE, id=0, ground={'sprite': SpriteRef(id=100, pal=0, is_global=True)})",
-        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})"),
+        (
+          "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1243,8 +1332,10 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("house_0_sprites"),
-        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})"),
+        (
+          "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': SpriteRef(id=0, pal=0, is_global=False)})"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1260,9 +1351,11 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("child_sprites"),
-        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': 123}, "
-        "childsprite={'sprite': child_sprites(0)})"),
+        (
+          "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': 123}, "
+          "childsprite={'sprite': child_sprites(0)})"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1280,9 +1373,11 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("building_sprites"),
-        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': 123}, "
-        "building={'sprite': building_sprites(0)})"),
+        (
+          "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': 123}, "
+          "building={'sprite': building_sprites(0)})"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1300,10 +1395,12 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("ext_sprites"),
-        ("ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': 123}, "
-        "buildings=[{'sprite': ext_sprites(0), 'offset': (0, 0, 0), "
-        "'extent': (1, 1, 1)}])"),
+        (
+          "ref_layout = ExtendedSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': 123}, "
+          "buildings=[{'sprite': ext_sprites(0), 'offset': (0, 0, 0), "
+          "'extent': (1, 1, 1)}])"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1322,9 +1419,11 @@ class SplitSpritesetTests(unittest.TestCase):
         _define_house(0, 0),
         self._spriteset("ground_sprites"),
         self._spriteset("child_sprites"),
-        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': ground_sprites(0)}, "
-        "childsprite={'sprite': child_sprites(0)})"),
+        (
+          "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': ground_sprites(0)}, "
+          "childsprite={'sprite': child_sprites(0)})"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]
@@ -1342,9 +1441,11 @@ class SplitSpritesetTests(unittest.TestCase):
       [
         _define_house(0, 0),
         self._spriteset("shared_element_sprites"),
-        ("ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
-        "ground={'sprite': shared_element_sprites(0)}, "
-        "childsprite={'sprite': shared_element_sprites(1)})"),
+        (
+          "ref_layout = BasicSpriteLayout(feature=HOUSE, ref_id=1, "
+          "ground={'sprite': shared_element_sprites(0)}, "
+          "childsprite={'sprite': shared_element_sprites(1)})"
+        ),
         _switch("ref_master", "ref_layout"),
         _action3([0], "ref_master"),
       ]

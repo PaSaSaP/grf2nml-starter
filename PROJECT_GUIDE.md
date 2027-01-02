@@ -50,6 +50,9 @@ grf2nml_starter/                 # repository root / working directory
 |------|---------|---------------------|------|
 | `main.py` | CLI entry | argparse, dispatches to `convert()` | production |
 | `converter.py` | Conversion orchestration | `convert(input, output, …)`; stages: parse, collect Action3 callback contexts, build Action2 maps, generate per node, write header + chunks | production |
+| `split_context.py` | Split model/context | `SplitElement` dependencies/owners and `SplitContext` generation inputs, source-line option, and reusable chunks | production |
+| `split_engine.py` | Split assembly | Builds elements and transitive dependencies, propagates owner sets, classifies files, reuses generated chunks, and emits per-file output | production |
+| `split.py` | Split facade | Re-exports the split context and engine API | production |
 | `parser.py` | GRF decompiler-output parser | `Node` dataclass (kind/name/call/line/source), `parse_file()` yields Nodes for `SUPPORTED_KINDS`; `get_arguments()`, `get_positional()` | production |
 | `project_logging.py` | Logging + progress | `setup_logging()`, `get_logger()`, `Progress` (single-line terminal progress) | production |
 | `label_tables.py` | Shared label-table abstraction | `LabelTable`, `RailtypeTable`, `ConversionTables`, `coerce_conversion_tables()` | production |
@@ -110,7 +113,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_callback_return_flags.py` | Production callback bit 7/8 flag splitting |
 | `test_cargotable.py` | CargoTable parse/load/format |
 | `test_converter.py` | End-to-end `convert()` |
-| `test_split.py` | `--split` output chunking (per-owner chunks + manifest); standard output byte-identical without `--split` |
+| `test_split.py` | `--split` output chunking, ModifySprites chunk reuse, split line numbers, transitive TRAIN dependency groups, and manifest; standard output byte-identical without `--split` |
 | `test_empty_item_blocks.py` | Public `convert()` coverage for empty item properties/graphics, preserved NOTICEs, TRAIN `disable_item`, and split output |
 | `test_defines.py` | Define -> item/property (incl. industry tiles, cargo acceptance) |
 | `test_expressions.py` | Switch expression formatting |
@@ -223,7 +226,11 @@ flowchart TD
 
 ### 2.6 Output splitting (--split)
 
-`main.py`/converter support `--split <dir>`: writes per-owner chunks (`house_<id>.pnml`, `industry_<id>.pnml`, `industry_tile_<id>.pnml`, `train_<id>.pnml`, shared `shared.pnml`/`shared_<category>.pnml`, plus `all.pnml` and a manifest) instead of one file. A TRAIN `DefineMultiple` range is emitted in `train_<first_id>.pnml`, and TRAIN Action3 ids inside that range resolve to the same owner; ids outside the range get their own `train_<id>.pnml`. Train-only shared elements use `shared_train.pnml`; mixed-category shared elements still use `shared.pnml`. Splitting uses intermediate Node structures + reference resolution (each element emitted once; owners propagated via a dependency graph), with chunk reuse from the standard path. Standard (non-`--split`) output is byte-identical with or without `--split`.
+`main.py`/converter support `--split <dir>`: writes per-owner chunks (`house_<id>.pnml`, `industry_<id>.pnml`, `industry_tile_<id>.pnml`, `train_<id>.pnml`), shared chunks, `all.pnml`, and a manifest instead of only one file. A TRAIN `DefineMultiple` range is emitted in `train_<first_id>.pnml`, and TRAIN Action3 ids inside that range resolve to the same owner; ids outside the range get their own `train_<id>.pnml`.
+
+Dependencies are resolved as a graph and owner sets propagate transitively until no new owners reach a node; cycles are safe. Elements shared by the same set of multiple trains are grouped into `shared_group_train_<n>.pnml`, with deterministic group numbers ordered by the sorted train-owner sets. This includes nested dependencies, not only direct Action3 references. `shared.pnml` remains for ownerless or cross-category dependencies; the category-shared files remain for shared non-TRAIN categories. The normal classifier routes multi-train dependencies to group files rather than accumulating them in `shared_train.pnml`.
+
+The standard converter pass generates reusable Switch/RandomSwitch/layout/sprite chunks once and supplies those exact chunks to split assembly. In particular, a paired `ModifySprites` transformation is already present in a reused Switch chunk, so split does not independently regenerate an unmodified version. `--line-numbers` is applied to each generated split element using its source node line, as it is in the standard output. Standard output remains byte-identical with or without `--split`.
 
 ### 2.8 Label tables (`--cargotable`, `--railtyable-table`)
 

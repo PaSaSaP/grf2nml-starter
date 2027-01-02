@@ -533,15 +533,9 @@ def _build_range_owners(elements: list[SplitElement]) -> dict[tuple[str, int], s
   """Map (feature, id) -> owner for every id in a TRAIN DefineMultiple range."""
   range_owners: dict[tuple[str, int], str] = {}
   for element in elements:
-    if (
-      element.kind != "define"
-      or element.range_ids is None
-      or element.category != "train"
-    ):
+    if element.kind != "define" or element.range_ids is None or element.category != "train":
       continue
-    feat_feature = normalize_feature_name(
-      NodeArguments(element.node).normalized.get("feature", "UNKNOWN")
-    )
+    feat_feature = normalize_feature_name(NodeArguments(element.node).normalized.get("feature", "UNKNOWN"))
     if feat_feature != "FEAT_TRAINS":
       continue
     owner = f"{element.category}_{element.range_ids[0]}"
@@ -557,9 +551,7 @@ def assign_initial_owners(elements: list[SplitElement]) -> None:
     if element.sub_id is None or element.category is None:
       continue
     if element.category == "train":
-      feat_feature = normalize_feature_name(
-        NodeArguments(element.node).normalized.get("feature", "UNKNOWN")
-      )
+      feat_feature = normalize_feature_name(NodeArguments(element.node).normalized.get("feature", "UNKNOWN"))
       owner = range_owners.get((feat_feature, element.sub_id))
       if owner is None:
         owner = f"train_{element.sub_id}"
@@ -571,27 +563,27 @@ def assign_initial_owners(elements: list[SplitElement]) -> None:
 def propagate_owners(elements: list[SplitElement]) -> None:
   """Propaguje właścicieli wstecz przez graf zależności (BFS, cycle-safe)."""
   by_id: dict[str, SplitElement] = {e.id: e for e in elements}
-
   queue: deque = deque()
   for element in elements:
     if element.owners:
       queue.append(element.id)
 
-  visited: set = set()
+  propagated_owners: dict[str, set[str]] = defaultdict(set)
   while queue:
     current_id = queue.popleft()
-    if current_id in visited:
-      continue
-    visited.add(current_id)
     current = by_id.get(current_id)
     if current is None:
       continue
+    new_owners = current.owners - propagated_owners[current_id]
+    if not new_owners:
+      continue
+    propagated_owners[current_id].update(new_owners)
     for dep_id in current.deps:
       dep = by_id.get(dep_id)
       if dep is None:
         continue
       before = len(dep.owners)
-      dep.owners |= current.owners
+      dep.owners |= new_owners
       if len(dep.owners) > before:
         queue.append(dep_id)
 
@@ -601,7 +593,22 @@ def propagate_owners(elements: list[SplitElement]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def file_for_owners(owners: set[str]) -> str:
+def _shared_train_group_numbers(elements: list[SplitElement]) -> dict[frozenset[str], int]:
+  owner_groups = {
+    frozenset(element.owners)
+    for element in elements
+    if len(element.owners) > 1 and all(owner_category(owner) == "train" for owner in element.owners)
+  }
+  return {
+    owners: group_number
+    for group_number, owners in enumerate(sorted(owner_groups, key=lambda group: tuple(sorted(group))), start=1)
+  }
+
+
+def file_for_owners(
+  owners: set[str],
+  shared_train_groups: dict[frozenset[str], int] | None = None,
+) -> str:
   """Zwraca nazwę pliku docelowego dla zbioru właścicieli."""
   if not owners:
     return "shared.pnml"
@@ -610,15 +617,21 @@ def file_for_owners(owners: set[str]) -> str:
   categories = {owner_category(o) for o in owners}
   categories.discard(None)
   if len(categories) == 1:
-    return f"shared_{next(iter(categories))}.pnml"
+    category = next(iter(categories))
+    if category == "train" and shared_train_groups is not None:
+      group_number = shared_train_groups.get(frozenset(owners))
+      if group_number is not None:
+        return f"shared_group_train_{group_number}.pnml"
+    return f"shared_{category}.pnml"
   return "shared.pnml"
 
 
 def classify_to_files(elements: list[SplitElement]) -> dict[str, list[SplitElement]]:
   """Przypisuje elementy do plików na podstawie właścicieli."""
   file_assignments: dict[str, list[SplitElement]] = defaultdict(list)
+  shared_train_groups = _shared_train_group_numbers(elements)
   for element in elements:
-    target_file = file_for_owners(element.owners)
+    target_file = file_for_owners(element.owners, shared_train_groups)
     file_assignments[target_file].append(element)
   return dict(file_assignments)
 
@@ -751,7 +764,7 @@ def generate_element_content(
     all_nodes,
     declared_items=declared_items,
     cargo_labels=ctx.cargo_labels,
-      conversion_tables=ctx.conversion_tables,
+    conversion_tables=ctx.conversion_tables,
     action2_nodes_by_name=ctx.action2_nodes_by_name,
     action2_by_ref_id=ctx.action2_by_ref_id,
     size_config=ctx.size_config,
@@ -787,6 +800,8 @@ def generate_file_content(
   for element in ordered:
     chunk = generate_element_content(element, ctx, declared_items)
     if chunk:
+      if ctx.line_numbers and element.node.line:
+        chunk = f"/// line: {element.node.line}\n{chunk}"
       chunks.append(chunk)
 
   if not chunks:
@@ -806,6 +821,11 @@ _FILE_ORDER = [
   "shared_industry_tile.pnml",
   "shared_train.pnml",
 ]
+_SHARED_TRAIN_FILE_PREFIX = "shared_group_train_"
+
+
+def _shared_train_file_sort_key(filename: str) -> int:
+  return int(filename.removeprefix(_SHARED_TRAIN_FILE_PREFIX).removesuffix(".pnml"))
 
 
 def object_file_sort_key(filename: str) -> tuple[int, int, str]:
@@ -838,9 +858,18 @@ def generate_all_pnml(file_contents: dict[str, str]) -> str:
   lines: list = []
 
   lines.extend(f'#include "{fname}"' for fname in _FILE_ORDER if fname in file_contents)
+  shared_train_files = sorted(
+    (
+      filename
+      for filename in file_contents
+      if filename.startswith(_SHARED_TRAIN_FILE_PREFIX) and filename.endswith(".pnml")
+    ),
+    key=_shared_train_file_sort_key,
+  )
+  lines.extend(f'#include "{fname}"' for fname in shared_train_files)
 
   object_files = sorted(
-    (f for f in file_contents if f not in _FILE_ORDER),
+    (filename for filename in file_contents if filename not in _FILE_ORDER and filename not in shared_train_files),
     key=object_file_sort_key,
   )
   lines.extend(f'#include "{fname}"' for fname in object_files)

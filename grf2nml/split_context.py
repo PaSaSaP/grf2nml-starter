@@ -55,6 +55,7 @@ class SplitContext:
   name_to_industry: dict[str, int] | None = None
   production_callback_diagnostics: dict | None = None
   node_chunks: dict[int, str] | None = None
+  line_numbers: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +132,7 @@ def build_split_context(
   name_to_industry: dict[str, int] | None = None,
   production_callback_diagnostics: dict | None = None,
   node_chunks: dict[int, str] | None = None,
+  line_numbers: bool = False,
 ) -> SplitContext:
   """Buduje SplitContext z danych wyjściowych standardowego generatora."""
   reference_nodes_by_name, _ = build_reference_maps(tree_nodes)
@@ -155,4 +157,5 @@ def build_split_context(
     name_to_industry=name_to_industry,
     production_callback_diagnostics=production_callback_diagnostics,
     node_chunks=node_chunks,
+    line_numbers=line_numbers,
   )

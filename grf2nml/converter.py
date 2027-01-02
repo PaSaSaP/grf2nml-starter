@@ -496,6 +496,7 @@ def _convert_impl(
         house_graphics_emitted=house_graphics_emitted,
       )
       consumed_node_indices.add(index)
+      node_chunks[id(tree_nodes[index])] = chunk
     # Obsługa pary ModifySprites + Switch/RandomSwitch.
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind in {"Switch", "RandomSwitch"}:
       modify_sprites = _extract_modify_sprites(node)
@@ -526,14 +527,23 @@ def _convert_impl(
       )
       consumed_node_indices.add(node_index)
       consumed_node_indices.add(index)
+      node_chunks[id(tree_nodes[index])] = chunk
     # Obsługa pary ModifySprites + ReplaceOldSprites (offset == 3).
     elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites":
       consumed_node_indices.add(index - 1)  # 0-based: skip the ModifySprites
       consumed_node_indices.add(index)  # 0-based: skip the paired ReplaceOldSprites
       consumed_node_indices.update(following_palette_remap_indices(tree_nodes, index))
       chunk = _modify_sprites_replace_pair(node, tree_nodes[index], tree_nodes)
+      node_chunks[id(tree_nodes[index])] = chunk
     # Modyfikacje GLOBAL_VAR dla Define(GLOBAL_VAR) / DefineMultiple(GLOBAL_VAR).
-    elif node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple":
+    elif (
+      node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind == "Define"
+      or node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind == "DefineMultiple"
+    ):
       modify_sprites = _extract_modify_sprites(node)
       chunk = generate_node(
         tree_nodes[index],
@@ -561,6 +571,7 @@ def _convert_impl(
         house_graphics_emitted=house_graphics_emitted,
       )
       consumed_node_indices.add(index)
+      node_chunks[id(tree_nodes[index])] = chunk
     else:
       chunk = generate_node(
         node,
@@ -590,7 +601,23 @@ def _convert_impl(
       if node.kind == "ReplaceOldSprites":
         consumed_node_indices.add(node_index)
         consumed_node_indices.update(following_palette_remap_indices(tree_nodes, node_index))
-    if node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ExtendedSpriteLayout" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "ReplaceOldSprites" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "DefineMultiple" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind == "Define" or node.kind == "ModifySprites" and index < total and tree_nodes[index].kind in {"Switch", "RandomSwitch"}:
+    if (
+      node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind == "ExtendedSpriteLayout"
+      or node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind == "ReplaceOldSprites"
+      or node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind == "DefineMultiple"
+      or node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind == "Define"
+      or node.kind == "ModifySprites"
+      and index < total
+      and tree_nodes[index].kind in {"Switch", "RandomSwitch"}
+    ):
       _paired = True
     else:
       _paired = False
@@ -648,6 +675,7 @@ def _finalize_outputs(
   split_dir: str | Path | None,
   conversion_tables: ConversionTables,
   size_overrides,
+  line_numbers: bool,
 ) -> None:
   """Etap 3: finalizacja i zapis wyników.
 
@@ -691,6 +719,7 @@ def _finalize_outputs(
       name_to_industry=result.name_to_industry,
       production_callback_diagnostics=result.production_callback_diagnostics,
       node_chunks=result.node_chunks,
+      line_numbers=line_numbers,
     )
     file_contents = split_module.generate_split_files(result.tree_nodes, split_ctx)
     file_contents = {path: normalize_empty_item_blocks(content) for path, content in file_contents.items()}
@@ -776,4 +805,5 @@ def convert(
     split_dir,
     result.conversion_tables,
     size_overrides,
+    line_numbers=line_numbers,
   )
