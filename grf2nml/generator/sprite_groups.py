@@ -5,23 +5,9 @@ from .comments import mark_generator_comments
 from .sprite_action1 import (
   build_action1_set_index,
   is_vehicle_feature,
+  parse_action1_set_ids,
   resolve_action1_set_ids,
 )
-
-
-def _parse_set_ids(value) -> list[int] | None:
-  if value is None or isinstance(value, bool):
-    return None
-  if isinstance(value, int):
-    return [value]
-  if not isinstance(value, (tuple, list)) or not value:
-    return None
-  result = []
-  for item in value:
-    if isinstance(item, bool) or not isinstance(item, int):
-      return None
-    result.append(item)
-  return result
 
 
 def _format_spriteset_list(names: list[str]) -> str:
@@ -38,8 +24,8 @@ def generate_generic_sprite_layout(node: Node, all_nodes: list[Node]) -> str:
   if not is_vehicle_feature(feat_feature):
     return f"/// TODO: GenericSpriteLayout for non-vehicle feature {feat_feature} is not supported"
 
-  ent1 = _parse_set_ids(args.get("ent1"))
-  ent2 = _parse_set_ids(args.get("ent2"))
+  ent1 = parse_action1_set_ids(args.get("ent1"))
+  ent2 = parse_action1_set_ids(args.get("ent2"))
   if ent1 is None or ent2 is None:
     return "/// TODO: GenericSpriteLayout has invalid ent1/ent2 sprite set IDs"
 

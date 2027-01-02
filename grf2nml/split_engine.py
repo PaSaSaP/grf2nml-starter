@@ -27,7 +27,13 @@ from .generator.node_context import MutationContext, ResolutionContext
 from .generator.references import (
   resolve_action2_name,
 )
-from .generator.sprite_action1 import action1_counts
+from .generator.sprite_action1 import (
+  action1_counts,
+  build_action1_set_index,
+  is_vehicle_feature,
+  parse_action1_set_ids,
+  resolve_action1_set_ids,
+)
 from .parser import Node, NodeArguments
 from .project_logging import get_logger
 from .split_context import (
@@ -173,7 +179,7 @@ def build_elements(
       add("switch", node)
       continue
 
-    if kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout"}:
+    if kind in {"BasicSpriteLayout", "ExtendedSpriteLayout", "SpriteLayout", "GenericSpriteLayout"}:
       add("layout", node)
       continue
 
@@ -475,6 +481,46 @@ def _sprite_ref_to_action1_deps(
   return deps
 
 
+def _generic_spritegroup_action1_deps(
+  element: SplitElement,
+  ctx: SplitContext,
+  action1_element_ids: dict[int, str],
+) -> set[str]:
+  """Map GenericSpriteLayout ent1/ent2 sets to their preceding Action1 nodes."""
+  node = element.node
+  args = NodeArguments(node).normalized
+  feat_feature = args.get("feature")
+  if not isinstance(feat_feature, str) or not is_vehicle_feature(feat_feature):
+    return set()
+
+  ent1 = parse_action1_set_ids(args.get("ent1"))
+  ent2 = parse_action1_set_ids(args.get("ent2"))
+  if ent1 is None or ent2 is None:
+    return set()
+
+  node_index = next((i for i, candidate in enumerate(ctx.all_nodes) if candidate is node), None)
+  if node_index is None:
+    return set()
+
+  entries = build_action1_set_index(ctx.all_nodes, before_index=node_index)
+  dependencies: set[str] = set()
+  for set_ids in (ent1, ent2):
+    names, error = resolve_action1_set_ids(set_ids, feat_feature, entries)
+    if error is not None or names is None:
+      return set()
+    for set_id, name in zip(set_ids, names):
+      matching = [entry for entry in entries if entry.feat_feature == feat_feature and entry.set_id == set_id]
+      if not matching:
+        return set()
+      entry = max(matching, key=lambda candidate: candidate.line)
+      if entry.spriteset_name != name:
+        return set()
+      element_id = action1_element_ids.get(id(entry.node))
+      if element_id is not None:
+        dependencies.add(element_id)
+  return dependencies
+
+
 def build_element_id_index(
   elements: list[SplitElement],
 ) -> dict[str, list]:
@@ -501,6 +547,7 @@ def compute_dependencies(
     _, house_entries, _ = ctx.house_graphics_data
 
   nodes_by_ref_id = ctx.action2_by_ref_id
+  action1_element_ids = {id(element.node): element.id for element in elements if element.kind == "action1"}
 
   for element in elements:
     kind = element.kind
@@ -520,6 +567,8 @@ def compute_dependencies(
       deps |= _reference_edge_deps(element, ctx, nodes_by_ref_id, resolve_to_element_ids)
       if kind == "layout":
         deps |= _sprite_ref_to_action1_deps(element, ctx, elements, nodes_by_ref_id, resolve_to_element_ids)
+        if element.node.kind == "GenericSpriteLayout":
+          deps |= _generic_spritegroup_action1_deps(element, ctx, action1_element_ids)
 
     element.deps = deps
 
@@ -626,12 +675,39 @@ def file_for_owners(
   return "shared.pnml"
 
 
+_CONTEXTUAL_INSTRUCTION_KINDS = frozenset(
+  {
+    "ErrorMessage",
+    "RealRemapSprite",
+    "SetProperties",
+    "If",
+    "Label",
+    "ReplaceOldSprites",
+    "ComputeParameters",
+    "SetDescription",
+  }
+)
+_SEQUENCE_CONTEXT_TRANSPARENT_KINDS = frozenset(
+  {"Comment", "DefineStrings", "FileSprite", "ImageFile", "ModifySprites", "SpriteSet"}
+)
+
+
 def classify_to_files(elements: list[SplitElement]) -> dict[str, list[SplitElement]]:
-  """Przypisuje elementy do plików na podstawie właścicieli."""
+  """Assign files by owners and keep sequential instructions with prior content."""
   file_assignments: dict[str, list[SplitElement]] = defaultdict(list)
   shared_train_groups = _shared_train_group_numbers(elements)
+  last_regular_file: str | None = None
   for element in elements:
-    target_file = file_for_owners(element.owners, shared_train_groups)
+    owner_file = file_for_owners(element.owners, shared_train_groups)
+    if element.node.kind in _CONTEXTUAL_INSTRUCTION_KINDS and last_regular_file is not None:
+      target_file = last_regular_file
+    else:
+      target_file = owner_file
+      if (
+        element.node.kind not in _CONTEXTUAL_INSTRUCTION_KINDS
+        and element.node.kind not in _SEQUENCE_CONTEXT_TRANSPARENT_KINDS
+      ):
+        last_regular_file = target_file
     file_assignments[target_file].append(element)
   return dict(file_assignments)
 
@@ -800,6 +876,8 @@ def generate_file_content(
   for element in ordered:
     chunk = generate_element_content(element, ctx, declared_items)
     if chunk:
+      if element.node.kind in _CONTEXTUAL_INSTRUCTION_KINDS:
+        chunk = f"/// TODO: verify that instruction {element.node.kind}\n{chunk}"
       if ctx.line_numbers and element.node.line:
         chunk = f"/// line: {element.node.line}\n{chunk}"
       chunks.append(chunk)

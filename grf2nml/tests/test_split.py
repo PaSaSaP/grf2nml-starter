@@ -1141,6 +1141,69 @@ class SplitChunkReuseTests(unittest.TestCase):
       self.assertIn("switch(FEAT_HOUSES, SELF, ref_master", file_contents["house_8.pnml"])
 
 
+class SplitDependencyAndInstructionTests(unittest.TestCase):
+  def _run(self, source: str) -> dict[str, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+      input_path = Path(tmp) / "input.py"
+      output_path = Path(tmp) / "output.nml"
+      split_dir = Path(tmp) / "split"
+      input_path.write_text(source, encoding="utf-8")
+      convert(str(input_path), str(output_path), split_dir=str(split_dir))
+      return {
+        path.name: path.read_text(encoding="utf-8") for path in split_dir.iterdir() if not path.name.startswith(".")
+      }
+
+  def test_scalar_and_array_spritegroup_sets_share_train_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(5),
+        "Action1(feature=TRAIN, set_count=1, sprite_count=1, first_set=0)",
+        "train_0_png = ImageFile('resources/train_0.png')",
+        "g.add(FileSprite(train_0_png, 0, 0, 8, 8, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+        "Action1(feature=TRAIN, set_count=1, sprite_count=1, first_set=1)",
+        "train_1_png = ImageFile('resources/train_1.png')",
+        "g.add(FileSprite(train_1_png, 0, 0, 8, 8, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+        "Action1(feature=TRAIN, set_count=1, sprite_count=1, first_set=2)",
+        "train_2_png = ImageFile('resources/train_2.png')",
+        "g.add(FileSprite(train_2_png, 0, 0, 8, 8, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+        "ref_group = GenericSpriteLayout(feature=TRAIN, ref_id=104, ent1=0, ent2=(1, 2))",
+        "ref_master = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='1', ranges={}, default=ref_group)",
+        _action3_train([5], "ref_master"),
+      ]
+    )
+    files = self._run(source)
+    train_file = files["train_5.pnml"]
+
+    self.assertIn("spritegroup ref_group", train_file)
+    self.assertIn("loaded: train_0_sprites;", train_file)
+    self.assertIn("loading: [train_1_sprites, train_2_sprites];", train_file)
+    self.assertIn("spriteset(train_0_sprites", train_file)
+    self.assertIn("spriteset(train_1_sprites", train_file)
+    self.assertIn("spriteset(train_2_sprites", train_file)
+    self.assertNotIn("spriteset(", files.get("shared.pnml", ""))
+
+  def test_if_and_compute_parameters_follow_current_split_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(5),
+        "If(variable=161, varsize=4, condition=5, value=0, skip=1)",
+        _define_house(8, 0),
+        "ComputeParameters(target=5, operation=0, source1=10, source2=3)",
+      ]
+    )
+    files = self._run(source)
+    train_file = files["train_5.pnml"]
+    house_file = files["house_8.pnml"]
+
+    self.assertIn("/// TODO: verify that instruction If\nif (", train_file)
+    self.assertLess(train_file.index("item(FEAT_TRAINS"), train_file.index("instruction If"))
+    self.assertNotIn("instruction ComputeParameters", train_file)
+    self.assertIn("/// TODO: verify that instruction ComputeParameters\n", house_file)
+    self.assertIn("param[0x05] = param[0x0A];", house_file)
+    self.assertNotIn("instruction If", files.get("shared.pnml", ""))
+    self.assertNotIn("instruction ComputeParameters", files.get("shared.pnml", ""))
+
+
 class SplitSpritesetTests(unittest.TestCase):
   """Tests for spriteset classification in --split output."""
 

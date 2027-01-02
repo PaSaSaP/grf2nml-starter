@@ -82,6 +82,21 @@ def is_vehicle_feature(feat_feature: str | None) -> bool:
   return feat_feature in VEHICLE_FEATURES
 
 
+def parse_action1_set_ids(value: object) -> list[int] | None:
+  if value is None or isinstance(value, bool):
+    return None
+  if isinstance(value, int):
+    return [value]
+  if not isinstance(value, (tuple, list)) or not value:
+    return None
+  result = []
+  for item in value:
+    if isinstance(item, bool) or not isinstance(item, int):
+      return None
+    result.append(item)
+  return result
+
+
 def _action1_feature(node) -> str | None:
   feature_node = keyword_values(node.call).get("feature")
   return ast.unparse(feature_node) if feature_node is not None else None

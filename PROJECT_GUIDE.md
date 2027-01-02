@@ -66,8 +66,8 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/switch_modify_sprites.py` | ModifySprites -> Switch/RandomSwitch mapping | shared validation/application with separate Switch code (offset 6, sizes 1-4/0x81-0x84) and result (11/21/31) plus RandomSwitch (7/9/11) layouts; size 2 replace and 0x82 add; TODO notes for rejected entries | production |
 | `generator/random_switches.py` | RandomSwitch -> NML random_switch | `generate_random_switch()` | production |
 | `generator/sprites.py` | Sprites/layouts/ActionA facade | Re-exports `generate_action1()`, `generate_generic_sprite_layout()`, `generate_replace_old_sprites()`, `generate_sprite_layout()`, `FileSpriteInfo` from `sprite_action1.py`, `sprite_groups.py`, `sprite_files.py`, `sprite_layout.py`; preserves `from .sprites import ...` paths | production |
-| `generator/sprite_action1.py` | Action1 spritesets | `generate_action1()`, `_Action1Entry`, `_action1_counts`, vehicle Action1 set splitting/index building | production |
-| `generator/sprite_groups.py` | GenericSpriteLayout vehicle spritegroups | `generate_generic_sprite_layout()` resolves ent1/ent2 Action1 set IDs to per-set spritesets and emits loaded/loading fields | production |
+| `generator/sprite_action1.py` | Action1 spritesets | `generate_action1()`, `parse_action1_set_ids()`, `_Action1Entry`, `_action1_counts`, vehicle Action1 set splitting/index building | production |
+| `generator/sprite_groups.py` | GenericSpriteLayout vehicle spritegroups | `generate_generic_sprite_layout()` resolves ent1/ent2 Action1 set IDs to per-set spritesets and emits loaded/loading fields; split reuses the same set-ID parser/index | production |
 | `generator/sprite_files.py` | FileSprite / ReplaceOldSprites | `generate_replace_old_sprites()`, `FileSpriteInfo`, `_file_sprite_info`, `_image_file_paths`, `_render_file_sprite`, `_sprite_helpers` | production |
 | `generator/variables.py` | Var spec -> NML var/getbits | `_format_var_inner()`, `_format_var_expression()`, VA2/Action2 table lookup, persistent/temp/parameter storage reads | production |
 | `generator/expressions.py` | Expression formatting facade | `format_switch_expression_ast()`, shared context and AST helpers | production |
@@ -113,7 +113,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_callback_return_flags.py` | Production callback bit 7/8 flag splitting |
 | `test_cargotable.py` | CargoTable parse/load/format |
 | `test_converter.py` | End-to-end `convert()` |
-| `test_split.py` | `--split` output chunking, ModifySprites chunk reuse, split line numbers, transitive TRAIN dependency groups, and manifest; standard output byte-identical without `--split` |
+| `test_split.py` | `--split` output chunking, ModifySprites chunk reuse, split line numbers, transitive TRAIN groups, spritegroup-to-spriteset dependencies, sequential instruction placement, and manifest; standard output byte-identical without `--split` |
 | `test_empty_item_blocks.py` | Public `convert()` coverage for empty item properties/graphics, preserved NOTICEs, TRAIN `disable_item`, and split output |
 | `test_defines.py` | Define -> item/property (incl. industry tiles, cargo acceptance) |
 | `test_expressions.py` | Switch expression formatting |
@@ -231,6 +231,8 @@ flowchart TD
 Dependencies are resolved as a graph and owner sets propagate transitively until no new owners reach a node; cycles are safe. Elements shared by the same set of multiple trains are grouped into `shared_group_train_<n>.pnml`, with deterministic group numbers ordered by the sorted train-owner sets. This includes nested dependencies, not only direct Action3 references. `shared.pnml` remains for ownerless or cross-category dependencies; the category-shared files remain for shared non-TRAIN categories. The normal classifier routes multi-train dependencies to group files rather than accumulating them in `shared_train.pnml`.
 
 The standard converter pass generates reusable Switch/RandomSwitch/layout/sprite chunks once and supplies those exact chunks to split assembly. In particular, a paired `ModifySprites` transformation is already present in a reused Switch chunk, so split does not independently regenerate an unmodified version. `--line-numbers` is applied to each generated split element using its source node line, as it is in the standard output. Standard output remains byte-identical with or without `--split`.
+
+`GenericSpriteLayout` (`spritegroup`) dependencies include every resolvable preceding Action1 spriteset referenced by scalar or sequence-valued `ent1`/`ent2`; owner propagation therefore places the spritegroup, its spritesets, and their sprite helpers in the same split file. The split classifier also keeps `ErrorMessage`, `RealRemapSprite`, `SetProperties`, `If`, `Label`, `ReplaceOldSprites`, `ComputeParameters`, and `SetDescription` with the most recently assigned regular instruction's file. These chunks receive a `/// TODO: verify that instruction <kind>` marker, retain source order, and do not change the remembered file; comments and sprite-helper nodes are transparent to the sequence context. Before any regular instruction establishes a context, such nodes use their normal owner-based destination.
 
 ### 2.8 Label tables (`--cargotable`, `--railtyable-table`)
 
