@@ -19,7 +19,6 @@ from .expression_format import (
   direct_store_call,
   escape_python_keywords,
   extract_nested_register_assignments_ast,
-  extract_nested_stores,
   extract_var_placeholders,
   find_assignment_boundary,
   flatten_store_sequences,
@@ -46,7 +45,6 @@ from .expression_format import (
   prepare_expression,
   replace_address_token,
   rewrite_temp_perm_address,
-  split_and_build_stores,
   split_switch_statements,
   simplify_nml_expression,
   top_level_comma,
@@ -55,6 +53,7 @@ from .expression_format import (
   unparse_preserving_hex,
   finalize_expression,
 )
+from .switch_fallback import extract_nested_stores, split_and_build_stores
 
 from .expression_stores import (
   _CARGO_TOKEN_RE,

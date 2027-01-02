@@ -7,6 +7,16 @@ from .expression_utils import (
   top_level_comma,
 )
 
+
+def __getattr__(name: str):
+  """Lazily re-export deprecated textual fallback helpers."""
+  if name in {"extract_nested_stores", "split_and_build_stores"}:
+    from . import switch_fallback
+
+    return getattr(switch_fallback, name)
+  raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 import ast
 
 from .switch_expression_serializer import serialize_switch_expression
@@ -654,116 +664,6 @@ def extract_var_placeholders(
   expression = "".join(subscript_parts)
   expression = format_named_action2_calls(expression, lookup_feature, table)
   return expression, var_placeholders
-
-
-def extract_nested_stores(
-  expression: str,
-  var_placeholders: dict[str, str],
-  original_code: str,
-) -> tuple[str, list[tuple[str, str, str]], str | None, bool]:
-  """Etap 3: ekstrakcja zagnieżdżonych operacji store (TEMP/PERM).
-
-  Zwraca (wyrażenie, lista_sklepów, komentarz_todo, czy_nieobsługiwane).
-  Gdy wyrażenie jest nieobsługiwane (warunkowe/skrócone TEMP/PERM),
-  zwraca oryginalny kod i flagę is_unsupported=True.
-  """
-  nested_stores: list[tuple[str, str, str]] = []
-  expression, nested_stores, was_transformed, unsupported = extract_nested_register_assignments_ast(
-    expression, var_placeholders
-  )
-
-  todo_comment: str | None = None
-  if was_transformed:
-    todo_comment = original_expression_todo(original_code)
-  elif unsupported:
-    todo_lines = original_code.split("\n")
-    todo_comment = (
-      "// TODO: Nested TEMP/PERM assignments inside conditional "
-      "(if/else) or short-circuit expressions cannot be extracted "
-      "safely; review the expression below:\n" + "\n".join("// " + line for line in todo_lines)
-    )
-    return original_code, nested_stores, todo_comment, True
-
-  return expression, nested_stores, todo_comment, False
-
-
-def split_and_build_stores(
-  expression: str,
-  nested_stores: list[tuple[str, str, str]],
-  var_placeholders: dict[str, str],
-  format_store_condition: bool,
-  todo_comment: str | None,
-) -> tuple[str, str | None] | None:
-  """Etap 4: podział wyrażenia na instrukcje store (STORE_TEMP/STORE_PERM).
-
-  Dzieli na znaku "=" na najwyższym poziomie i buduje instrukcje store
-  dla każdego celu TEMP/PERM. Zwraca None gdy nie ma instrukcji store do
-  zbudowania (wyrażenie nie zawiera przypisań).
-  """
-  assignment_split = []
-  depth = 0
-  start = 0
-  index = 0
-  while index < len(expression):
-    char = expression[index]
-    if char in "([":
-      depth += 1
-    elif char in ")]":
-      depth -= 1
-    elif char == "=" and depth == 0:
-      before = expression[index - 1] if index > 0 else ""
-      expression[index + 1] if index + 1 < len(expression) else ""
-      if before not in "=!<>":
-        assignment_split.append(expression[start:index].strip())
-        start = index + 1
-        index += 1
-        continue
-    index += 1
-  if start > 0:
-    assignment_split.append(expression[start:].strip())
-  if len(assignment_split) <= 1:
-    return None
-
-  value = assignment_split[-1].strip()
-  targets = assignment_split[:-1]
-  stores = list(nested_stores)
-  for target in targets:
-    target_match = re.search(
-      r"(TEMP|PERM)\[([^\]]+)\]\s*$",
-      target,
-    )
-    if not target_match:
-      continue
-    storage, address = target_match.groups()
-    raw_address = address.strip()
-    address = format_register_address(address)
-    value_expression = re.sub(
-      r"\b(TEMP|PERM)\[([^\]]+)\]",
-      lambda match: f"LOAD_{match.group(1)}({format_register_address(match.group(2))})",
-      value,
-    )
-    for placeholder, formatted in var_placeholders.items():
-      value_expression = value_expression.replace(placeholder, formatted)
-    value_expression = re.sub(r"\s+", " ", value_expression).strip()
-    value_expression = simplify_nml_expression(value_expression)
-    function = f"STORE_{storage}"
-    stores.append((function, value_expression, raw_address, address))
-
-  if stores:
-    if len(stores) == 1 and not nested_stores:
-      function, value_expression, raw_address, address = stores[0]
-      formatted = f"{function}({value_expression}, {address})"
-    else:
-      formatted = (
-        "["
-        + ", ".join(f"{function}({value_expression}, {address})" for function, value_expression, _, address in stores)
-        + "]"
-      )
-    if format_store_condition:
-      formatted = format_switch_store_condition(formatted)
-    return normalize_temp_perm_addresses(formatted), todo_comment
-
-  return None
 
 
 def finalize_expression(
