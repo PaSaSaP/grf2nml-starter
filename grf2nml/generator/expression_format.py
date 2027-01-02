@@ -421,16 +421,106 @@ def format_switch_expression_ast(
 ) -> tuple[str, str | None]:
   """Format a switch expression already represented as an AST.
 
-  The AST is serialized back to text only at this boundary so the existing
-  formatter keeps its exact NML spelling rules (hex, parentheses, TODO text).
-  ``original_code`` retains the legacy formatting path for unchanged source.
-  ``source_code_for_literals`` is only consulted by the AST serializer to
-  preserve original numeric tokens after a structural rewrite.
+  TEMP/PERM expressions are transformed from a copy of the AST. Source text is
+  only a sidecar for preserving literal spelling; it is never reparsed here.
   """
   if not isinstance(code_ast, ast.AST):
     return str(code_ast), "// TODO: Cannot convert non-string switch expression"
 
-  # Preserve comments and NML pseudo-syntax through the existing text path.
+  # Match the conservative legacy behavior for the singular TOWN feature.
+  allow_persistent_storage = allow_persistent_storage and feat_feature != "TOWN"
+  source_code = source_code_for_literals if source_code_for_literals is not None else original_code
+  module = code_ast if isinstance(code_ast, ast.Module) else ast.Module(body=[ast.Expr(value=code_ast)], type_ignores=[])
+  from .switch_stores import build_switch_expression_from_ast
+
+  built, reason = build_switch_expression_from_ast(
+    module,
+    variable_feature or feat_feature,
+    switch_ranges,
+    default_range_exists,
+    allow_persistent_storage,
+    cargo_labels,
+    action2_tables,
+    original_code or source_code or "",
+    source_code,
+  )
+  if built is not None:
+    serialized_ast = copy.deepcopy(built.expression)
+    name_replacements = dict(built.var_replacements)
+    if format_store_condition:
+      reserved_names = {
+        node.id
+        for node in ast.walk(serialized_ast)
+        if isinstance(node, ast.Name)
+      }
+      reserved_names.update(
+        node.value
+        for node in ast.walk(serialized_ast)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+      )
+      for store in (node for node in ast.walk(serialized_ast) if direct_store_call(node) is not None):
+        call = direct_store_call(store)
+        if call is None:
+          continue
+        try:
+          value = ast.literal_eval(call.args[0])
+        except (TypeError, ValueError, SyntaxError):
+          continue
+        if not isinstance(value, int) or isinstance(value, bool):
+          continue
+        name = f"__DECOMP_STORE_VALUE_{len(name_replacements)}__"
+        while name in reserved_names or (built.source is not None and name in built.source):
+          name = f"_{name}"
+        reserved_names.add(name)
+        name_replacements[name] = format_store_value(value)
+        replacement = ast.Name(id=name, ctx=ast.Load())
+        ast.copy_location(replacement, call.args[0])
+        call.args[0] = replacement
+      ast.fix_missing_locations(serialized_ast)
+
+    serialized = serialize_switch_expression(
+      serialized_ast,
+      built.source or "",
+      name_replacements=name_replacements,
+    )
+    prepared = prepare_expression(
+      serialized,
+      feat_feature,
+      switch_ranges,
+      default_range_exists,
+      allow_persistent_storage,
+      callback_variable_contexts,
+      cargo_labels,
+      variable_feature,
+      variable_index,
+      action2_tables,
+      False,
+      acceptance_cargo_ids,
+      production_cargo_ids,
+    )
+    if prepared[0] == "final":
+      return prepared[1], prepared[2] or built.todo_comment
+
+    _, expression, lookup_feature, table, allow_persistent_storage, _ = prepared
+    expression, var_placeholders = extract_var_placeholders(
+      expression,
+      lookup_feature,
+      switch_ranges,
+      default_range_exists,
+      allow_persistent_storage,
+      table,
+      action2_tables,
+    )
+    return finalize_expression(expression, [], var_placeholders, False, built.todo_comment)
+
+  if reason == "conditional assignment":
+    from .switch_stores import _conditional_todo
+
+    return "0", _conditional_todo(original_code or source_code or "")
+  if reason != "no_store":
+    return "0", _switch_unsupported_todo(reason or "unsupported switch expression", original_code or source_code or "")
+
+  # Non-store expressions still use the existing formatter until stage 4.
   if original_code is not None:
     return format_switch_expression(
       original_code,
@@ -448,7 +538,7 @@ def format_switch_expression_ast(
       production_cargo_ids,
     )
 
-  serialized = serialize_switch_expression(code_ast, source_code_for_literals or "")
+  serialized = serialize_switch_expression(code_ast, source_code or "")
   return format_switch_expression(
     serialized,
     feat_feature,
@@ -1088,8 +1178,11 @@ def unparse_preserving_hex(source: str, node: ast.AST) -> str:
   rewritten = copy.deepcopy(node)
   rewrite(rewritten)
   text = ast.unparse(rewritten)
-  for key, value in replacements.items():
-    text = text.replace(key, value)
+  if replacements:
+    pattern = re.compile(
+      r"(?<![A-Za-z0-9_])(" + "|".join(re.escape(key) for key in sorted(replacements, key=len, reverse=True)) + r")(?![A-Za-z0-9_])"
+    )
+    text = pattern.sub(lambda match: replacements[match.group(1)], text)
   return text
 
 
@@ -1556,6 +1649,12 @@ def contains_conditional_assignment(node: ast.AST) -> bool:
     if any(contains_assign_call(value) for value in values[1:]):
       return True
     return contains_conditional_assignment(values[0])
+  if isinstance(node, ast.Compare) and len(node.comparators) > 1:
+    if any(contains_assign_call(comparator) for comparator in node.comparators[1:]):
+      return True
+    return contains_conditional_assignment(node.left) or contains_conditional_assignment(node.comparators[0])
+  if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+    return contains_assign_call(node)
   return any(contains_conditional_assignment(child) for child in ast.iter_child_nodes(node))
 
 

@@ -83,7 +83,7 @@ class NestedPermAssignmentTests(unittest.TestCase):
     source = _switch("max(PERM[0x00] = 42, 0)")
     output = _convert(source)
     code = _without_original_expression(output)
-    self.assertIn("STORE_PERM(42, 0x00)", code)
+    self.assertIn("STORE_PERM(42 /* 0x2A */, 0x00)", code)
     self.assertIn("LOAD_PERM(0x00)", code)
     self.assertNotIn("PERM[0x00] =", code)
 
@@ -92,7 +92,7 @@ class NestedPermAssignmentTests(unittest.TestCase):
     source = _switch("max(min(PERM[0x00] = 10, 100), 0)")
     output = _convert(source)
     code = _without_original_expression(output)
-    self.assertIn("STORE_PERM(10, 0x00)", code)
+    self.assertIn("STORE_PERM(10 /* 0xA */, 0x00)", code)
     self.assertIn("LOAD_PERM(0x00)", code)
     self.assertNotIn("PERM[0x00] =", code)
 
@@ -101,8 +101,8 @@ class NestedPermAssignmentTests(unittest.TestCase):
     source = _switch("max(PERM[0x00] = 10, PERM[0x01] = 20)")
     output = _convert(source)
     code = _without_original_expression(output)
-    self.assertIn("STORE_PERM(10, 0x00)", code)
-    self.assertIn("STORE_PERM(20, 0x01)", code)
+    self.assertIn("STORE_PERM(10 /* 0xA */, 0x00)", code)
+    self.assertIn("STORE_PERM(20 /* 0x14 */, 0x01)", code)
     self.assertIn("LOAD_PERM(0x00)", code)
     self.assertIn("LOAD_PERM(0x01)", code)
     self.assertNotIn("PERM[", code)
@@ -135,7 +135,7 @@ class NestedTempAssignmentTests(unittest.TestCase):
     source = _switch("max(TEMP[0x03] = 42, 0)")
     output = _convert(source)
     code = _without_original_expression(output)
-    self.assertIn("STORE_TEMP(42, 0x03)", code)
+    self.assertIn("STORE_TEMP(42 /* 0x2A */, 0x03)", code)
     self.assertIn("LOAD_TEMP(0x03)", code)
     self.assertNotIn("TEMP[0x03] =", code)
 
@@ -229,8 +229,8 @@ class ConditionalEvaluationTests(unittest.TestCase):
     source = _switch("min(PERM[0x00] = 100, max(PERM[0x01] = 200, 0))")
     output = _convert(source)
     code = _without_original_expression(output)
-    self.assertIn("STORE_PERM(100, 0x00)", code)
-    self.assertIn("STORE_PERM(200, 0x01)", code)
+    self.assertIn("STORE_PERM(100 /* 0x64 */, 0x00)", code)
+    self.assertIn("STORE_PERM(200 /* 0xC8 */, 0x01)", code)
     self.assertIn("LOAD_PERM(0x00)", code)
     self.assertIn("LOAD_PERM(0x01)", code)
     self.assertNotIn("PERM[", code)
@@ -250,7 +250,7 @@ class ConditionalEvaluationTests(unittest.TestCase):
     code = _without_original_expression(output)
     self.assertNotIn("PERM[0x00] =", code)
     self.assertNotIn("TEMP[0x03] =", code)
-    self.assertIn("STORE_PERM(42, 0x00)", code)
+    self.assertIn("STORE_PERM(42 /* 0x2A */, 0x00)", code)
     self.assertIn("STORE_TEMP(LOAD_TEMP(0x01) + 1, 0x03)", code)
 
 

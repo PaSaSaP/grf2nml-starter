@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 
 
 def _serialize_no_source(node: ast.AST) -> str:
@@ -118,7 +119,12 @@ def _serialize_no_source(node: ast.AST) -> str:
   return ast.unparse(node)
 
 
-def serialize_switch_expression(node: ast.AST, source: str = "") -> str:
+def serialize_switch_expression(
+  node: ast.AST,
+  source: str = "",
+  *,
+  name_replacements: dict[str, str] | None = None,
+) -> str:
   """Serialize a switch expression AST to NML-compatible text."""
 
   from .expression_format import unescape_python_keywords, unparse_preserving_hex
@@ -131,4 +137,7 @@ def serialize_switch_expression(node: ast.AST, source: str = "") -> str:
   else:
     text = _serialize_no_source(node)
 
-  return unescape_python_keywords(text)
+  text = unescape_python_keywords(text)
+  for name, replacement in (name_replacements or {}).items():
+    text = re.sub(rf"\b{re.escape(name)}\b", replacement.replace("\\", "\\\\"), text)
+  return text

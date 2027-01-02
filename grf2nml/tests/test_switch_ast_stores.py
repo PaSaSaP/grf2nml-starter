@@ -82,6 +82,24 @@ class SwitchASTStoreIntegrationTests(unittest.TestCase):
     self.assertIn("[STORE_TEMP(5, 0x01), LOAD_TEMP(0x80) == LOAD_TEMP(0x81)]", code)
     self.assertNotIn("TEMP[0x01] =", code)
 
+  def test_plain_expression_store_and_final_expression_keep_sequence_order(self) -> None:
+    output = _convert(_switch("TEMP[0x80] == 1\nTEMP[0x01] = 2\nTEMP[0x81] == 3"))
+    code = _code_without_original_expression(output)
+
+    self.assertIn(
+      "[LOAD_TEMP(0x80) == 1, STORE_TEMP(2, 0x01), LOAD_TEMP(0x81) == 3]",
+      code,
+    )
+
+  def test_explicit_store_call_stays_in_ast_sequence(self) -> None:
+    output = _convert(_switch("STORE_TEMP(0x2A, 0x03)\nTEMP[0x80] == 4"))
+    code = _code_without_original_expression(output)
+
+    self.assertIn(
+      "[STORE_TEMP(42 /* 0x2A */, 0x03), LOAD_TEMP(0x80) == 4]",
+      code,
+    )
+
   def test_chained_assignment_order(self) -> None:
     output = _convert(_switch("TEMP[0x05] = TEMP[0x02] = TEMP[0x01] = 0"))
     code = _code_without_original_expression(output)
@@ -134,6 +152,24 @@ class SwitchASTStoreIntegrationTests(unittest.TestCase):
       generated,
     )
 
+  def test_named_and_argument_in_var_call_on_store_ast_path(self) -> None:
+    output = _convert(_switch("TEMP[0x01] = var(0x7C, param=(3), shift=8, and=0xFF)\nTEMP[0x80] == 1"))
+    code = _code_without_original_expression(output)
+
+    self.assertIn(
+      "[STORE_TEMP(getbits(LOAD_PERM(0x03), 8, 8), 0x01), LOAD_TEMP(0x80) == 1]",
+      code,
+    )
+
+  def test_storage_var_subscript_on_store_ast_path(self) -> None:
+    output = _convert(_switch("TEMP[0x01] = var[0x7C, 8, 0xFF, 3]\nTEMP[0x80] == 1"))
+    code = _code_without_original_expression(output)
+
+    self.assertIn(
+      "[STORE_TEMP(getbits(LOAD_PERM(0x03), 8, 8), 0x01), LOAD_TEMP(0x80) == 1]",
+      code,
+    )
+
   def test_conditional_assignment_keeps_todo_instead_of_emitting_store(self) -> None:
     output = _convert(_switch("TEMP[0x01] = (TEMP[0x02] = 2) if TEMP[0x03] else 0"))
     code = _code_without_original_expression(output)
@@ -141,6 +177,12 @@ class SwitchASTStoreIntegrationTests(unittest.TestCase):
     self.assertIn("TODO: Nested TEMP/PERM assignments inside conditional", output)
     self.assertIn("TEMP[0x01] = (TEMP[0x02] = 2) if TEMP[0x03] else 0", code)
     self.assertNotIn("STORE_TEMP(", code)
+
+  def test_chained_comparison_assignment_keeps_todo(self) -> None:
+    output = _convert(_switch("0 < 1 < (TEMP[0x02] = 2)"))
+
+    self.assertIn("TODO: Nested TEMP/PERM assignments inside conditional", output)
+    self.assertNotIn("STORE_TEMP(", _code_without_original_expression(output))
 
 
 if __name__ == "__main__":
