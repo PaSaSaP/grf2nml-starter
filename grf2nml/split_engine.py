@@ -237,12 +237,19 @@ def _resolve_action2_or_layout_name(
 
 def _action3_deps(
   node,
-  nodes_by_name: dict[str, object],
+  nodes_by_name: dict[str, Node],
   action2_by_ref_id: dict[int, list[str]],
   object_new_names: dict[str, str] | None,
 ) -> set[str]:
   """Zwraca nazwy węzłów od których zależy Action3 (cele callbacków)."""
-  deps: set[str] = set()
+  deps: set[str] = set(
+    iter_reference_edges(
+      node,
+      nodes_by_name,
+      action2_by_ref_id,
+      include_code=False,
+    )
+  )
   args = NodeArguments(node).normalized
   feat_feature = normalize_feature_name(args.get("feature", "UNKNOWN"))
   dispatcher = action3_dispatcher(node, feat_feature, nodes_by_name)

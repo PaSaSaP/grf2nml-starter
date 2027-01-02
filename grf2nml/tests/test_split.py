@@ -490,6 +490,33 @@ class SplitTrainTests(unittest.TestCase):
         all_content.index('#include "train_6.pnml"'),
       )
 
+  def test_purchase_map_callback_and_dependencies_follow_train_owner(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(8),
+        (
+          "ref_240_8 = Switch(feature=TRAIN, ref_id=240, related_scope=False, "
+          "code='current_callback', ranges={}, default=CB(0))"
+        ),
+        (
+          "ref_54_8 = Switch(feature=TRAIN, ref_id=54, related_scope=False, "
+          "code='1', ranges={0: ref_55_8}, default=CB(4))"
+        ),
+        "ref_55_8 = Switch(feature=TRAIN, ref_id=55, related_scope=False, code='1', ranges={}, default=CB(5))",
+        "Action3(feature=TRAIN, ids=[8], maps={0xFF: ref_54_8}, default=ref_240_8)",
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_8.pnml"]
+    shared_content = files.get("shared.pnml", "")
+    self.assertIn("purchase: cb_purchase_switch_veh_ref_54_8;", train_content)
+    self.assertIn("switch(FEAT_TRAINS, SELF, cb_purchase_switch_veh_ref_54_8, 1)", train_content)
+    self.assertIn("switch(FEAT_TRAINS, SELF, cb_purchase_switch_veh_ref_55_8, 1)", train_content)
+    self.assertNotIn("cb_purchase_switch_veh_ref_54_8", shared_content)
+    self.assertNotIn("cb_purchase_switch_veh_ref_55_8", shared_content)
+
   def test_nested_dependencies_are_grouped_by_exact_train_owners(self) -> None:
     source = "\n".join(
       [
@@ -1308,10 +1335,7 @@ class SplitSpritesetTests(unittest.TestCase):
         "train_0_png = ImageFile('resources/train_0.png')",
         "g.add(FileSprite(train_0_png, 0, 0, 8, 8, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
         "ref_group = GenericSpriteLayout(feature=TRAIN, ref_id=104, ent1=0, ent2=(0, 0))",
-        (
-          "ref_master = Switch(feature=TRAIN, ref_id=240, related_scope=False, "
-          "code='1', ranges={}, default=ref_group)"
-        ),
+        ("ref_master = Switch(feature=TRAIN, ref_id=240, related_scope=False, code='1', ranges={}, default=ref_group)"),
         _action3_train([173], "ref_master"),
       ]
     )
@@ -1322,10 +1346,7 @@ class SplitSpritesetTests(unittest.TestCase):
     self.assertNotIn("shared_group_train_", "\n".join(files))
     self.assertEqual(train_content.count("spriteset(train_0_sprites,"), 1)
     self.assertIn(
-      "spritegroup ref_group {\n"
-      "  loaded: train_0_sprites;\n"
-      "  loading: [train_0_sprites, train_0_sprites];\n"
-      "}",
+      "spritegroup ref_group {\n  loaded: train_0_sprites;\n  loading: [train_0_sprites, train_0_sprites];\n}",
       train_content,
     )
     self.assertNotIn("spriteset(train_0_sprites,", files.get("shared.pnml", ""))

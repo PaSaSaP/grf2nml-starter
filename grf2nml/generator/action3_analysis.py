@@ -197,16 +197,21 @@ def iter_reference_edges(
   nodes_by_ref_id: dict[int, list[str]],
   include_code: bool,
 ):
-  """Yield every object referenced by *node* through ranges/default/groups/code.
+  """Yield every object referenced by *node* through ranges/default/maps/groups/code.
 
-  ``ranges``/``default`` may be either AST nodes (switches) or source text
-  (layouts), so both forms are handled.
+  ``ranges``/``maps``/``default`` may be either AST nodes or source text,
+  so both forms are handled.
   """
   args = NodeArguments(node).normalized
 
   ranges_node = args.get("ranges")
   if ranges_node is not None:
     for value_node in ranges_value_nodes(ranges_node):
+      yield from reference_targets_in_ast(value_node, nodes_by_name, nodes_by_ref_id)
+
+  maps_node = args.get("maps")
+  if maps_node is not None:
+    for value_node in ranges_value_nodes(maps_node):
       yield from reference_targets_in_ast(value_node, nodes_by_name, nodes_by_ref_id)
 
   default_node = args.get("default")
