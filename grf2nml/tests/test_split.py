@@ -1300,6 +1300,36 @@ class SplitSpritesetTests(unittest.TestCase):
       self.assertNotIn("shared_house.pnml", files)
       self.assertNotIn("shared.pnml", files)
 
+  def test_same_spritegroup_spriteset_in_loaded_and_loading_is_one_user(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(173),
+        "Action1(feature=TRAIN, set_count=1, sprite_count=1, first_set=0)",
+        "train_0_png = ImageFile('resources/train_0.png')",
+        "g.add(FileSprite(train_0_png, 0, 0, 8, 8, xofs=0, yofs=0, zoom=ZOOM_NORMAL))",
+        "ref_group = GenericSpriteLayout(feature=TRAIN, ref_id=104, ent1=0, ent2=(0, 0))",
+        (
+          "ref_master = Switch(feature=TRAIN, ref_id=240, related_scope=False, "
+          "code='1', ranges={}, default=ref_group)"
+        ),
+        _action3_train([173], "ref_master"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_173.pnml"]
+    self.assertNotIn("shared_group_train_", "\n".join(files))
+    self.assertEqual(train_content.count("spriteset(train_0_sprites,"), 1)
+    self.assertIn(
+      "spritegroup ref_group {\n"
+      "  loaded: train_0_sprites;\n"
+      "  loading: [train_0_sprites, train_0_sprites];\n"
+      "}",
+      train_content,
+    )
+    self.assertNotIn("spriteset(train_0_sprites,", files.get("shared.pnml", ""))
+
   def test_spriteset_two_houses_shared_house(self) -> None:
     """Spriteset used by layouts of two houses goes to shared_house.pnml."""
     source = "\n".join(
