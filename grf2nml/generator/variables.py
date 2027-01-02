@@ -1,7 +1,10 @@
 """Mapowanie zmiennych VA2/Action2 na nazwy NML i formatowanie wywołań var()."""
 
+import ast
+
 from ..cargotable import CargoTable, coerce_cargo_table
 from .ast_helpers import (
+  ast_integer,
   decode_action2_parameter,
   format_register_address,
   literal_integer,
@@ -347,7 +350,70 @@ def _parse_value(value: str) -> int | str | None:
   return parse_integer_literal(value)
 
 
+def _parse_ast_value(value: ast.AST) -> int | str | None:
+  integer = ast_integer(value)
+  if integer is not None:
+    return integer
+  if isinstance(value, ast.Name):
+    return value.id
+  return None
+
+
+def _parse_var_spec_ast(
+  expression: ast.AST,
+  default_mask: int,
+) -> tuple[int, int, int, int | str | None, bool] | None:
+  if isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name) and expression.func.id == "var":
+    arguments = list(expression.args)
+    keywords = [(keyword.arg, keyword.value) for keyword in expression.keywords]
+  elif isinstance(expression, ast.Subscript) and isinstance(expression.value, ast.Name) and expression.value.id == "var":
+    arguments = expression.slice.elts if isinstance(expression.slice, ast.Tuple) else [expression.slice]
+    keywords = []
+  else:
+    return None
+  if not arguments:
+    return None
+
+  variable_id = _parse_ast_value(arguments[0])
+  if not isinstance(variable_id, int):
+    return None
+
+  start = 0
+  mask = default_mask
+  param: int | str | None = None
+  mask_explicit = False
+  positional = ["shift", "mask", "param"]
+  for index, argument in enumerate(arguments[1:]):
+    if index >= len(positional):
+      break
+    key = positional[index]
+    parsed = _parse_ast_value(argument)
+    if key == "shift" and isinstance(parsed, int):
+      start = parsed
+    elif key == "mask" and isinstance(parsed, int):
+      mask = parsed
+      mask_explicit = True
+    elif key == "param":
+      param = parsed
+
+  for key, value in keywords:
+    if key == "And":
+      key = "and"
+    parsed = _parse_ast_value(value)
+    if key == "shift" and isinstance(parsed, int):
+      start = parsed
+    elif key in {"mask", "and", "msk"} and isinstance(parsed, int):
+      mask = parsed
+      mask_explicit = True
+    elif key == "param":
+      param = parsed
+
+  return variable_id, start, mask, param, mask_explicit
+
+
 def parse_var_spec(expression: object, default_mask: int = 0xFF) -> tuple[int, int, int, int | str | None, bool] | None:
+  if isinstance(expression, ast.AST):
+    return _parse_var_spec_ast(expression, default_mask)
   if not isinstance(expression, str):
     return None
   stripped = expression.strip()

@@ -139,12 +139,15 @@ def constant_context_for_expression(
   variable_index: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] | None = None,
   allow_logical_mask: bool = True,
 ) -> str | None:
-  if not isinstance(code, str):
-    return None
-  try:
-    parseable_code = re.sub(r"\band(?=\s*=)", "msk", code.strip())
-    expression = ast.parse(parseable_code, mode="eval").body
-  except SyntaxError:
+  if isinstance(code, ast.AST):
+    expression = code
+  elif isinstance(code, str):
+    try:
+      parseable_code = re.sub(r"\band(?=\s*=)", "msk", code.strip())
+      expression = ast.parse(parseable_code, mode="eval").body
+    except SyntaxError:
+      return None
+  else:
     return None
 
   index = variable_index if variable_index is not None else _VARIABLE_TABLE_INDEX
@@ -228,7 +231,7 @@ def constant_context_for_expression(
     else:
       mask = value
   for keyword in expression.keywords:
-    if keyword.arg in {"shift", "and", "mask", "msk"}:
+    if keyword.arg in {"shift", "and", "And", "mask", "msk"}:
       value = ast_integer(keyword.value)
       if value is None:
         return None

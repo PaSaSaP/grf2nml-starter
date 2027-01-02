@@ -27,7 +27,6 @@ from .expressions import (
   format_pseudo_operator,
   format_switch_expression,
   format_switch_expression_ast,
-  unescape_python_keywords,
   global_constant_name,
   split_expression_arguments,
 )
@@ -106,26 +105,19 @@ def switch_return_value(
   return f"// TODO: Cannot decode switch return: {ast.unparse(value)}"
 
 
-def _expression_to_text(code: object) -> str | None:
-  if isinstance(code, ast.AST):
-    return unescape_python_keywords(ast.unparse(code))
-  if isinstance(code, str):
-    return code
-  return None
-
-
 def _is_cargo_id_extraction_expression(code: object, spec: tuple[int, int, int, str] | None = None) -> bool:
   if spec is None:
     return False
-  code = _expression_to_text(code)
-  if code is None:
-    return False
   variable_id, start, mask, name = spec
-  # Direct getbits form: getbits(<name>, start, width)
-  try:
-    expression = ast.parse(code, mode="eval").body
-  except SyntaxError:
-    expression = None
+  if isinstance(code, ast.AST):
+    expression = code
+  elif isinstance(code, str):
+    try:
+      expression = ast.parse(code, mode="eval").body
+    except SyntaxError:
+      expression = None
+  else:
+    return False
   if (
     expression is not None
     and isinstance(expression, ast.Call)
@@ -141,8 +133,7 @@ def _is_cargo_id_extraction_expression(code: object, spec: tuple[int, int, int, 
       and ast_integer(width_arg) == mask.bit_length()
     ):
       return True
-  # var form: var(0x18, shift=0, and=0xff)
-  parsed = parse_var_spec(code, default_mask=mask)
+  parsed = parse_var_spec(expression, default_mask=mask)
   if parsed is not None:
     parsed_id, parsed_start, parsed_mask, _param, mask_explicit = parsed
     if parsed_id == variable_id and parsed_start == start and parsed_mask == mask and mask_explicit:
@@ -232,7 +223,7 @@ def parse_comparison_call(code: str) -> tuple[str, str, str] | None:
   return operator, left, right
 
 
-def _parse_comparison_call_ast(code: ast.AST) -> tuple[str, str, str] | None:
+def _parse_comparison_call_ast(code: ast.AST, source_code: str | None = None) -> tuple[str, str, str] | None:
   if not (
     isinstance(code, ast.Call)
     and isinstance(code.func, ast.Name)
@@ -241,8 +232,10 @@ def _parse_comparison_call_ast(code: ast.AST) -> tuple[str, str, str] | None:
     and not code.keywords
   ):
     return None
-  left = format_pseudo_operator(unescape_python_keywords(ast.unparse(code.args[0])))
-  right = format_pseudo_operator(unescape_python_keywords(ast.unparse(code.args[1])))
+  left_source = ast.get_source_segment(source_code, code.args[0]) if source_code else None
+  right_source = ast.get_source_segment(source_code, code.args[1]) if source_code else None
+  left = format_pseudo_operator(left_source or serialize_switch_expression(code.args[0], source_code or ""))
+  right = format_pseudo_operator(right_source or serialize_switch_expression(code.args[1], source_code or ""))
   return code.func.id.lower(), left, right
 
 
@@ -255,11 +248,7 @@ def optimize_comparison_switch(
   object_new_names: dict[str, str] | None = None,
   source_code: str | None = None,
 ) -> tuple[str, list[tuple[str, str]], str | None] | None:
-  if isinstance(code, ast.AST) and source_code is not None:
-    parsed = parse_comparison_call(source_code)
-    if parsed is not None:
-      code = source_code
-  parsed = _parse_comparison_call_ast(code) if isinstance(code, ast.AST) else parse_comparison_call(code)
+  parsed = _parse_comparison_call_ast(code, source_code) if isinstance(code, ast.AST) else parse_comparison_call(code)
   if parsed is None:
     return None
   if isinstance(default_node, ast.Constant) and default_node.value is None:
@@ -345,12 +334,8 @@ def rewrite_industry_var_64_switch(
   feat_feature: str,
   effective_code: object,
   ranges_node: ast.AST | None,
-) -> tuple[str, list[tuple[int, int]], str | None] | None:
+) -> tuple[ast.expr, list[tuple[int, int]], str | None] | None:
   if feat_feature != "FEAT_INDUSTRIES" or not isinstance(ranges_node, ast.Dict):
-    return None
-  if isinstance(effective_code, ast.AST):
-    effective_code = unescape_python_keywords(ast.unparse(effective_code))
-  if not isinstance(effective_code, str):
     return None
   spec = parse_var_spec(effective_code, default_mask=0xFFFFFFFF)
   if spec is None:
@@ -376,10 +361,15 @@ def rewrite_industry_var_64_switch(
       return None
     parsed_ranges.append(bounds)
 
-  if param & 0x80:
-    arg_text = str(param & 0x7F)
-  else:
-    arg_text = f"{param}, 0"
+  arg_text = str(param & 0x7F) if param & 0x80 else f"{param}, 0"
+  arguments = [ast.Constant(param & 0x7F)] if param & 0x80 else [ast.Constant(param), ast.Constant(0)]
+
+  def make_call(name: str) -> ast.Call:
+    call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=arguments, keywords=[])
+    if isinstance(effective_code, ast.AST):
+      for child in ast.walk(call):
+        ast.copy_location(child, effective_code)
+    return call
 
   if len(parsed_ranges) == 1 and parsed_ranges[0] == (mask, mask):
     note = (
@@ -387,7 +377,7 @@ def rewrite_industry_var_64_switch(
       f"to industry_count({arg_text}) == 0; var 0x64 ignores the "
       f"current industry instance if already built."
     )
-    return f"industry_count({arg_text})", [(0, 0)], note
+    return make_call("industry_count"), [(0, 0)], note
 
   remapped_ranges = [
     (
@@ -396,7 +386,7 @@ def rewrite_industry_var_64_switch(
     )
     for low, high in parsed_ranges
   ]
-  return f"industry_distance({arg_text})", remapped_ranges, None
+  return make_call("industry_distance"), remapped_ranges, None
 
 
 def is_raw_transported_pct_expression(
@@ -406,23 +396,24 @@ def is_raw_transported_pct_expression(
 ) -> bool:
   if feat_feature != "FEAT_INDUSTRIES":
     return False
-  if isinstance(effective_code, ast.AST):
-    effective_code = unescape_python_keywords(ast.unparse(effective_code))
-  if not isinstance(effective_code, str):
-    return False
-  stripped = effective_code.strip()
-  if stripped in {
+  if isinstance(effective_code, ast.Name) and effective_code.id in {
     "transported_last_month_pct_1",
     "transported_last_month_pct_2",
   }:
     return True
-  spec = parse_var_spec(stripped, default_mask=0xFF)
+  spec = parse_var_spec(effective_code, default_mask=0xFF)
   if spec is not None:
     variable_id, start, mask, _param, _mask_explicit = spec
     if variable_id in {0x9C, 0x9D, 0x71} and start == 0 and mask in {0xFF, 0xFFFF, 0xFFFFFFFF}:
       return True
-  if re.fullmatch(r"transported_last_month_pct\s*\(\s*CARGO_OUTPUT_[12]\s*\)", stripped) and isinstance(
-    ranges_node, ast.Dict
+  if (
+    isinstance(effective_code, ast.Call)
+    and isinstance(effective_code.func, ast.Name)
+    and effective_code.func.id == "transported_last_month_pct"
+    and len(effective_code.args) == 1
+    and isinstance(effective_code.args[0], ast.Name)
+    and effective_code.args[0].id in {"CARGO_OUTPUT_1", "CARGO_OUTPUT_2"}
+    and isinstance(ranges_node, ast.Dict)
   ):
     for key_node in ranges_node.keys:
       if key_node is None:
@@ -602,19 +593,18 @@ _CARGO_SWITCH_VARIABLES = frozenset({"cargo_type_in_veh"})
 
 def _is_railtyable_switch_code(code: object) -> bool:
   """Return whether a switch expression indexes a railtype table by ID."""
-  text = _expression_to_text(code)
-  if text is None:
-    return False
-  stripped = text.strip()
-  if stripped in _RAILTYPE_SWITCH_VARIABLES:
-    return True
-  return any(stripped.startswith(f"{name}(") for name in _RAILTYPE_SWITCH_VARIABLES)
+  if isinstance(code, ast.Name):
+    return code.id in _RAILTYPE_SWITCH_VARIABLES
+  return (
+    isinstance(code, ast.Call)
+    and isinstance(code.func, ast.Name)
+    and code.func.id in _RAILTYPE_SWITCH_VARIABLES
+  )
 
 
 def _is_cargo_switch_code(code: object) -> bool:
   """Return whether a switch expression indexes a cargo table by ID."""
-  text = _expression_to_text(code)
-  return text is not None and text.strip() in _CARGO_SWITCH_VARIABLES
+  return isinstance(code, ast.Name) and code.id in _CARGO_SWITCH_VARIABLES
 
 
 def _coerce_label_table(labels: object) -> LabelTable | None:
@@ -744,16 +734,11 @@ def _build_switch_context(
   )
 
 
-def _replace_last_expression(module: ast.Module, expression_text: str) -> ast.Module:
-  replacement_module = parse_switch_code(expression_text)
-  if not replacement_module.body:
-    raise ValueError("switch replacement expression is empty")
-  replacement = replacement_module.body[-1]
-  if not isinstance(replacement, ast.Expr):
-    replacement = ast.Expr(value=replacement)
-
+def _replace_last_expression(module: ast.Module, expression: ast.expr) -> ast.Module:
+  replacement = ast.Expr(value=expression)
   body = list(module.body)
   if body and isinstance(body[-1], ast.Expr):
+    ast.copy_location(replacement, body[-1])
     body[-1] = replacement
   else:
     body.append(replacement)
@@ -761,70 +746,6 @@ def _replace_last_expression(module: ast.Module, expression_text: str) -> ast.Mo
   result = ast.Module(body=body, type_ignores=list(module.type_ignores))
   ast.fix_missing_locations(result)
   return result
-
-
-def _split_source_statements(code: str) -> list[str]:
-  statements: list[str] = []
-  start = 0
-  depth = 0
-  quote: str | None = None
-  triple_quote = False
-  escaped = False
-  index = 0
-  while index < len(code):
-    char = code[index]
-    if quote is not None:
-      if escaped:
-        escaped = False
-      elif char == "\\":
-        escaped = True
-      elif triple_quote and code.startswith(quote * 3, index):
-        quote = None
-        triple_quote = False
-        index += 2
-      elif not triple_quote and char == quote:
-        quote = None
-    elif char in {"'", '"'}:
-      quote = char
-      triple_quote = code.startswith(char * 3, index)
-      if triple_quote:
-        index += 2
-    elif char in "([{":
-      depth += 1
-    elif char in ")]}":
-      depth -= 1
-    elif char == "#" and depth == 0:
-      newline = code.find("\n", index)
-      index = len(code) if newline == -1 else newline
-      continue
-    elif code.startswith("/*", index) and depth == 0:
-      end = code.find("*/", index + 2)
-      index = len(code) if end == -1 else end + 2
-      continue
-    elif char == ";" and depth == 0:
-      statement = code[start:index].strip()
-      if statement:
-        statements.append(statement)
-      start = index + 1
-    elif char in "\r\n" and depth == 0:
-      statement = code[start:index].strip()
-      if statement:
-        statements.append(statement)
-      if char == "\r" and index + 1 < len(code) and code[index + 1] == "\n":
-        index += 1
-      start = index + 1
-    index += 1
-  statement = code[start:].strip()
-  if statement:
-    statements.append(statement)
-  return statements
-
-
-def _replace_last_source_statement(code: str, expression_text: str) -> str:
-  statements = _split_source_statements(code.strip())
-  if len(statements) <= 1:
-    return expression_text
-  return "\n".join(statements[:-1] + [expression_text])
 
 
 def _process_ranges(
@@ -844,9 +765,9 @@ def _process_ranges(
   effective_ast = ctx.code
   if effective_ast is None:
     raise ValueError("switch code AST is unavailable")
-  effective_expression: ast.AST | str = _effective_expression_ast(effective_ast)
+  effective_expression = _effective_expression_ast(effective_ast)
   if effective_expression is None:
-    effective_expression = _expression_to_text(effective_ast) or code_source
+    raise ValueError("switch code has no effective AST expression")
   effective_source_text: str | None = code_source
 
   range_values: dict[ast.AST, str] = {}
@@ -858,8 +779,8 @@ def _process_ranges(
   if var64_rewrite is not None:
     replacement_expr, remapped_bounds, var64_note = var64_rewrite
     effective_ast = _replace_last_expression(effective_ast, replacement_expr)
-    effective_expression = _effective_expression_ast(effective_ast) or replacement_expr
-    effective_source_text = _replace_last_source_statement(code_source, replacement_expr)
+    effective_expression = replacement_expr
+    effective_source_text = None
     if var64_note:
       switch_notes.append(var64_note)
     if isinstance(ctx.ranges_node, ast.Dict):
@@ -876,14 +797,8 @@ def _process_ranges(
           )
         )
   else:
-    effective_text = _expression_to_text(effective_expression) or code_source
     if (
-      isinstance(effective_text, str)
-      and re.fullmatch(
-        r"\s*var\s*\(.*\)\s*|\s*var\s*\[.*\]\s*",
-        effective_text,
-        re.DOTALL,
-      )
+      parse_var_spec(effective_expression) is not None
       and ctx.default_node is not None
       and isinstance(ctx.ranges_node, ast.Dict)
       and ctx.ranges_node.keys
@@ -893,7 +808,7 @@ def _process_ranges(
         switch_ranges = [bounds for bounds in parsed_ranges if bounds is not None]
 
     code_constant_context = constant_context_for_expression(
-      effective_text,
+      effective_expression,
       ctx.variable_feature,
       switch_ranges,
       ctx.callback_variable_contexts,
@@ -905,16 +820,19 @@ def _process_ranges(
       ctx.ranges_node,
     )
     if scale_pct:
-      pct_spec = parse_var_spec(effective_text, default_mask=0xFF)
+      pct_spec = parse_var_spec(effective_expression, default_mask=0xFF)
       if pct_spec is not None and pct_spec[0] in {0x9C, 0x9D}:
-        replacement_expr = (
-          "transported_last_month_pct(CARGO_OUTPUT_1)"
-          if pct_spec[0] == 0x9C
-          else "transported_last_month_pct(CARGO_OUTPUT_2)"
+        output_cargo = "CARGO_OUTPUT_1" if pct_spec[0] == 0x9C else "CARGO_OUTPUT_2"
+        replacement_expr = ast.Call(
+          func=ast.Name(id="transported_last_month_pct", ctx=ast.Load()),
+          args=[ast.Name(id=output_cargo, ctx=ast.Load())],
+          keywords=[],
         )
+        for child in ast.walk(replacement_expr):
+          ast.copy_location(child, effective_expression)
         effective_ast = _replace_last_expression(effective_ast, replacement_expr)
-        effective_expression = _effective_expression_ast(effective_ast) or replacement_expr
-        effective_source_text = _replace_last_source_statement(code_source, replacement_expr)
+        effective_expression = replacement_expr
+        effective_source_text = None
 
     scaled_bounds_seen: list[tuple[int, int]] = []
     if isinstance(ctx.ranges_node, ast.Dict):
@@ -1264,6 +1182,7 @@ def generate_switch_impl(inputs) -> str:
         acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
         production_cargo_ids=ctx.expr_production_cargo_ids,
         original_code=effective_source_text,
+        source_code_for_literals=code_source if effective_source_text is None else None,
       )
     else:
       raise AssertionError("switch AST was expected after _process_ranges")

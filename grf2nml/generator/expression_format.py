@@ -157,7 +157,7 @@ def format_expression_constants(
     right_integer = ast_integer(right)
     if right_integer is not None:
       context = constant_context_for_expression(
-        ast.unparse(left),
+        left,
         feat_feature,
         [(right_integer, right_integer)],
         callback_variable_contexts,
@@ -167,7 +167,7 @@ def format_expression_constants(
       candidate = right
     else:
       context = constant_context_for_expression(
-        ast.unparse(right),
+        right,
         feat_feature,
         [(left_integer, left_integer)] if left_integer is not None else None,
         callback_variable_contexts,
@@ -417,13 +417,15 @@ def format_switch_expression_ast(
   acceptance_cargo_ids: list[int] | None = None,
   production_cargo_ids: list[int] | None = None,
   original_code: str | None = None,
+  source_code_for_literals: str | None = None,
 ) -> tuple[str, str | None]:
   """Format a switch expression already represented as an AST.
 
   The AST is serialized back to text only at this boundary so the existing
   formatter keeps its exact NML spelling rules (hex, parentheses, TODO text).
-  ``original_code`` lets hex literals keep their original spelling when the
-  AST still has source locations.
+  ``original_code`` retains the legacy formatting path for unchanged source.
+  ``source_code_for_literals`` is only consulted by the AST serializer to
+  preserve original numeric tokens after a structural rewrite.
   """
   if not isinstance(code_ast, ast.AST):
     return str(code_ast), "// TODO: Cannot convert non-string switch expression"
@@ -446,7 +448,7 @@ def format_switch_expression_ast(
       production_cargo_ids,
     )
 
-  serialized = serialize_switch_expression(code_ast, "")
+  serialized = serialize_switch_expression(code_ast, source_code_for_literals or "")
   return format_switch_expression(
     serialized,
     feat_feature,

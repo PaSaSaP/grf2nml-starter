@@ -43,6 +43,29 @@ def _assert_no_illegal_assignments(testcase: unittest.TestCase, output: str) -> 
 
 
 class SwitchASTStoreIntegrationTests(unittest.TestCase):
+  def test_industry_var64_rewrite_keeps_prior_store_on_ast(self) -> None:
+    source = (
+      "ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, related_scope=False, "
+      "code='TEMP[0x100] = 1\\nvar[0x64, 0, 0xFFFF, 157]', "
+      "ranges={0xFFFF: 1}, default=0)"
+    )
+    output = _convert(source)
+
+    self.assertIn("[STORE_TEMP(1, 0x100), industry_count(29)]", output)
+    self.assertIn("0: return 1;", output)
+
+  def test_transported_pct_rewrite_keeps_prior_store_on_ast(self) -> None:
+    source = (
+      "ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, related_scope=False, "
+      "code='TEMP[0x100] = 1\\nvar(0x9C)', "
+      "ranges={(0, 0x7F): 1, (0xA0, 0xFF): 2}, default=0)"
+    )
+    output = _convert(source)
+
+    self.assertIn("[STORE_TEMP(1, 0x100), transported_last_month_pct(CARGO_OUTPUT_1)]", output)
+    self.assertIn("0 .. 50: return 1;", output)
+    self.assertIn("63 .. 100: return 2;", output)
+
   def test_comparison_with_temp_reads_uses_loads(self) -> None:
     output = _convert(_switch("TEMP[0x80] == TEMP[0x81]"))
     code = _code_without_original_expression(output)

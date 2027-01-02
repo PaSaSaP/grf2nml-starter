@@ -108,7 +108,8 @@ class Phase4ASTConsumerTests(unittest.TestCase):
     var64 = ast.parse("var[0x64, 0, 0xFFFF, 157]", mode="eval").body
     rewrite = rewrite_industry_var_64_switch("FEAT_INDUSTRIES", var64, ranges)
     self.assertIsNotNone(rewrite)
-    self.assertIn("industry_count", rewrite[0])
+    self.assertIsInstance(rewrite[0], ast.Call)
+    self.assertEqual(rewrite[0].func.id, "industry_count")
 
     pct = ast.parse("var[0x9C, 0, 0xFF]", mode="eval").body
     self.assertTrue(is_raw_transported_pct_expression("FEAT_INDUSTRIES", pct, ranges))
