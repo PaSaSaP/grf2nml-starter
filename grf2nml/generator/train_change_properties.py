@@ -30,6 +30,10 @@ TRAIN_CHANGE_PROPERTY_CALLBACKS: dict[int, str] = {
 def is_change_properties_subdispatcher(code_node: ast.AST | None) -> bool:
   if code_node is None:
     return False
+  if isinstance(code_node, ast.Module):
+    if not code_node.body or not isinstance(code_node.body[-1], ast.Expr):
+      return False
+    code_node = code_node.body[-1].value
   if isinstance(code_node, ast.Constant) and isinstance(code_node.value, str):
     text = code_node.value.strip()
     if text == "extra_callback_info1_byte":
@@ -44,7 +48,10 @@ def is_change_properties_subdispatcher(code_node: ast.AST | None) -> bool:
   except (ValueError, TypeError):
     return False
   normalized = "".join(text.split())
-  return normalized == "getbits(extra_callback_info1,0,8)"
+  return normalized in {
+    "extra_callback_info1_byte",
+    "getbits(extra_callback_info1,0,8)",
+  }
 
 
 def change_property_callback_name(prop_id: int | None, *, purchase: bool = False) -> str | None:

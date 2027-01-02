@@ -9,6 +9,7 @@ from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext, resolve_context_names
 from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK_RESOLVER
 from .train_change_properties import is_change_properties_subdispatcher, change_property_callback_name
+from .switch_code import switch_code_expression_ast, switch_code_parts
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import switch_range_bounds
 from ..project_logging import get_logger
@@ -102,21 +103,8 @@ def is_current_callback_expression(code: object) -> bool:
 
 
 def code_ast_from_node(node: Node) -> ast.AST | None:
-  """Return the AST for a Switch/RandomSwitch code expression, if available."""
-  value = NodeArguments(node).raw.get("code")
-  if isinstance(value, ast.Constant) and isinstance(value.value, str):
-    try:
-      return ast.parse(value.value.strip(), mode="eval").body
-    except (SyntaxError, ValueError):
-      return None
-  if isinstance(value, ast.AST):
-    return value
-  if isinstance(value, str):
-    try:
-      return ast.parse(value.strip(), mode="eval").body
-    except (SyntaxError, ValueError):
-      return None
-  return None
+  """Return the effective Switch/RandomSwitch code expression AST, if available."""
+  return switch_code_expression_ast(node)
 
 
 def action3_dispatcher(
@@ -131,10 +119,9 @@ def action3_dispatcher(
   if dispatcher is None or dispatcher.kind != "Switch":
     return None
   dispatcher_args = NodeArguments(dispatcher).normalized
-  dispatcher_raw = NodeArguments(dispatcher).raw
   if normalize_feature_name(
     dispatcher_args.get("feature", "UNKNOWN")
-  ) != feat_feature or not is_current_callback_expression(dispatcher_raw.get("code")):
+  ) != feat_feature or not is_current_callback_expression(switch_code_expression_ast(dispatcher)):
     return None
 
   ranges_node = NodeArguments(dispatcher).raw.get("ranges")
@@ -262,15 +249,9 @@ def iter_code_reference_edges(
   target inherits the caller's callback context even when it is a dispatcher
   boundary: the caller invokes it, rather than merely depending on it.
   """
-  code = NodeArguments(node).raw.get("code")
-  if isinstance(code, ast.Constant) and isinstance(code.value, str):
-    yield from reference_targets_in_text(code.value, nodes_by_name, nodes_by_ref_id)
-    return
-  if isinstance(code, ast.AST):
-    yield from reference_targets_in_ast(code, nodes_by_name, nodes_by_ref_id)
-    return
-  if isinstance(code, str):
-    yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
+  code_ast = code_ast_from_node(node)
+  if code_ast is not None:
+    yield from reference_targets_in_ast(code_ast, nodes_by_name, nodes_by_ref_id)
 
 
 def _collect_boundary_info_uncached(
@@ -292,7 +273,7 @@ def _collect_boundary_info_uncached(
     if node.kind not in {"Switch", "RandomSwitch"}:
       continue
     args = NodeArguments(node).normalized
-    if not is_current_callback_expression(NodeArguments(node).raw.get("code")):
+    if not is_current_callback_expression(code_ast_from_node(node)):
       continue
     targets: set[str] = set()
     ranges_node = args.get("ranges")
@@ -635,9 +616,8 @@ def plan_callback_name_seeds(
           code_node = None
           ranges_node = None
           if switch_node is not None:
-            sw_args = NodeArguments(switch_node).raw
-            code_node = sw_args.get("code")
-            ranges_node = sw_args.get("ranges")
+            code_node = switch_code_expression_ast(switch_node)
+            ranges_node = NodeArguments(switch_node).raw.get("ranges")
           if is_change_properties_subdispatcher(code_node) and isinstance(ranges_node, ast.Dict):
             for k, v in zip(ranges_node.keys, ranges_node.values):
               prop_id = ast_integer(k)
@@ -964,11 +944,11 @@ def collect_object_callback_names(
 
 
 def code_from_node(node: Node) -> str | None:
-  """Extract the code string from a Switch or RandomSwitch node."""
-  value = NodeArguments(node).raw.get("code")
-  if isinstance(value, ast.Constant) and isinstance(value.value, str):
-    return value.value
-  return None
+  """Return the original Switch.code text for a node, if it has valid AST code."""
+  module, text, _error = switch_code_parts(node)
+  if module is None:
+    return None
+  return text
 
 
 def object_type_for_node(node: Node) -> str | None:

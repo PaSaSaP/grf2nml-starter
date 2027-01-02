@@ -10,6 +10,7 @@ from .action3_analysis import is_current_callback_expression
 from .ast_helpers import ast_integer
 from .callback_resolver import CallbackCandidate
 from .loader import CALLBACK_RESOLVER
+from .switch_code import switch_code_expression_ast
 from .train_change_properties import is_change_properties_subdispatcher
 
 
@@ -136,7 +137,7 @@ def _expand_change_properties_subdispatcher(
       )
     ]
   args = NodeArguments(switch_node).raw
-  if not is_change_properties_subdispatcher(args.get("code")):
+  if not is_change_properties_subdispatcher(switch_code_expression_ast(switch_node)):
     return []
 
   ranges = args.get("ranges")
@@ -173,7 +174,7 @@ def _expand_change_properties_subdispatcher(
     nested_name = _target_switch_name(value_node, nodes_by_name, action2_by_ref_id, object_new_names)
     if nested_name is not None:
       nested_node = nodes_by_name[nested_name]
-      if is_change_properties_subdispatcher(NodeArguments(nested_node).raw.get("code")):
+      if is_change_properties_subdispatcher(switch_code_expression_ast(nested_node)):
         entries.extend(
           _expand_change_properties_subdispatcher(
             nested_name,
@@ -205,7 +206,7 @@ def _expand_change_properties_subdispatcher(
     nested_name = _target_switch_name(default_node, nodes_by_name, action2_by_ref_id, object_new_names)
     if nested_name is not None:
       nested_node = nodes_by_name[nested_name]
-      if is_change_properties_subdispatcher(NodeArguments(nested_node).raw.get("code")):
+      if is_change_properties_subdispatcher(switch_code_expression_ast(nested_node)):
         entries.extend(
           _expand_change_properties_subdispatcher(
             nested_name,
@@ -251,9 +252,8 @@ def _expand_purchase_switch(
     return None
 
   args = NodeArguments(switch_node).raw
-  raw_code = args.get("code")
-  code_arg = raw_code.value if isinstance(raw_code, ast.Constant) and isinstance(raw_code.value, str) else raw_code
-  if not (is_current_callback_expression(code_arg) or is_change_properties_subdispatcher(raw_code)):
+  code_ast = switch_code_expression_ast(switch_node)
+  if not (is_current_callback_expression(code_ast) or is_change_properties_subdispatcher(code_ast)):
     return None
 
   ranges = args.get("ranges")
@@ -302,7 +302,7 @@ def _expand_purchase_switch(
       nested_name = _target_switch_name(target_node, nodes_by_name, action2_by_ref_id, object_new_names)
       if nested_name is not None:
         nested_node = nodes_by_name[nested_name]
-        if is_change_properties_subdispatcher(NodeArguments(nested_node).raw.get("code")):
+        if is_change_properties_subdispatcher(switch_code_expression_ast(nested_node)):
           entries.extend(
             _expand_change_properties_subdispatcher(
               nested_name,

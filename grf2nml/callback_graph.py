@@ -31,6 +31,7 @@ from .generator.action3 import (
   normalize_feature_name,
   is_current_callback_expression,
 )
+from .generator.switch_code import switch_code_expression_ast
 from .generator.ast_helpers import ast_integer
 from .generator.defines import decode_industry_cargos
 from .generator.references import build_action2_maps, resolve_action2_name
@@ -96,7 +97,7 @@ def build_callback_graph(
       continue
     if node.kind not in ("Switch", "RandomSwitch"):
       continue
-    is_dispatcher = is_current_callback_expression(NodeArguments(node).raw.get("code"))
+    is_dispatcher = is_current_callback_expression(switch_code_expression_ast(node))
     if is_dispatcher:
       dispatchers.add(name)
 

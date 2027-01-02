@@ -74,6 +74,19 @@ class Train036Tests(unittest.TestCase):
     output = convert_source(source)
     self.assertIn("visual_effect_and_powered", output)
 
+  def test_multiline_store_subdispatcher(self) -> None:
+    source = (
+      "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+      "code='TEMP[0x100] = 1\\ngetbits(extra_callback_info1, 0, 8)', "
+      "ranges={0x07: target}, default=CB(0))\n"
+      "target = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='1', "
+      "ranges={}, default=CB(1))\n"
+      "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, "
+      "code='current_callback', ranges={0x36: sub}, default=CB(0))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], default=disp)\n"
+    )
+    output = convert_source(source)
+    self.assertIn("loading_speed: cb_", output)
 
   def test_real_example_extra_callback_info1_byte(self) -> None:
     source = (
@@ -89,7 +102,14 @@ class Train036Tests(unittest.TestCase):
       "Action3(feature=TRAIN, wagon_override=False, ids=[506], maps={}, default=ref_105_7)\n"
     )
     output = convert_source(source)
-    for prop, name in [(7, "loading_speed"), (13, "running_cost_factor"), (20, "cargo_capacity"), (33, "length"), (37, "bitmask_vehicle_info"), (43, "cargo_age_period")]:
+    for prop, name in [
+      (7, "loading_speed"),
+      (13, "running_cost_factor"),
+      (20, "cargo_capacity"),
+      (33, "length"),
+      (37, "bitmask_vehicle_info"),
+      (43, "cargo_age_period"),
+    ]:
       self.assertIn(f"{name}: cb_", output)
 
   def _length_source(self, target_body: str) -> str:

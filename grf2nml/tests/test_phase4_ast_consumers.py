@@ -13,6 +13,7 @@ from grf2nml.generator.action3_analysis import (
   is_current_callback_expression,
   iter_code_reference_edges,
 )
+from grf2nml.generator.train_change_properties import is_change_properties_subdispatcher
 from grf2nml.generator.expression_format import format_switch_expression_ast
 from grf2nml.converter import convert
 from grf2nml.generator.random_switches import generate_random_switch
@@ -70,6 +71,23 @@ class Phase4ASTConsumerTests(unittest.TestCase):
 
     targets = list(iter_code_reference_edges(caller, {"helper": helper}, {}))
     self.assertIn("helper", targets)
+
+  def test_code_ast_from_node_returns_effective_expression(self) -> None:
+    source = (
+      "helper = Switch(feature=TRAIN, code='CB(1)', ranges={}, default=CB(0))\n"
+      "caller = Switch(feature=TRAIN, code='TEMP[0x100] = 1\\nhelper()', "
+      "ranges={}, default=CB(0))"
+    )
+    caller = make_node(source.splitlines()[1], line=2)
+
+    code_ast = code_ast_from_node(caller)
+    self.assertIsInstance(code_ast, ast.Call)
+    self.assertEqual(ast.unparse(code_ast), "helper()")
+
+  def test_change_properties_predicate_accepts_module_and_byte_alias(self) -> None:
+    module = parse_switch_code("TEMP[0x100] = 1\nextra_callback_info1_byte")
+    self.assertTrue(is_change_properties_subdispatcher(module))
+    self.assertTrue(is_change_properties_subdispatcher(ast.parse("extra_callback_info1_byte", mode="eval").body))
 
   def test_callback_graph_detects_dispatcher_from_constant_code(self) -> None:
     helper = make_node(

@@ -39,6 +39,21 @@ class TrainPurchaseExpansionTests(unittest.TestCase):
     )
     self.assertNotIn("purchase: cb_purchase_switch_veh_ref_300_1;", output)
 
+  def test_purchase_multiline_change_properties(self) -> None:
+    source = (
+      "ref_300_1 = Switch(feature=TRAIN, ref_id=300, related_scope=False, code='current_callback', "
+      "ranges={0: ref_301_1, 0x36: ref_304_1}, default=ref_305_1)\n"
+      "ref_301_1 = Switch(feature=TRAIN, ref_id=301, related_scope=False, code='1', ranges={}, default=CB(4))\n"
+      "ref_304_1 = Switch(feature=TRAIN, ref_id=304, related_scope=False, "
+      "code='TEMP[0x100] = 1\\ngetbits(extra_callback_info1,0,8)', "
+      "ranges={0x0D: ref_306_1}, default=ref_301_1)\n"
+      "ref_305_1 = Switch(feature=TRAIN, ref_id=305, related_scope=False, code='1', ranges={}, default=CB(7))\n"
+      "ref_306_1 = Switch(feature=TRAIN, ref_id=306, related_scope=False, code='1', ranges={}, default=CB(8))\n"
+      "Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={0xFF: ref_300_1}, default=ref_305_1)\n"
+    )
+    output = self._convert(source)
+    self.assertIn("purchase_running_cost_factor: cb_", output)
+
   def test_non_purchase_switch_is_not_expanded(self) -> None:
     source = (
       "ref_300_1 = Switch(feature=TRAIN, ref_id=300, related_scope=False, code='current_callback', ranges={0: ref_301_1}, default=ref_301_1)\n"

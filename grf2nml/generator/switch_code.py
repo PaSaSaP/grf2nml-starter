@@ -376,6 +376,16 @@ def switch_code_parts(node: Node) -> tuple[ast.Module | None, str, str | None]:
   return entry[1], entry[2], entry[3]
 
 
+def switch_code_expression_ast(node: Node) -> ast.AST | None:
+  """Return the effective Switch.code expression AST for a node."""
+  module, _text, _error = switch_code_parts(node)
+  if module is None:
+    return None
+  if module.body and isinstance(module.body[-1], ast.Expr):
+    return module.body[-1].value
+  return module
+
+
 def get_switch_code(node: Node) -> tuple[ast.Module, str]:
   """Return the canonical AST and original text, raising on invalid code."""
 

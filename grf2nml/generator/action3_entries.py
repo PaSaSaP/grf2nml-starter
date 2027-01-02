@@ -22,6 +22,7 @@ from .train_change_properties import (
   change_property_callback_name,
 )
 from .train_purchase_expansion import expand_train_purchase_entries
+from .switch_code import switch_code_expression_ast
 from .callback_results import apply_callback_return_codes
 
 
@@ -138,9 +139,8 @@ def build_action3_entries(
         code_node = None
         ranges_node = None
         if switch_node is not None:
-          sw_args = NodeArguments(switch_node).raw
-          code_node = sw_args.get("code")
-          ranges_node = sw_args.get("ranges")
+          code_node = switch_code_expression_ast(switch_node)
+          ranges_node = NodeArguments(switch_node).raw.get("ranges")
         if is_change_properties_subdispatcher(code_node) and isinstance(ranges_node, ast.Dict):
           for k, v in zip(ranges_node.keys, ranges_node.values):
             prop_id = ast_integer(k)
