@@ -9,7 +9,7 @@ from .constants import CALLBACK_VARIABLE_CONSTANT_CONTEXTS
 from .callback_resolver import CallbackResolutionContext, CallbackUsage, SwitchCallbackContext, resolve_context_names
 from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK_RESOLVER
 from .train_change_properties import is_change_properties_subdispatcher, change_property_callback_name
-from .switch_code import switch_code_expression_ast, switch_code_parts
+from .switch_code import switch_code_expression_ast
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
 from .switches import switch_range_bounds
 from ..project_logging import get_logger
@@ -864,19 +864,6 @@ def extract_names_from_ast(node: ast.AST | None) -> set[str]:
   return names
 
 
-def extract_names_from_code(code: str | ast.AST | None) -> set[str]:
-  """Extract all ast.Name ids from a switch code expression string or AST."""
-  if isinstance(code, ast.AST):
-    return extract_names_from_ast(code)
-  if not code or not isinstance(code, str):
-    return set()
-  try:
-    tree = ast.parse(code.strip(), mode="eval")
-  except (SyntaxError, ValueError):
-    return set()
-  return extract_names_from_ast(tree.body)
-
-
 def collect_spritelayout_names(all_nodes: list[Node]) -> set[str]:
   """Return the set of spritelayout node names."""
   return {
@@ -935,14 +922,6 @@ def collect_object_callback_names(
         names_by_object.setdefault(ref, set()).add(usage)
 
   return {name: SwitchCallbackContext(usages=frozenset(usages)) for name, usages in names_by_object.items()}
-
-
-def code_from_node(node: Node) -> str | None:
-  """Return the original Switch.code text for a node, if it has valid AST code."""
-  module, text, _error = switch_code_parts(node)
-  if module is None:
-    return None
-  return text
 
 
 def object_type_for_node(node: Node) -> str | None:

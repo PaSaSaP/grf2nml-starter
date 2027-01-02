@@ -111,52 +111,6 @@ def _code_modification_problem(modification: ModifySpritesEntry) -> str | None:
   return "; ".join(problems)
 
 
-def _apply_code_modification(
-  code: str,
-  modification: ModifySpritesEntry,
-  *,
-  previous_was_replacement: bool,
-) -> tuple[str | None, str | None]:
-  problem = _code_modification_problem(modification)
-  if problem is not None:
-    return None, problem
-  expression = _code_field_expression(modification)
-  if expression is None:
-    return None, "invalid code modification"
-  _, add = _code_size_parts(modification)
-  if add and not previous_was_replacement and not _is_addable_code_expression(code):
-    return None, "cannot add parameter to non-numeric Switch code"
-  if add:
-    return f"{code} + {expression}", None
-  return expression, None
-
-
-def apply_code_modifications(
-  code: str,
-  modifications: list[ModifySpritesEntry] | None,
-) -> tuple[str, list[str]]:
-  """Apply Switch offset-6 code modifications before result-field processing."""
-  current = code
-  notes: list[str] = []
-  previous_was_replacement = False
-  for modification in modifications or []:
-    if modification.get("offset") != SWITCH_CODE_OFFSET:
-      continue
-    replacement, problem = _apply_code_modification(
-      current,
-      modification,
-      previous_was_replacement=previous_was_replacement,
-    )
-    if problem is not None:
-      notes.append(
-        f"// TODO: ModifySprites entry not applied for Switch code: {problem}. Valid code offset: {SWITCH_CODE_OFFSET}."
-      )
-      continue
-    current = replacement
-    previous_was_replacement = True
-  return current, notes
-
-
 def _single_code_expression(module: ast.Module | None) -> ast.expr | None:
   if module is None or len(module.body) != 1 or not isinstance(module.body[0], ast.Expr):
     return None
@@ -253,14 +207,6 @@ def _is_numeric_expression(expression: str) -> bool:
   except SyntaxError:
     return False
   return _is_numeric_node(parsed)
-
-
-def _is_addable_code_expression(expression: str) -> bool:
-  try:
-    parsed = ast.parse(expression, mode="eval").body
-  except SyntaxError:
-    return False
-  return not (isinstance(parsed, ast.Constant) and isinstance(parsed.value, str))
 
 
 def _apply_to_value(value: str, modification: ModifySpritesEntry) -> str:

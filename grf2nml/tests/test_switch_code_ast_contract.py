@@ -10,7 +10,6 @@ from grf2nml.generator.switch_code import (
   SwitchCodeParseError,
   get_switch_code,
   switch_code_parts,
-  switch_code_text,
 )
 from grf2nml.parser import Node
 
@@ -134,7 +133,6 @@ class SwitchCodeASTContractTests(unittest.TestCase):
     self.assertIn("line=1", error)
     with self.assertRaises(SwitchCodeParseError):
       get_switch_code(node)
-    self.assertEqual(switch_code_text(node), "foo = 1")
 
   def test_parse_error_includes_syntax_context(self) -> None:
     _, text, error = switch_code_parts(make_switch_node("TEMP[0x01] = ("))

@@ -11,9 +11,19 @@ from grf2nml.generator import (
   ACTION2_VARIABLE_TABLES,
   VA2_VARIABLE_TABLES,
   INDUSTRY_VARIABLE_ALIASES,
-  format_switch_expression,
 )
+from grf2nml.generator.expression_format import format_switch_expression_ast
+from grf2nml.generator.switch_code import parse_switch_code
 from grf2nml.generator.variables import grf_parameter_read
+
+
+def _format_switch_ast(code: str, feature: str, **kwargs) -> tuple[str, str | None]:
+  return format_switch_expression_ast(
+    parse_switch_code(code),
+    feature,
+    original_code=code,
+    **kwargs,
+  )
 
 
 def make_define(source: str) -> Node:
@@ -409,7 +419,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = format_switch_expression(expression, feature)
+        formatted, todo = _format_switch_ast(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -439,7 +449,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = format_switch_expression(expression, feature)
+        formatted, todo = _format_switch_ast(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -464,7 +474,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
           if entry.get("param_function"):
             continue
 
-          formatted, todo = format_switch_expression(name, feature)
+          formatted, todo = _format_switch_ast(name, feature)
 
           self.assertIsNone(todo)
           if feature == "FEAT_INDUSTRIES" and name in INDUSTRY_VARIABLE_ALIASES:
@@ -652,7 +662,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression, feature=feature):
-        formatted, todo = format_switch_expression(expression, feature)
+        formatted, todo = _format_switch_ast(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -712,7 +722,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression, feature=feature):
-        formatted, todo = format_switch_expression(expression, feature)
+        formatted, todo = _format_switch_ast(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -784,7 +794,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression, feature, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = format_switch_expression(expression, feature)
+        formatted, todo = _format_switch_ast(expression, feature)
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -819,7 +829,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 
     for expression in expressions:
       with self.subTest(expression=expression):
-        formatted, todo = format_switch_expression(expression, "FEAT_GLOBALVARS")
+        formatted, todo = _format_switch_ast(expression, "FEAT_GLOBALVARS")
         self.assertIsNone(todo)
         self.assertTrue(formatted.startswith("var["), formatted)
 
@@ -831,7 +841,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       "FEAT_RAILTYPES",
     ):
       with self.subTest(feature=feature):
-        formatted, todo = format_switch_expression("var(0x23)", feature)
+        formatted, todo = _format_switch_ast("var(0x23)", feature)
         self.assertEqual(formatted, "current_date")
         self.assertIsNone(todo)
 
@@ -870,7 +880,7 @@ class HouseTownAction2VariableTests(unittest.TestCase):
     )
     for expression, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = format_switch_expression(expression, "FEAT_HOUSES")
+        formatted, todo = _format_switch_ast(expression, "FEAT_HOUSES")
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
@@ -899,23 +909,23 @@ class HouseTownAction2VariableTests(unittest.TestCase):
     )
     for expression, expected in examples:
       with self.subTest(expression=expression):
-        formatted, todo = format_switch_expression(expression, "FEAT_TOWNS")
+        formatted, todo = _format_switch_ast(expression, "FEAT_TOWNS")
         self.assertEqual(formatted, expected)
         self.assertIsNone(todo)
 
   def test_towns_persistent_storage_is_supported(self) -> None:
-    formatted, todo = format_switch_expression("var(0x7C, param=(0))", "FEAT_TOWNS")
+    formatted, todo = _format_switch_ast("var(0x7C, param=(0))", "FEAT_TOWNS")
     self.assertEqual(formatted, "LOAD_PERM(0x00)")
     self.assertIsNone(todo)
 
   def test_legacy_town_persistent_storage_stays_raw(self) -> None:
-    formatted, todo = format_switch_expression("var(0x7C, param=(0))", "TOWN")
+    formatted, todo = _format_switch_ast("var(0x7C, param=(0))", "TOWN")
     self.assertTrue(formatted.startswith("var[0x7C"))
     self.assertIn("TODO: Persistent Storage", formatted)
     self.assertIsNone(todo)
 
   def test_industry_0x7d_temp_storage_still_works(self) -> None:
-    formatted, todo = format_switch_expression("var[0x7D, 0, 0xFFFFFFFF, 3]", "FEAT_INDUSTRIES")
+    formatted, todo = _format_switch_ast("var[0x7D, 0, 0xFFFFFFFF, 3]", "FEAT_INDUSTRIES")
     self.assertEqual(formatted, "LOAD_TEMP(0x03)")
     self.assertIsNone(todo)
 

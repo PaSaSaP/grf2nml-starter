@@ -1,15 +1,11 @@
 """Canonical AST boundary for Switch.code values.
 
-The generator currently formats switch code from its original text.  This
-module adds a standard ``ast.Module`` representation alongside that text so
-later stages can reason about statements, stores and expressions without
-textual heuristics.  The original text remains available for formatting and
-diagnostics.
+The original source is retained for diagnostics and numeric-literal spelling;
+all processing decisions and rewrites use the parsed ``ast.Module``.
 
 The AST uses the Python-escaped spelling of NML pseudo-keywords: ``and=`` and
 ``or=`` are represented by keyword arguments named ``And`` and ``Or``.  This
-matches the existing ``escape_python_keywords`` helper and keeps the parsed
-module valid Python for tooling.
+keeps the parsed module valid Python for tooling.
 """
 
 from __future__ import annotations
@@ -18,10 +14,6 @@ import ast
 import re
 
 from ..parser import Node, NodeArguments
-from .expression_format import (
-  split_switch_statements,
-  transform_assignments_to_calls,
-)
 
 
 class SwitchCodeParseError(ValueError):
@@ -368,6 +360,143 @@ def _split_top_level_semicolons(statement: str) -> list[str]:
   return [part for part in parts if part]
 
 
+def _split_switch_source_statements(code: str) -> list[str]:
+  statements = []
+  start = 0
+  depth = 0
+  quote = None
+  triple_quote = False
+  escaped = False
+  index = 0
+
+  while index < len(code):
+    char = code[index]
+
+    if quote is not None:
+      if escaped:
+        escaped = False
+      elif char == "\\":
+        escaped = True
+      elif triple_quote and code.startswith(quote * 3, index):
+        quote = None
+        triple_quote = False
+        index += 2
+      elif not triple_quote and char == quote:
+        quote = None
+    elif char in {"'", '"'}:
+      quote = char
+      triple_quote = code.startswith(char * 3, index)
+      if triple_quote:
+        index += 2
+    elif char in "([{":
+      depth += 1
+    elif char in ")]}":
+      depth -= 1
+    elif char in "\r\n" and depth == 0:
+      statement = code[start:index].strip()
+      if statement:
+        statements.append(statement)
+      if char == "\r" and index + 1 < len(code) and code[index + 1] == "\n":
+        index += 1
+      start = index + 1
+
+    index += 1
+
+  statement = code[start:].strip()
+  if statement:
+    statements.append(statement)
+  return statements
+
+
+def _find_assignment_boundary(expression: str, include_top_level: bool = False):
+  best = None
+  index = 0
+  depth = 0
+  length = len(expression)
+
+  while index < length:
+    char = expression[index]
+    if char in "([":
+      depth += 1
+      if char == "[" and index >= 4:
+        prefix = expression[index - 4 : index]
+        if prefix in ("TEMP", "PERM"):
+          end = index + 1
+          bracket_depth = 1
+          while end < length and bracket_depth > 0:
+            if expression[end] == "[":
+              bracket_depth += 1
+            elif expression[end] == "]":
+              bracket_depth -= 1
+            end += 1
+          if bracket_depth == 0:
+            depth -= 1
+            address = expression[index + 1 : end - 1]
+            assignment = end
+            while assignment < length and expression[assignment] in " \t":
+              assignment += 1
+            is_assignment = False
+            if (
+              assignment < length
+              and expression[assignment] == "="
+              and assignment + 1 < length
+              and expression[assignment + 1] != "="
+              and not (assignment > 0 and expression[assignment - 1] in "!<>")
+            ):
+              is_assignment = True
+            if is_assignment and (depth > 0 or include_top_level):
+              rhs_start = assignment + 1
+              rhs_depth = depth
+              rhs_end = rhs_start
+              while rhs_end < length:
+                rhs_char = expression[rhs_end]
+                if rhs_char in "([":
+                  rhs_depth += 1
+                elif rhs_char in ")]":
+                  rhs_depth -= 1
+                  if rhs_depth < depth:
+                    break
+                if rhs_char == "," and rhs_depth == depth:
+                  break
+                rhs_end += 1
+              candidate = (
+                depth,
+                index - 4,
+                end,
+                rhs_start,
+                rhs_end,
+                prefix,
+                address,
+              )
+              if best is None or depth > best[0]:
+                best = candidate
+              index = assignment + 1
+              continue
+            index = end
+            continue
+    elif char in ")]":
+      depth -= 1
+    index += 1
+
+  if best is None:
+    return None
+  return best[1:]
+
+
+def _transform_temp_perm_assignments(expression: str, include_top_level: bool = False) -> tuple[str, bool]:
+  transformed = False
+  while True:
+    result = _find_assignment_boundary(expression, include_top_level)
+    if result is None:
+      break
+    target_start, _target_end, rhs_start, rhs_end, storage, address = result
+    rhs = expression[rhs_start:rhs_end]
+    function = "_assign_temp" if storage == "TEMP" else "_assign_perm"
+    expression = expression[:target_start] + f"{function}({address}, {rhs})" + expression[rhs_end:]
+    transformed = True
+  return expression, transformed
+
+
 def _normalise_assignment_statements(code: str) -> str:
   """Convert TEMP/PERM assignments to calls statement by statement.
 
@@ -376,12 +505,12 @@ def _normalise_assignment_statements(code: str) -> str:
   """
 
   parts: list[str] = []
-  for statement in split_switch_statements(code.strip()):
+  for statement in _split_switch_source_statements(code.strip()):
     parts.extend(_split_top_level_semicolons(statement))
   transformed_parts = []
   for part in parts:
     code_without_comments = _strip_comments_outside_literals(part)
-    transformed, _ = transform_assignments_to_calls(code_without_comments, include_top_level=True)
+    transformed, _ = _transform_temp_perm_assignments(code_without_comments, include_top_level=True)
     transformed_parts.append(transformed)
   return "\n".join(transformed_parts)
 
@@ -560,9 +689,3 @@ def get_switch_code(node: Node) -> tuple[ast.Module, str]:
       line=node.line,
     )
   return module, text
-
-
-def switch_code_text(node: Node) -> str:
-  """Return the original Switch.code text without parsing it."""
-  _, text, _ = switch_code_parts(node)
-  return text

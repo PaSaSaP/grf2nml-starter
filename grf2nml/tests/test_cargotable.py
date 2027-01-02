@@ -16,7 +16,8 @@ from grf2nml.generator import (
   generate_define,
   generate_industry_production_callback,
 )
-from grf2nml.generator.expressions import format_switch_expression
+from grf2nml.generator.expression_format import format_switch_expression_ast
+from grf2nml.generator.switch_code import parse_switch_code
 from grf2nml.main import main
 from grf2nml.parser import Node
 
@@ -54,6 +55,15 @@ cargotable {
 """
 
 TABLE = parse_cargotable(TABLE_SOURCE)
+
+
+def _format_switch_ast(code: str, feature: str, **kwargs) -> tuple[str, str | None]:
+  return format_switch_expression_ast(
+    parse_switch_code(code),
+    feature,
+    original_code=code,
+    **kwargs,
+  )
 
 
 class CargotableParsingTests(unittest.TestCase):
@@ -299,7 +309,7 @@ class ProductionCallbackTests(unittest.TestCase):
 
 class ExpressionCargoTests(unittest.TestCase):
   def test_replaces_industry_cargotype_with_quoted_label(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "production_rate(1)",
       "FEAT_INDUSTRIES",
       cargo_labels=TABLE,
@@ -309,7 +319,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_replaces_cargo_accepted_nearby_with_quoted_label(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "cargo_accepted_nearby_ever(1, -1, 2)",
       "FEAT_HOUSES",
       cargo_labels=TABLE,
@@ -319,7 +329,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_replaces_var_parameter_with_quoted_label(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "var(0x71, param=(1))",
       "FEAT_INDUSTRIES",
       cargo_labels=TABLE,
@@ -329,7 +339,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_quotes_non_identifier_labels(self) -> None:
-    formatted, _ = format_switch_expression(
+    formatted, _ = _format_switch_ast(
       "production_rate(0)",
       "FEAT_INDUSTRIES",
       cargo_labels=TABLE,
@@ -338,7 +348,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertEqual(formatted, 'production_rate("0000")')
 
   def test_missing_expression_index_keeps_placeholder(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "production_rate(99)",
       "FEAT_INDUSTRIES",
       cargo_labels=TABLE,
@@ -348,7 +358,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_without_table_keeps_placeholder(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "production_rate(1)",
       "FEAT_INDUSTRIES",
     )
@@ -357,7 +367,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_switch_with_ranges_resolves_var_0x71_without_table(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "var(0x71, param=(1))",
       "FEAT_INDUSTRIES",
       switch_ranges=[(0, 0), (1, 1)],
@@ -368,7 +378,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_switch_with_ranges_replaces_var_0x71_with_label(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "var(0x71, param=(1))",
       "FEAT_INDUSTRIES",
       switch_ranges=[(0, 0), (1, 1)],
@@ -380,7 +390,7 @@ class ExpressionCargoTests(unittest.TestCase):
     self.assertIsNone(todo)
 
   def test_normalizes_bracket_var_with_table(self) -> None:
-    formatted, todo = format_switch_expression(
+    formatted, todo = _format_switch_ast(
       "var[0x71, 0, 0xFFFFFFFF, 1]",
       "FEAT_INDUSTRIES",
       switch_ranges=[(0, 0), (1, 1)],

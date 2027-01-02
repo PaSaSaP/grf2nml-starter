@@ -24,10 +24,8 @@ from .constants import CARGO_ID_CALLBACK_EXTRACTIONS
 from .expressions import (
   action2_variable_feature,
   constant_context_for_expression,
-  format_pseudo_operator,
   format_switch_expression_ast,
   global_constant_name,
-  split_expression_arguments,
 )
 from .switch_modify_sprites import (
   SWITCH_CODE_OFFSET,
@@ -36,7 +34,7 @@ from .switch_modify_sprites import (
 )
 from .callback_results import apply_callback_return_codes
 from .references import resolve_action2_name
-from .switch_code import SwitchCodeParseError, parse_switch_code, switch_code_has_store_ast, switch_code_parts
+from .switch_code import switch_code_has_store_ast, switch_code_parts
 from .switch_expression_serializer import serialize_switch_expression
 from .variable_sizes import resolve_size_override_set
 from ..cargotable import coerce_cargo_table, resolve_cargo_label
@@ -203,20 +201,6 @@ def targets_equal(targets: set[str | None]) -> bool:
   return len(targets) == 1
 
 
-def parse_comparison_call(code: str) -> tuple[str, str, str] | None:
-  expression = code.strip()
-  match = re.fullmatch(r"(cmpu|cmps|cmp|ucmp)\s*\((.*)\)", expression, re.DOTALL)
-  if not match:
-    return None
-  operator = match.group(1).lower()
-  arguments = split_expression_arguments(match.group(2))
-  if len(arguments) != 2:
-    return None
-  left = format_pseudo_operator(arguments[0].strip())
-  right = format_pseudo_operator(arguments[1].strip())
-  return operator, left, right
-
-
 def _parse_comparison_call_ast(code: ast.AST) -> tuple[ast.Call, ast.expr, ast.expr] | None:
   if not (
     isinstance(code, ast.Call)
@@ -326,65 +310,6 @@ def _optimize_comparison_switch_ast(
     return expression, optimized_ranges, optimized_default
 
   return None
-
-
-def optimize_comparison_switch(
-  code: str | ast.AST,
-  range_entries: list[tuple[ast.AST, str]],
-  default_node: ast.AST | None,
-  nodes_by_name: dict[str, Node] | None = None,
-  action2_by_ref_id: dict[int, list[str]] | None = None,
-  object_new_names: dict[str, str] | None = None,
-  source_code: str | None = None,
-) -> tuple[str, list[tuple[str, str]], str | None] | None:
-  """Compatibility adapter returning the former formatted expression string."""
-
-  if isinstance(code, str):
-    parsed_text = parse_comparison_call(code)
-    if parsed_text is None:
-      return None
-    try:
-      code_ast = _effective_expression_ast(parse_switch_code(code))
-    except SwitchCodeParseError:
-      return None
-    if code_ast is None:
-      return None
-    _, left_text, right_text = parsed_text
-    code = code_ast
-  else:
-    parsed_ast = _parse_comparison_call_ast(code)
-    if parsed_ast is None:
-      return None
-    _comparison_call, left, right = parsed_ast
-    left_text = format_pseudo_operator(
-      ast.get_source_segment(source_code, left)
-      or serialize_switch_expression(left, source_code or "")
-    )
-    right_text = format_pseudo_operator(
-      ast.get_source_segment(source_code, right)
-      or serialize_switch_expression(right, source_code or "")
-    )
-
-  optimized = _optimize_comparison_switch_ast(
-    code,
-    range_entries,
-    default_node,
-    nodes_by_name,
-    action2_by_ref_id,
-    object_new_names,
-  )
-  if optimized is None:
-    return None
-  expression, optimized_ranges, optimized_default = optimized
-  operator_symbols = {
-    ast.Lt: "<",
-    ast.Eq: "==",
-    ast.Gt: ">",
-    ast.LtE: "<=",
-    ast.GtE: ">=",
-  }
-  operator = operator_symbols[type(expression.ops[0])]
-  return f"({left_text} {operator} {right_text})", optimized_ranges, optimized_default
 
 
 def rewrite_industry_var_64_switch(

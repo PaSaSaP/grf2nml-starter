@@ -102,12 +102,7 @@ from .expressions import (
   global_constant_name,
   format_contextual_constant,
   constant_context_for_expression,
-  format_expression_constants,
-  split_switch_statements,
-  format_switch_expression,
-  simplify_nml_expression,
-  format_pseudo_operator,
-  format_named_action2_calls,
+  format_switch_expression_ast,
 )
 from .loader import (
   load_global_constants,
@@ -139,8 +134,6 @@ from .switches import (
   switch_range_bounds,
   range_key_contains,
   targets_equal,
-  parse_comparison_call,
-  optimize_comparison_switch,
   rewrite_industry_var_64_switch,
   is_raw_transported_pct_expression,
   scale_raw_pct_value,

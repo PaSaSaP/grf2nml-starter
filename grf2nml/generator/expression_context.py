@@ -17,7 +17,6 @@ from .expression_stores import (
   _GLOBAL_CONSTANT_NAMES_BY_VALUE,
   _GROUND_SPRITE_FAMILIES,
   _SLOPE_OFFSET_TO_NAME,
-  _STEEP_SLOPES,
   _VARIABLE_TABLE_INDEX,
 )
 from .global_variables import resolve_global_var

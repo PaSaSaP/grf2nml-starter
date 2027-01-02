@@ -2,14 +2,16 @@ import ast
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from typing import ClassVar
 
 from grf2nml.parser import Node, parse_file
 
 from grf2nml.generator import (
   generate_switch,
   generate_node,
-  format_switch_expression,
 )
+from grf2nml.generator.expression_format import format_switch_expression_ast
+from grf2nml.generator.switch_code import parse_switch_code
 
 
 def make_define(source: str) -> Node:
@@ -60,9 +62,9 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
 class CargoVariableSwitchTests(unittest.TestCase):
   """CARGO_INPUT_N/CARGO_OUTPUT_N in VaVars switch code map to cargo labels."""
 
-  ACCEPTANCE = [0x0C, 0x04]  # INPUT_1=0x0C, INPUT_2=0x04
-  PRODUCTION = [0x04, 0x0C]  # OUTPUT_1=0x04, OUTPUT_2=0x0C
-  LABELS = {0x04: "FISH", 0x0C: "PASS"}
+  ACCEPTANCE: ClassVar[list[int]] = [0x0C, 0x04]  # INPUT_1=0x0C, INPUT_2=0x04
+  PRODUCTION: ClassVar[list[int]] = [0x04, 0x0C]  # OUTPUT_1=0x04, OUTPUT_2=0x0C
+  LABELS: ClassVar[dict[int, str]] = {0x04: "FISH", 0x0C: "PASS"}
 
   def _format(self, code, **kwargs):
     params = {
@@ -71,7 +73,12 @@ class CargoVariableSwitchTests(unittest.TestCase):
       "cargo_labels": self.LABELS,
     }
     params.update(kwargs)
-    return format_switch_expression(code, "FEAT_INDUSTRIES", **params)
+    return format_switch_expression_ast(
+      parse_switch_code(code),
+      "FEAT_INDUSTRIES",
+      original_code=code,
+      **params,
+    )
 
   def _switch_node(self, code, feature="FEAT_INDUSTRIES"):
     source = f"Switch(feature={feature}, ref_id=112, related_scope=False, code='{code}', ranges={{}}, default=Ref(1))"
@@ -104,9 +111,10 @@ class CargoVariableSwitchTests(unittest.TestCase):
     )
 
   def test_preserves_placeholders_without_ids(self):
-    formatted, _ = format_switch_expression(
+    formatted, _ = self._format(
       "waiting_cargo_1 + production_rate_2",
-      "FEAT_INDUSTRIES",
+      acceptance_cargo_ids=None,
+      production_cargo_ids=None,
       cargo_labels=self.LABELS,
     )
     self.assertEqual(
@@ -115,9 +123,8 @@ class CargoVariableSwitchTests(unittest.TestCase):
     )
 
   def test_preserves_out_of_range_positions(self):
-    formatted, _ = format_switch_expression(
+    formatted, _ = self._format(
       "waiting_cargo_3 + production_rate_2",
-      "FEAT_INDUSTRIES",
       acceptance_cargo_ids=[0x0C, 0x04],  # INPUT_3 out of range (len 2)
       production_cargo_ids=[0x04],  # OUTPUT_2 out of range (len 1)
       cargo_labels=self.LABELS,
@@ -127,9 +134,8 @@ class CargoVariableSwitchTests(unittest.TestCase):
 
   def test_preserves_unlabeled_cargo(self):
     labels = {0x0C: "PASS"}  # 0x04 has no label
-    formatted, _ = format_switch_expression(
+    formatted, _ = self._format(
       "waiting_cargo_2",
-      "FEAT_INDUSTRIES",
       acceptance_cargo_ids=self.ACCEPTANCE,
       production_cargo_ids=self.PRODUCTION,
       cargo_labels=labels,

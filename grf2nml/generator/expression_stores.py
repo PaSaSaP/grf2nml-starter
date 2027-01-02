@@ -1,4 +1,4 @@
-"""Struktury danych, cache, rejestry i wyrażenia regularne dla przetwarzania wyrażeń."""
+"""Shared expression lookup tables and cargo-token pattern."""
 
 import re
 
@@ -66,31 +66,7 @@ _SLOPE_OFFSET_TO_NAME = {
 }
 
 
-_STEEP_SLOPES = {"SLOPE_STEEP_N", "SLOPE_STEEP_S", "SLOPE_STEEP_W", "SLOPE_STEEP_E"}
-
-
-_FORMAT_EXPRESSION_CONSTANTS_CACHE: dict[
-  tuple[str, str, frozenset[tuple[str, str]] | None, tuple[tuple[int, str], ...] | None],
-  str,
-] = {}
-
-
-_VAR_BRACKET_INDEX_RE = re.compile(r"^(?:0[xX][0-9A-Fa-f]+|\d+)$")
-
-
 _CARGO_TOKEN_RE = re.compile(r"\b(CARGO_INPUT|CARGO_OUTPUT)_(\d+)\b")
-
-
-_PYTHON_KEYWORD_ARG_RE = re.compile(r"\b(and|or)(?=\s*=)")
-
-
-_LOAD_ADDRESS_CALL_RE = re.compile(r"\bLOAD_(TEMP|PERM)\((0x[0-9A-Fa-f]+|\d+)\)")
-
-
-_TEMP_PERM_CALL_RE = re.compile(r"\b(LOAD|STORE)_(TEMP|PERM)\(")
-
-
-_NUMBER_ADDRESS_RE = re.compile(r"0[xX][0-9A-Fa-f]+|[0-9]+")
 
 
 _VARIABLE_TABLE_INDEX: dict[tuple[str, int], list[tuple[str, dict[str, object]]]] = {}
