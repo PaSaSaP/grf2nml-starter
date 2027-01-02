@@ -409,7 +409,12 @@ def _render_spriteset_block(
   return lines
 
 
-def generate_action1(node, all_nodes):
+def generate_action1_set(node, all_nodes, set_index: int) -> str:
+  """Generate one Action1 spriteset for split output."""
+  return generate_action1(node, all_nodes, set_index=set_index)
+
+
+def generate_action1(node, all_nodes, set_index: int | None = None):
   counts = action1_counts(node)
   if counts is None:
     from .comments import generate_stub
@@ -461,9 +466,10 @@ def generate_action1(node, all_nodes):
       return mark_generator_comments("\n".join(lines))
     x_width = max(len(sprite.coordinates[0]) for sprite in sprites)
     offset_width = max(max(len(sprite.xofs), len(sprite.yofs)) for sprite in sprites)
-    for set_index in range(set_count):
-      set_sprites = sprites[set_index * sprite_count : (set_index + 1) * sprite_count]
-      set_id = first_set + set_index
+    set_indices = range(set_count) if set_index is None else [set_index]
+    for current_set_index in set_indices:
+      set_sprites = sprites[current_set_index * sprite_count : (current_set_index + 1) * sprite_count]
+      set_id = first_set + current_set_index
       name = _action1_set_spriteset_name(set_sprites[0].filename, set_id, set_count)
       lines.extend(_render_spriteset_block(name, set_sprites, x_width, offset_width))
     return mark_generator_comments("\n".join(lines))

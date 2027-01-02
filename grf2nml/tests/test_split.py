@@ -643,6 +643,39 @@ Action3(feature=TRAIN, wagon_override=False, ids=[2], maps={}, default=ref_2_5)"
     self.assertNotIn("Switch ref_4_5: no callback name", train_content)
     self.assertNotIn("shared.pnml", files)
 
+  def test_generic_sprite_layouts_have_independent_owners(self) -> None:
+    source = """Action1(feature=TRAIN, set_count=2, sprite_count=1, first_set=None)
+train_165_png = ImageFile('resources/train_165.png')
+g.add(FileSprite(train_165_png, 5, 5, 8, 17, xofs=-3, yofs=-12, zoom=ZOOM_NORMAL))
+g.add(FileSprite(train_165_png, 23, 5, 15, 14, xofs=-8, yofs=-9, zoom=ZOOM_NORMAL))
+
+ref_50_4 = GenericSpriteLayout(feature=TRAIN, ref_id=50, ent1=(0,), ent2=(0,))
+ref_51_4 = GenericSpriteLayout(feature=TRAIN, ref_id=51, ent1=(1,), ent2=(1,))
+ref_52_4 = GenericSpriteLayout(feature=TRAIN, ref_id=52, ent1=(1,), ent2=(1,))
+
+ref_50_5 = Switch(feature=TRAIN, ref_id=50, related_scope=False, code='1',
+                  ranges={(1, 0): CB(0)}, default=ref_50_4)
+Action3(feature=TRAIN, wagon_override=False, ids=[723], maps={}, default=ref_50_5)
+
+ref_51_5 = Switch(feature=TRAIN, ref_id=51, related_scope=False, code='1',
+                  ranges={(1, 0): CB(0)}, default=ref_51_4)
+Action3(feature=TRAIN, wagon_override=False, ids=[724], maps={}, default=ref_51_5)
+Action3(feature=TRAIN, wagon_override=False, ids=[725], maps={}, default=ref_51_5)"""
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    self.assertIn("train_723.pnml", files)
+    self.assertIn("shared_group_train_2.pnml", files)
+    self.assertIn("spritegroup ref_50_4", files["train_723.pnml"])
+    self.assertIn("spritegroup ref_51_4", files["shared_group_train_2.pnml"])
+    self.assertNotIn("spritegroup ref_50_4", files.get("shared_group_train_2.pnml", ""))
+    self.assertNotIn("spritegroup ref_51_4", files.get("train_723.pnml", ""))
+    self.assertIn("train_165_0_sprites", files["train_723.pnml"])
+    self.assertIn("train_165_1_sprites", files["shared_group_train_2.pnml"])
+    self.assertNotIn("train_165_0_sprites", files.get("shared_group_train_2.pnml", ""))
+    self.assertNotIn("train_165_1_sprites", files.get("train_723.pnml", ""))
+    self.assertNotIn("train_165_0_sprites", files.get("shared_group_train_1.pnml", ""))
+
   def test_nested_dependencies_are_grouped_by_exact_train_owners(self) -> None:
     source = "\n".join(
       [

@@ -24,6 +24,7 @@ class SplitElement:
   owners: set[str] = field(default_factory=set)
   category: str | None = None  # "house" | "industry" | "industry_tile" | "train" | None
   range_ids: tuple[int, ...] | None = None  # full id range for DefineMultiple
+  action1_set_index: int | None = None  # for split Action1 spritesets
 
 
 @dataclass

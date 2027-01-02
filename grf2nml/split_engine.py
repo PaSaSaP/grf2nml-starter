@@ -31,6 +31,7 @@ from .generator.references import (
 from .generator.sprite_action1 import (
   action1_counts,
   build_action1_set_index,
+  generate_action1_set,
   is_vehicle_feature,
   parse_action1_set_ids,
   resolve_action1_set_ids,
@@ -91,6 +92,7 @@ def build_elements(
     sub_id: int | None = None,
     category: str | None = None,
     range_ids: tuple[int, ...] | None = None,
+    action1_set_index: int | None = None,
   ) -> None:
     if node.name is not None:
       base_id = f"{kind}:{node.name}"
@@ -107,6 +109,7 @@ def build_elements(
           sub_id=sub_id,
           category=category,
           range_ids=range_ids,
+          action1_set_index=action1_set_index,
         )
       )
 
@@ -185,7 +188,22 @@ def build_elements(
       continue
 
     if kind == "Action1":
-      add("action1", node)
+      counts = action1_counts(node)
+      raw_feature = NodeArguments(node).normalized.get("feature", "UNKNOWN")
+      if (
+        counts is not None
+        and counts[0] > 1
+        and is_vehicle_feature(raw_feature if isinstance(raw_feature, str) else None)
+      ):
+        for set_index, entry in enumerate(build_action1_set_index([node])):
+          add(
+            "action1",
+            node,
+            sub_id=entry.set_id,
+            action1_set_index=set_index,
+          )
+      else:
+        add("action1", node)
       continue
 
     if kind == "ReplaceOldSprites":
@@ -493,14 +511,13 @@ def _sprite_ref_to_action1_deps(
             for elem in elements:
               if elem.node is best_action1:
                 deps.add(elem.id)
-                break
   return deps
 
 
 def _generic_spritegroup_action1_deps(
   element: SplitElement,
   ctx: SplitContext,
-  action1_element_ids: dict[int, str],
+  action1_element_ids: dict[tuple[int, int | None], str],
 ) -> set[str]:
   """Map GenericSpriteLayout ent1/ent2 sets to their preceding Action1 nodes."""
   node = element.node
@@ -531,7 +548,9 @@ def _generic_spritegroup_action1_deps(
       entry = max(matching, key=lambda candidate: candidate.line)
       if entry.spriteset_name != name:
         return set()
-      element_id = action1_element_ids.get(id(entry.node))
+      element_id = action1_element_ids.get((id(entry.node), entry.set_id))
+      if element_id is None:
+        element_id = action1_element_ids.get((id(entry.node), None))
       if element_id is not None:
         dependencies.add(element_id)
   return dependencies
@@ -563,7 +582,11 @@ def compute_dependencies(
     _, house_entries, _ = ctx.house_graphics_data
 
   nodes_by_ref_id = ctx.action2_by_ref_id
-  action1_element_ids = {id(element.node): element.id for element in elements if element.kind == "action1"}
+  action1_element_ids = {
+    (id(element.node), element.sub_id): element.id
+    for element in elements
+    if element.kind == "action1"
+  }
   node_index_by_id = {id(node): index for index, node in enumerate(ctx.all_nodes)}
 
   for element in elements:
@@ -777,6 +800,9 @@ def generate_element_content(
   node = element.node
   kind = element.kind
   all_nodes = ctx.all_nodes
+
+  if kind == "action1" and element.action1_set_index is not None:
+    return generate_action1_set(node, all_nodes, element.action1_set_index)
 
   # Reutilizuj wygenerowany wcześniej fragment, jeśli nie zależy on od
   # declare_items i mapa fragmentów jest dostępna.
