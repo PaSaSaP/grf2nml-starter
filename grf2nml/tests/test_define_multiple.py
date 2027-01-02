@@ -571,8 +571,12 @@ class HouseSizeMappingTests(unittest.TestCase):
 
   def test_missing_substitute_no_size_with_todo(self):
     out = self._define(8, None)
-    self.assertIn("item(FEAT_HOUSES, house_8, -1) {", out)
-    self.assertIn("/// TODO: Cannot determine house size: substitute missing or invalid", out)
+    self.assertIn(
+      "/// NOTICE item(FEAT_HOUSES, house_8, -1) empty property/callback\n"
+      "/// TODO: Cannot determine house size: substitute missing or invalid",
+      out,
+    )
+    self.assertNotIn("item(FEAT_HOUSES, house_8, -1) {", out)
     self.assertNotIn("substitute:", out)
 
 

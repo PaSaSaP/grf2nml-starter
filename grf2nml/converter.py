@@ -42,6 +42,7 @@ from .generator.sprites import generate_replace_old_sprites
 from .generator.callback_resolver import SwitchCallbackContext
 from .generator.sprite_recolour import following_palette_remap_indices
 from .generator.variable_sizes import resolve_size_override_set
+from .generator.item_blocks import normalize_empty_item_blocks
 from . import split as split_module
 
 logger = get_logger("converter")
@@ -660,7 +661,7 @@ def _finalize_outputs(
     "/// This is a partial conversion. Review every TODO before compiling.",
     "",
   ]
-  output = "\n".join(header + result.chunks) + "\n"
+  output = normalize_empty_item_blocks("\n".join(header + result.chunks)) + "\n"
   Path(output_path).write_bytes(output.encode("utf-8"))
 
   logger.info("Zapisano wynik do: %s", output_path)
@@ -692,9 +693,10 @@ def _finalize_outputs(
       node_chunks=result.node_chunks,
     )
     file_contents = split_module.generate_split_files(result.tree_nodes, split_ctx)
+    file_contents = {path: normalize_empty_item_blocks(content) for path, content in file_contents.items()}
     all_pnml = split_module.generate_all_pnml(file_contents)
     if all_pnml:
-      file_contents["all.pnml"] = all_pnml
+      file_contents["all.pnml"] = normalize_empty_item_blocks(all_pnml)
     manifest_path = Path(split_dir) / ".grf2nml_split_manifest"
     previous_manifest: set[str] | None = None
     if manifest_path.exists():

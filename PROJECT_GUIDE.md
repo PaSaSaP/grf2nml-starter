@@ -95,6 +95,7 @@ grf2nml_starter/                 # repository root / working directory
 | `generator/switch_stores.py` | AST store extraction | `build_switch_expression_from_ast()` builds ordered STORE/LOAD expression AST and returns source/var-replacement sidecars; the module exposes no text adapters | production |
 | `generator/switch_expression_ast.py` | Switch expression AST transforms | Normalizes recognized pseudo-syntax and applies variable/contextual-symbol rewrites to copied Switch ASTs | production |
 | `generator/switch_expression_serializer.py` | Switch expression serialization | Explicit AST-to-NML mappings with operator precedence, source-literal preservation, and typed unsupported-node errors; no `ast.unparse` fallback | production |
+| `generator/item_blocks.py` | Generated item block normalization | Removes empty/comment-only `property` and `graphics` blocks, replaces globally empty item declarations with NOTICE comments, and preserves comments | production |
 | `generator/inputs.py` | Input handling | Input parsing and normalization | production |
 | `generator/node_context.py` | Node context | Node context tracking | production |
 
@@ -110,6 +111,7 @@ All are `unittest`-style modules under `pytest`. One module per generator area:
 | `test_cargotable.py` | CargoTable parse/load/format |
 | `test_converter.py` | End-to-end `convert()` |
 | `test_split.py` | `--split` output chunking (per-owner chunks + manifest); standard output byte-identical without `--split` |
+| `test_empty_item_blocks.py` | Public `convert()` coverage for empty item properties/graphics, preserved NOTICEs, TRAIN `disable_item`, and split output |
 | `test_defines.py` | Define -> item/property (incl. industry tiles, cargo acceptance) |
 | `test_expressions.py` | Switch expression formatting |
 | `test_action1_generic_layout.py` | Vehicle Action1 per-set spritesets, GenericSpriteLayout ent1/ent2 resolution, first_set, multiple sets per field, single-set naming, incomplete/invalid counts, multiple Action1 association |
@@ -177,8 +179,14 @@ for each Node (in order):                    # converter.convert() loop
 chunks joined with header
     │
     ▼
+normalize_empty_item_blocks()             # remove empty/comment-only property/graphics blocks
+                                           # replace globally empty items with NOTICE; preserve comments
+    │
+    ▼
 write output.nml (UTF-8, header + "\n".join(chunks) + "\n")
 ```
+
+The same normalization runs on each `--split` output and on generated `all.pnml`. It groups repeated declarations by feature and item ID, promotes the surviving declaration header when an earlier empty declaration carried the ID, and leaves standalone `disable_item(...)` declarations unchanged.
 
 ### 2.3 Key data structures
 
@@ -209,7 +217,8 @@ flowchart TD
     G --> H[Comment|Define|Action3|Switch|RandomSwitch|Action1|SpriteLayout|ReplaceOldSprites|IndustryProductionCallback|stub]
     H --> I[NML chunk string]
     I --> J[join chunks + header]
-    J --> K[output.nml UTF-8]
+    J --> K[normalize empty item blocks]
+    K --> L[output.nml UTF-8]
 ```
 
 ### 2.6 Output splitting (--split)

@@ -1092,8 +1092,12 @@ Action3(feature=TRAIN, wagon_override=False, ids=[1], maps={})
 """
     output = self._convert(source)
     self.assertNotIn("random_trigger:", output)
-    self.assertIn("item(FEAT_TRAINS, item_1, 1) {", output)
-    self.assertIn("/// TODO: FEAT_TRAINS Action3 has no default target", output)
+    self.assertIn(
+      "/// NOTICE item(FEAT_TRAINS, item_1, 1) empty property/callback\n"
+      "/// TODO: FEAT_TRAINS Action3 has no default target",
+      output,
+    )
+    self.assertNotIn("item(FEAT_TRAINS, item_1, 1) {", output)
 
 
 class ConvertCargoAmountAcceptHexTests(unittest.TestCase):
