@@ -1,6 +1,7 @@
 """Generowanie blokÄ‚Ĺ‚w switch dla NML."""
 
 import ast
+import copy
 import re
 from collections.abc import Mapping
 from contextvars import ContextVar
@@ -26,19 +27,24 @@ from .expressions import (
   format_pseudo_operator,
   format_switch_expression,
   format_switch_expression_ast,
-  is_store_condition,
   unescape_python_keywords,
   global_constant_name,
   split_expression_arguments,
 )
 from .switch_modify_sprites import (
   SWITCH_CODE_OFFSET,
-  apply_code_modifications,
+  apply_code_modifications_ast,
   apply_switch_result_modifications,
 )
 from .callback_results import apply_callback_return_codes
 from .references import resolve_action2_name
-from .switch_code import SwitchCodeParseError, parse_switch_code, switch_code_parts
+from .switch_code import (
+  SwitchCodeParseError,
+  parse_switch_code,
+  switch_code_has_store_ast,
+  switch_code_parts,
+)
+from .switch_expression_serializer import serialize_switch_expression
 from .variable_sizes import resolve_size_override_set
 from ..cargotable import coerce_cargo_table, resolve_cargo_label
 from ..project_logging import get_logger
@@ -466,11 +472,8 @@ class _SwitchContext:
   original_switch_name: str
   line: int
   code: ast.Module | None
-  code_text: str
-  code_ast: ast.Module | None
   original_code: str
   code_error: str | None
-  code_non_string: bool
   store_condition: bool
   ranges_node: ast.AST | None
   default_node: ast.AST | None
@@ -526,63 +529,62 @@ def _resolve_switch_call_target(
   return None
 
 
-def _absolute_char_offset(code: str, lineno: int, col_offset: int) -> int:
-  """Convert an AST byte offset to a character offset in *code*."""
-  byte_offset = 0
-  for current_line, line in enumerate(code.splitlines(keepends=True), start=1):
-    if current_line == lineno:
-      byte_offset += col_offset
-      break
-    byte_offset += len(line.encode("utf-8"))
-  return len(code.encode("utf-8")[:byte_offset].decode("utf-8"))
-
-
 def _resolve_switch_call_references(
-  code: str,
+  module: ast.Module | None,
   node: Node,
   all_nodes: list[Node],
   node_index: int,
   object_new_names: dict[str, str] | None,
-) -> str:
-  """Replace call(<ref_id>) with the generated name of the matching switch."""
-  try:
-    tree = ast.parse(code, mode="exec")
-  except SyntaxError:
-    return code
-  replacements: list[tuple[int, int, str]] = []
-  for call_node in ast.walk(tree):
-    if not (
-      isinstance(call_node, ast.Call)
-      and isinstance(call_node.func, ast.Name)
-      and call_node.func.id == "call"
-      and len(call_node.args) == 1
-      and not call_node.keywords
-    ):
-      continue
-    argument = call_node.args[0]
-    if not (
-      isinstance(argument, ast.Constant) and isinstance(argument.value, int) and not isinstance(argument.value, bool)
-    ):
-      continue
-    target = _resolve_switch_call_target(
-      argument.value,
-      node,
-      all_nodes,
-      node_index,
-      object_new_names,
-    )
-    if target is None:
-      continue
-    start = _absolute_char_offset(code, call_node.lineno, call_node.col_offset)
-    end = _absolute_char_offset(code, call_node.end_lineno, call_node.end_col_offset)
-    replacements.append((start, end, f"{target}()"))
-  if not replacements:
-    return code
-  replacements.sort()
-  result = code
-  for start, end, replacement in reversed(replacements):
-    result = result[:start] + replacement + result[end:]
-  return result
+) -> tuple[ast.Module | None, bool]:
+  """Replace ``call(<ref_id>)`` nodes with resolved switch calls."""
+  if module is None:
+    return None, False
+
+  class _CallReferenceTransformer(ast.NodeTransformer):
+    def __init__(self) -> None:
+      self.changed = False
+
+    def visit_Call(self, call_node: ast.Call) -> ast.AST:
+      transformed = self.generic_visit(call_node)
+      if not isinstance(transformed, ast.Call):
+        return transformed
+      call_node = transformed
+      if not (
+        isinstance(call_node.func, ast.Name)
+        and call_node.func.id == "call"
+        and len(call_node.args) == 1
+        and not call_node.keywords
+      ):
+        return call_node
+      argument = call_node.args[0]
+      if not (
+        isinstance(argument, ast.Constant) and isinstance(argument.value, int) and not isinstance(argument.value, bool)
+      ):
+        return call_node
+      target = _resolve_switch_call_target(
+        argument.value,
+        node,
+        all_nodes,
+        node_index,
+        object_new_names,
+      )
+      if target is None:
+        return call_node
+      replacement = ast.Call(
+        func=ast.Name(id=target, ctx=ast.Load()),
+        args=[],
+        keywords=[],
+      )
+      ast.copy_location(replacement, call_node)
+      self.changed = True
+      return replacement
+
+  transformer = _CallReferenceTransformer()
+  updated = transformer.visit(copy.deepcopy(module))
+  if not isinstance(updated, ast.Module):
+    raise TypeError("Switch AST call-reference transformation changed the module type")
+  ast.fix_missing_locations(updated)
+  return updated, transformer.changed
 
 
 _RAILTYPE_SWITCH_VARIABLES = frozenset(
@@ -649,16 +651,6 @@ def _map_label_range_key(
   return f"{low_text} .. {high_text}"
 
 
-def _refresh_switch_code_ast(ctx: _SwitchContext, node: Node) -> None:
-  if ctx.code_non_string:
-    return
-  try:
-    ctx.code_ast = parse_switch_code(ctx.code_text, switch_name=ctx.original_switch_name, line=node.line)
-    ctx.code_error = None
-  except SwitchCodeParseError as exc:
-    ctx.code_error = str(exc)
-
-
 def _parse_switch_code_ast(code: str, ctx: _SwitchContext, node: Node) -> ast.Module | None:
   try:
     return parse_switch_code(code, switch_name=ctx.original_switch_name, line=node.line)
@@ -698,17 +690,14 @@ def _build_switch_context(
   args_node = node_arguments.raw
   args = node_arguments.normalized
 
-  raw_code_value = node_arguments.raw.get("code")
-  raw_value = raw_code_value.value if isinstance(raw_code_value, ast.Constant) else raw_code_value
-  code_non_string = not isinstance(raw_value, str)
   code_ast, original_code, code_error = switch_code_parts(node)
-  if code_non_string:
+  if code_error is not None and code_error.startswith("switch code must be a string,"):
     original_code = ""
+  current_code = copy.deepcopy(code_ast)
   _switch_args: SwitchArgs = {
     "feature": normalize_feature_name(args.get("feature", "UNKNOWN")),
     "related_scope": args.get("related_scope") is True,
-    "code": code_ast,
-    "code_ast": code_ast,
+    "code": current_code,
     "original_code": original_code,
     "code_error": code_error,
   }
@@ -723,8 +712,7 @@ def _build_switch_context(
   switch_name = (
     object_new_names.get(original_switch_name, original_switch_name) if object_new_names else original_switch_name
   )
-  code = original_code if not code_non_string else ""
-  store_condition = is_store_condition(code)
+  store_condition = switch_code_has_store_ast(current_code)
 
   return _SwitchContext(
     feat_feature=feat_feature,
@@ -732,12 +720,9 @@ def _build_switch_context(
     switch_name=switch_name,
     original_switch_name=original_switch_name,
     line=node.line,
-    code=code_ast,
-    code_text=code,
-    code_ast=code_ast,
+    code=current_code,
     original_code=original_code,
     code_error=code_error,
-    code_non_string=code_non_string,
     store_condition=store_condition,
     ranges_node=args_node.get("ranges"),
     default_node=args_node.get("default"),
@@ -844,7 +829,7 @@ def _replace_last_source_statement(code: str, expression_text: str) -> str:
 
 def _process_ranges(
   ctx: _SwitchContext,
-  node: Node,
+  code_source: str,
 ) -> tuple[
   list[tuple[str, str]],
   list[tuple[int, int]] | None,
@@ -858,13 +843,11 @@ def _process_ranges(
   switch_ranges: list[tuple[int, int]] | None = None
   effective_ast = ctx.code
   if effective_ast is None:
-    effective_ast = _parse_switch_code_ast(ctx.code_text, ctx, node)
-  if effective_ast is None:
     raise ValueError("switch code AST is unavailable")
   effective_expression: ast.AST | str = _effective_expression_ast(effective_ast)
   if effective_expression is None:
-    effective_expression = _expression_to_text(effective_ast) or ctx.code_text
-  effective_source_text: str | None = ctx.code_text
+    effective_expression = _expression_to_text(effective_ast) or code_source
+  effective_source_text: str | None = code_source
 
   range_values: dict[ast.AST, str] = {}
   var64_rewrite = rewrite_industry_var_64_switch(
@@ -876,7 +859,7 @@ def _process_ranges(
     replacement_expr, remapped_bounds, var64_note = var64_rewrite
     effective_ast = _replace_last_expression(effective_ast, replacement_expr)
     effective_expression = _effective_expression_ast(effective_ast) or replacement_expr
-    effective_source_text = _replace_last_source_statement(ctx.code_text, replacement_expr)
+    effective_source_text = _replace_last_source_statement(code_source, replacement_expr)
     if var64_note:
       switch_notes.append(var64_note)
     if isinstance(ctx.ranges_node, ast.Dict):
@@ -893,7 +876,7 @@ def _process_ranges(
           )
         )
   else:
-    effective_text = _expression_to_text(effective_expression) or ctx.code_text
+    effective_text = _expression_to_text(effective_expression) or code_source
     if (
       isinstance(effective_text, str)
       and re.fullmatch(
@@ -931,7 +914,7 @@ def _process_ranges(
         )
         effective_ast = _replace_last_expression(effective_ast, replacement_expr)
         effective_expression = _effective_expression_ast(effective_ast) or replacement_expr
-        effective_source_text = _replace_last_source_statement(ctx.code_text, replacement_expr)
+        effective_source_text = _replace_last_source_statement(code_source, replacement_expr)
 
     scaled_bounds_seen: list[tuple[int, int]] = []
     if isinstance(ctx.ranges_node, ast.Dict):
@@ -1059,7 +1042,8 @@ def _switch_location_header(ctx: _SwitchContext) -> str:
 
 
 def _invalid_switch_output(ctx: _SwitchContext, node: Node) -> str:
-  original = "<non-string>" if ctx.code_non_string else (ctx.code_text or "")
+  is_non_string = ctx.code_error is not None and ctx.code_error.startswith("switch code must be a string,")
+  original = "<non-string>" if is_non_string else (ctx.original_code or "")
   lines = [
     _switch_location_header(ctx),
     f"// TODO: Switch code could not be formatted: {ctx.code_error or 'unknown error'}",
@@ -1177,31 +1161,41 @@ def generate_switch_impl(inputs) -> str:
   )
 
   code_notes: list[str] = []
+  code_source = ctx.original_code
+  code_was_modified = False
   if modify_sprites:
     code_modifications = [
       modification for modification in modify_sprites if modification.get("offset") == SWITCH_CODE_OFFSET
     ]
-    if code_modifications:
-      ctx.code_text, code_notes = apply_code_modifications(ctx.code_text, code_modifications)
-      ctx.store_condition = is_store_condition(ctx.code_text)
+    is_non_string = ctx.code_error is not None and ctx.code_error.startswith("switch code must be a string,")
+    if code_modifications and not is_non_string:
+      ctx.code, code_notes, code_was_modified, code_source = apply_code_modifications_ast(
+        ctx.code,
+        code_modifications,
+        code_source,
+      )
+      if code_was_modified:
+        ctx.code_error = None
+      ctx.store_condition = switch_code_has_store_ast(ctx.code)
 
   if inputs.all_nodes is not None and inputs.node_index is not None:
-    ctx.code_text = _resolve_switch_call_references(
-      ctx.code_text,
+    ctx.code, references_changed = _resolve_switch_call_references(
+      ctx.code,
       node,
       inputs.all_nodes,
       inputs.node_index,
       ctx.object_new_names,
     )
-
-  _refresh_switch_code_ast(ctx, node)
+    if references_changed and ctx.code is not None:
+      code_source = serialize_switch_expression(ctx.code, code_source)
 
   if ctx.code_error:
     return _invalid_switch_output(ctx, node)
 
   # Etap 1: przetwarzanie zakresów (ranges) switcha.
   range_entries, switch_ranges, switch_notes, ast_range_entries, final_ast, effective_source_text = _process_ranges(
-    ctx, node
+    ctx,
+    code_source,
   )
 
   # ModifySprites wymaga zachowania wszystkich gałęzi i oryginalnej kolejności;

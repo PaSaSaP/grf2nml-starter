@@ -40,7 +40,6 @@ class SwitchArgs(BaseArgs, total=False):
 
   related_scope: bool
   code: ast.Module | None
-  code_ast: ast.Module | None
   original_code: str
   code_error: str | None
 

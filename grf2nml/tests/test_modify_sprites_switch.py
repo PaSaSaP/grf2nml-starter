@@ -12,12 +12,12 @@ import unittest
 from grf2nml.converter import convert
 
 
-def _convert(source: str) -> str:
+def _convert(source: str, cargo_labels: dict[int, str] | None = None) -> str:
   with TemporaryDirectory() as directory:
     input_path = Path(directory) / "input.py"
     output_path = Path(directory) / "output.nml"
     input_path.write_text(source, encoding="utf-8")
-    convert(str(input_path), str(output_path))
+    convert(str(input_path), str(output_path), cargo_labels=cargo_labels)
     return output_path.read_text(encoding="utf-8")
 
 
@@ -255,6 +255,30 @@ ref_255_1 = Switch(
     self.assertIn("param[0x7F]", signature)
     self.assertNotIn("cmpu", signature)
     self.assertNotIn("ModifySprites entry not applied", output)
+
+  def test_switch_offset_6_updates_ast_used_for_cargo_range_mapping(self) -> None:
+    source = _modify_sprites([{"num": 127, "size": 4, "offset": 6}]) + """
+Switch(
+    feature=TRAIN,
+    ref_id=247,
+    related_scope=False,
+    code='cargo_type_in_veh',
+    ranges={1: CB(0)},
+    default=CB(0),
+)
+"""
+
+    output = _convert(source, cargo_labels={1: "COAL"})
+
+    switch_start = output.index("switch(")
+    switch_end = output.index("\n}", switch_start) + 2
+    self.assertEqual(
+      output[switch_start:switch_end],
+      """switch(FEAT_TRAINS, SELF, switch_feat_trains_4, param[0x7F]) {
+    1: return 0;
+    return 0;
+}""",
+    )
 
   def test_switch_offset_6_mixed_with_result_modifications(self) -> None:
     source = _modify_sprites(

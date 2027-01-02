@@ -157,6 +157,72 @@ def apply_code_modifications(
   return current, notes
 
 
+def _single_code_expression(module: ast.Module | None) -> ast.expr | None:
+  if module is None or len(module.body) != 1 or not isinstance(module.body[0], ast.Expr):
+    return None
+  return module.body[0].value
+
+
+def _is_addable_code_ast(module: ast.Module | None) -> bool:
+  expression = _single_code_expression(module)
+  return expression is not None and not (isinstance(expression, ast.Constant) and isinstance(expression.value, str))
+
+
+def apply_code_modifications_ast(
+  module: ast.Module | None,
+  modifications: list[ModifySpritesEntry] | None,
+  original_code: str,
+) -> tuple[ast.Module | None, list[str], bool, str]:
+  """Apply Switch code field replacements directly to its AST."""
+  current = ast.Module(body=list(module.body), type_ignores=list(module.type_ignores)) if module is not None else None
+  current_source = original_code
+  notes: list[str] = []
+  previous_was_replacement = False
+  changed = False
+
+  for modification in modifications or []:
+    if modification.get("offset") != SWITCH_CODE_OFFSET:
+      continue
+    problem = _code_modification_problem(modification)
+    expression_text = _code_field_expression(modification)
+    if problem is not None or expression_text is None:
+      notes.append(
+        "// TODO: ModifySprites entry not applied for Switch code: "
+        f"{problem or 'invalid code modification'}. Valid code offset: {SWITCH_CODE_OFFSET}."
+      )
+      continue
+
+    expression = ast.parse(expression_text, mode="eval").body
+    _, add = _code_size_parts(modification)
+    if add and not previous_was_replacement and not _is_addable_code_ast(current):
+      notes.append(
+        "// TODO: ModifySprites entry not applied for Switch code: "
+        f"cannot add parameter to non-numeric Switch code. Valid code offset: {SWITCH_CODE_OFFSET}."
+      )
+      continue
+
+    if add:
+      current_expression = _single_code_expression(current)
+      if current_expression is None:
+        notes.append(
+          "// TODO: ModifySprites entry not applied for Switch code: "
+          f"cannot add parameter to non-numeric Switch code. Valid code offset: {SWITCH_CODE_OFFSET}."
+        )
+        continue
+      replacement = ast.BinOp(left=current_expression, op=ast.Add(), right=expression)
+      ast.copy_location(replacement, current_expression)
+      current = ast.Module(body=[ast.Expr(value=replacement)], type_ignores=[])
+      current_source = f"{current_source} + {expression_text}"
+    else:
+      current = ast.Module(body=[ast.Expr(value=expression)], type_ignores=[])
+      current_source = expression_text
+    ast.fix_missing_locations(current)
+    previous_was_replacement = True
+    changed = True
+
+  return current, notes, changed, current_source
+
+
 def _param_ref(modification: ModifySpritesEntry) -> str | None:
   num = modification.get("num")
   if not _is_int(num) or _size_parts(modification) is None:

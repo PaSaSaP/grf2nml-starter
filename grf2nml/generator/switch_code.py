@@ -386,6 +386,17 @@ def switch_code_expression_ast(node: Node) -> ast.AST | None:
   return module
 
 
+def switch_code_has_store_ast(module: ast.Module | None) -> bool:
+  """Return whether a Switch AST contains TEMP/PERM assignments or stores."""
+  if module is None:
+    return False
+  store_names = {"_assign_temp", "_assign_perm", "STORE_TEMP", "STORE_PERM"}
+  return any(
+    isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in store_names
+    for node in ast.walk(module)
+  )
+
+
 def get_switch_code(node: Node) -> tuple[ast.Module, str]:
   """Return the canonical AST and original text, raising on invalid code."""
 
@@ -402,6 +413,5 @@ def get_switch_code(node: Node) -> tuple[ast.Module, str]:
 
 def switch_code_text(node: Node) -> str:
   """Return the original Switch.code text without parsing it."""
-
   _, text, _ = switch_code_parts(node)
   return text
