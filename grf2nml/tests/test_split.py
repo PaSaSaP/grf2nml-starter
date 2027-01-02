@@ -1143,15 +1143,33 @@ class SplitChunkReuseTests(unittest.TestCase):
 
 class SplitDependencyAndInstructionTests(unittest.TestCase):
   def _run(self, source: str) -> dict[str, str]:
+    files, _ = self._run_with_standard_output(source)
+    return files
+
+  def _run_with_standard_output(self, source: str) -> tuple[dict[str, str], str]:
     with tempfile.TemporaryDirectory() as tmp:
       input_path = Path(tmp) / "input.py"
       output_path = Path(tmp) / "output.nml"
       split_dir = Path(tmp) / "split"
       input_path.write_text(source, encoding="utf-8")
       convert(str(input_path), str(output_path), split_dir=str(split_dir))
-      return {
+      files = {
         path.name: path.read_text(encoding="utf-8") for path in split_dir.iterdir() if not path.name.startswith(".")
       }
+      return files, output_path.read_text(encoding="utf-8")
+
+  def _replace_block(self, output: str) -> str:
+    start = output.index("replace")
+    brace = output.index("{", start)
+    depth = 0
+    for index in range(brace, len(output)):
+      if output[index] == "{":
+        depth += 1
+      elif output[index] == "}":
+        depth -= 1
+        if depth == 0:
+          return output[start : index + 1]
+    self.fail("replace block is not closed")
 
   def test_scalar_and_array_spritegroup_sets_share_train_file(self) -> None:
     source = "\n".join(
@@ -1181,6 +1199,44 @@ class SplitDependencyAndInstructionTests(unittest.TestCase):
     self.assertIn("spriteset(train_1_sprites", train_file)
     self.assertIn("spriteset(train_2_sprites", train_file)
     self.assertNotIn("spriteset(", files.get("shared.pnml", ""))
+
+  def test_modify_sprites_pair_is_reused_without_raw_stub(self) -> None:
+    palette = list(range(256))
+    palette[0xC6] = 0x28
+    palette_source = "g.add(PaletteRemap.from_buffer(bytes(" + repr(palette) + ")))"
+    source = (
+      "ModifySprites(\n    [{'num': 17, 'size': 130, 'offset': 3}]\n)\n"
+      "ReplaceOldSprites(sets=[(0, 1)])\n"
+      "sheet = ImageFile('resources/action_a_2.png')\n"
+      "g.add(FileSprite(sheet, 0, 0, 16, 16, zoom=ZOOM_NORMAL))\n" + palette_source
+    )
+    files, standard = self._run_with_standard_output(source)
+    split = files["shared.pnml"]
+    expected_block = self._replace_block(standard)
+
+    all_split_output = "\n".join(files.values())
+    self.assertNotIn("no generator for kind 'ModifySprites'", all_split_output)
+    self.assertNotIn("no generator for kind 'PaletteRemap'", all_split_output)
+    self.assertEqual(self._replace_block(split), expected_block)
+    self.assertIn('replace old_sprites_4_0(param[0x11], "resources/action_a_2.png")', expected_block)
+    self.assertIn("0xC6: 0x28;", expected_block)
+    self.assertEqual(split.count(expected_block), 1)
+
+  def test_palette_remap_is_reused_without_raw_stub(self) -> None:
+    palette = list(range(256))
+    palette[0xC6] = 0x28
+    palette_source = "g.add(PaletteRemap.from_buffer(bytes(" + repr(palette) + ")))"
+    source = f"ReplaceOldSprites(sets=[(0, 1)])\n{palette_source}"
+    files, standard = self._run_with_standard_output(source)
+    split = files["shared.pnml"]
+    expected_block = self._replace_block(standard)
+
+    all_split_output = "\n".join(files.values())
+    self.assertNotIn("no generator for kind 'ModifySprites'", all_split_output)
+    self.assertNotIn("no generator for kind 'PaletteRemap'", all_split_output)
+    self.assertEqual(self._replace_block(split), expected_block)
+    self.assertIn("0xC6: 0x28;", expected_block)
+    self.assertEqual(split.count(expected_block), 1)
 
   def test_if_and_compute_parameters_follow_current_split_file(self) -> None:
     source = "\n".join(

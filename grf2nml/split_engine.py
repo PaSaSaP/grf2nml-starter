@@ -1022,6 +1022,8 @@ def generate_split_files(
 
   # 1. Buduj elementy
   elements = build_elements(tree_nodes, house_graphics_data)
+  if ctx.suppressed_node_ids:
+    elements = [element for element in elements if id(element.node) not in ctx.suppressed_node_ids]
 
   # 2. Oblicz zależności
   compute_dependencies(elements, ctx)

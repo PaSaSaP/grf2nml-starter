@@ -184,6 +184,7 @@ class _ConversionResult:
   tree_nodes: list[Node]
   declared_items: set[tuple[str, str]]
   node_chunks: dict[int, str]
+  suppressed_node_ids: set[int]
   action2_nodes_by_name: dict[str, Node]
   action2_by_ref_id: dict[int, list[str]]
   switch_callback_names: dict[str, SwitchCallbackContext] | None
@@ -495,6 +496,7 @@ def _convert_impl(
         house_graphics_data=house_graphics_data,
         house_graphics_emitted=house_graphics_emitted,
       )
+      consumed_node_indices.add(node_index)
       consumed_node_indices.add(index)
       node_chunks[id(tree_nodes[index])] = chunk
     # Obsługa pary ModifySprites + Switch/RandomSwitch.
@@ -570,6 +572,7 @@ def _convert_impl(
         house_graphics_data=house_graphics_data,
         house_graphics_emitted=house_graphics_emitted,
       )
+      consumed_node_indices.add(node_index)
       consumed_node_indices.add(index)
       node_chunks[id(tree_nodes[index])] = chunk
     else:
@@ -653,6 +656,11 @@ def _convert_impl(
     tree_nodes=tree_nodes,
     declared_items=declared_items,
     node_chunks=node_chunks,
+    suppressed_node_ids={
+      id(tree_nodes[node_index])
+      for node_index in consumed_node_indices
+      if id(tree_nodes[node_index]) not in node_chunks
+    },
     action2_nodes_by_name=action2_nodes_by_name,
     action2_by_ref_id=action2_by_ref_id,
     switch_callback_names=switch_callback_names,
@@ -719,6 +727,7 @@ def _finalize_outputs(
       name_to_industry=result.name_to_industry,
       production_callback_diagnostics=result.production_callback_diagnostics,
       node_chunks=result.node_chunks,
+      suppressed_node_ids=result.suppressed_node_ids,
       line_numbers=line_numbers,
     )
     file_contents = split_module.generate_split_files(result.tree_nodes, split_ctx)
