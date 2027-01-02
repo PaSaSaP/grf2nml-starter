@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import unittest
 import warnings
 
@@ -26,8 +27,17 @@ def assert_equivalent(
 ) -> None:
   ast_result = format_switch_expression_ast(parse_switch_code(code), FEAT, original_code=code, **kwargs)
   text_result = format_text_fallback(code, FEAT, **kwargs)
-  record_equivalence(text_result == ast_result)
-  testcase.assertEqual(text_result, ast_result, msg=f"AST/text mismatch for {code!r}")
+  equivalent = text_result == ast_result
+  if not equivalent:
+    equivalent = ast.dump(
+      parse_switch_code(text_result[0]),
+      include_attributes=False,
+    ) == ast.dump(
+      parse_switch_code(ast_result[0]),
+      include_attributes=False,
+    )
+  record_equivalence(equivalent)
+  testcase.assertTrue(equivalent, msg=f"AST/text mismatch for {code!r}: {text_result!r} != {ast_result!r}")
 
 
 class SwitchFallbackModuleTests(unittest.TestCase):

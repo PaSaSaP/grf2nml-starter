@@ -234,12 +234,11 @@ def _has_temp_perm_assignment(expression: str) -> bool:
 
 
 def _needs_text_pseudo_boundary(expression: str) -> bool:
-  """Return True for NML pseudo syntax the Python AST boundary rejects.
+  """Return True for NML pseudo syntax retained by the string compatibility API.
 
   ``cmpu``/``minu``/``maxs``/etc. are lowered to NML ``?:`` expressions and
-  logical negation is written as ``!``.  These are valid NML but not Python
-  syntax.  The text formatter owns this narrow boundary; expressions with a
-  TEMP/PERM assignment still go through the AST path or a TODO.
+  logical negation is written as ``!``. The main Switch generator normalizes
+  them to AST; the string compatibility API retains this narrow text boundary.
   """
 
   if _has_temp_perm_assignment(expression):
@@ -258,6 +257,24 @@ def _format_text_pipeline(
   original_code: str,
   format_store_condition: bool,
 ) -> tuple[str, str | None]:
+  if _needs_text_pseudo_boundary(expression):
+    expression, var_placeholders = extract_var_placeholders(
+      expression,
+      lookup_feature,
+      switch_ranges,
+      default_range_exists,
+      allow_persistent_storage,
+      table,
+      action2_tables,
+    )
+    return finalize_expression(
+      expression,
+      [],
+      var_placeholders,
+      format_store_condition,
+      None,
+    )
+
   expression, var_placeholders = extract_var_placeholders(
     expression,
     lookup_feature,
@@ -366,6 +383,18 @@ def format_switch_expression(
   )
   if built is not None:
     built_expression, built_todo = built
+    if _needs_text_pseudo_boundary(expression):
+      return _format_text_pipeline(
+        expression,
+        lookup_feature,
+        switch_ranges,
+        default_range_exists,
+        allow_persistent_storage,
+        table,
+        action2_tables,
+        original_code,
+        format_store_condition,
+      )
     if built_todo is not None and built_expression == original_code and "semantics preserved" not in built_todo:
       built_expression = "0"
     return built_expression, built_todo
@@ -421,44 +450,98 @@ def format_switch_expression_ast(
 ) -> tuple[str, str | None]:
   """Format a switch expression already represented as an AST.
 
-  TEMP/PERM expressions are transformed from a copy of the AST. Source text is
-  only a sidecar for preserving literal spelling; it is never reparsed here.
+  All expression decisions and rewrites operate on a copy of the AST. Source
+  text is normalized only as a literal-spelling sidecar; it is never parsed.
   """
   if not isinstance(code_ast, ast.AST):
-    return str(code_ast), "// TODO: Cannot convert non-string switch expression"
+    return "0", "// TODO: Cannot convert non-AST switch expression"
 
-  # Match the conservative legacy behavior for the singular TOWN feature.
   allow_persistent_storage = allow_persistent_storage and feat_feature != "TOWN"
   source_code = source_code_for_literals if source_code_for_literals is not None else original_code
   module = code_ast if isinstance(code_ast, ast.Module) else ast.Module(body=[ast.Expr(value=code_ast)], type_ignores=[])
-  from .switch_stores import build_switch_expression_from_ast
+  try:
+    from .switch_code import prepare_switch_code_for_parse
+    from .switch_expression_ast import prepare_switch_expression_ast
+    from .switch_stores import (
+      _extract_var_placeholders_from_ast,
+      build_switch_expression_from_ast,
+    )
 
-  built, reason = build_switch_expression_from_ast(
-    module,
-    variable_feature or feat_feature,
-    switch_ranges,
-    default_range_exists,
-    allow_persistent_storage,
-    cargo_labels,
-    action2_tables,
-    original_code or source_code or "",
-    source_code,
-  )
-  if built is not None:
-    serialized_ast = copy.deepcopy(built.expression)
-    name_replacements = dict(built.var_replacements)
+    source = prepare_switch_code_for_parse(source_code) if source_code is not None else None
+    transformed_ast, name_replacements = prepare_switch_expression_ast(
+      module,
+      source=source,
+      feature=feat_feature,
+      variable_feature=variable_feature or feat_feature,
+      switch_ranges=switch_ranges,
+      default_range_exists=default_range_exists,
+      allow_persistent_storage=allow_persistent_storage,
+      cargo_labels=cargo_labels,
+      action2_tables=action2_tables,
+      variable_index=variable_index,
+      callback_variable_contexts=callback_variable_contexts,
+      acceptance_cargo_ids=acceptance_cargo_ids,
+      production_cargo_ids=production_cargo_ids,
+    )
+    if not isinstance(transformed_ast, ast.Module):
+      transformed_ast = ast.Module(
+        body=[ast.Expr(value=transformed_ast)],
+        type_ignores=[],
+      )
+    built, reason = build_switch_expression_from_ast(
+      transformed_ast,
+      variable_feature or feat_feature,
+      switch_ranges,
+      default_range_exists,
+      allow_persistent_storage,
+      cargo_labels,
+      action2_tables,
+      original_code or source_code or "",
+      source,
+    )
+    if built is None:
+      if reason == "no_store":
+        transformed_ast, var_replacements, var_error = _extract_var_placeholders_from_ast(
+          transformed_ast,
+          source,
+          variable_feature or feat_feature,
+          switch_ranges,
+          default_range_exists,
+          allow_persistent_storage,
+          cargo_labels,
+          action2_tables,
+        )
+        if var_error is not None:
+          return "0", _switch_unsupported_todo(var_error, original_code or source_code or "")
+        expression_ast = transformed_ast
+      else:
+        if reason == "conditional assignment":
+          from .switch_stores import _conditional_todo
+
+          return "0", _conditional_todo(original_code or source_code or "")
+        return "0", _switch_unsupported_todo(
+          reason or "unsupported switch expression",
+          original_code or source_code or "",
+        )
+    else:
+      expression_ast = copy.deepcopy(built.expression)
+      var_replacements = built.var_replacements
+      todo_comment = built.todo_comment
+
+    name_replacements.update(var_replacements)
+
     if format_store_condition:
       reserved_names = {
         node.id
-        for node in ast.walk(serialized_ast)
+        for node in ast.walk(expression_ast)
         if isinstance(node, ast.Name)
       }
       reserved_names.update(
         node.value
-        for node in ast.walk(serialized_ast)
+        for node in ast.walk(expression_ast)
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
       )
-      for store in (node for node in ast.walk(serialized_ast) if direct_store_call(node) is not None):
+      for store in (node for node in ast.walk(expression_ast) if direct_store_call(node) is not None):
         call = direct_store_call(store)
         if call is None:
           continue
@@ -469,91 +552,23 @@ def format_switch_expression_ast(
         if not isinstance(value, int) or isinstance(value, bool):
           continue
         name = f"__DECOMP_STORE_VALUE_{len(name_replacements)}__"
-        while name in reserved_names or (built.source is not None and name in built.source):
+        while name in reserved_names or (source is not None and name in source):
           name = f"_{name}"
         reserved_names.add(name)
         name_replacements[name] = format_store_value(value)
         replacement = ast.Name(id=name, ctx=ast.Load())
         ast.copy_location(replacement, call.args[0])
         call.args[0] = replacement
-      ast.fix_missing_locations(serialized_ast)
+      ast.fix_missing_locations(expression_ast)
 
     serialized = serialize_switch_expression(
-      serialized_ast,
-      built.source or "",
+      expression_ast,
+      source or "",
       name_replacements=name_replacements,
     )
-    prepared = prepare_expression(
-      serialized,
-      feat_feature,
-      switch_ranges,
-      default_range_exists,
-      allow_persistent_storage,
-      callback_variable_contexts,
-      cargo_labels,
-      variable_feature,
-      variable_index,
-      action2_tables,
-      False,
-      acceptance_cargo_ids,
-      production_cargo_ids,
-    )
-    if prepared[0] == "final":
-      return prepared[1], prepared[2] or built.todo_comment
-
-    _, expression, lookup_feature, table, allow_persistent_storage, _ = prepared
-    expression, var_placeholders = extract_var_placeholders(
-      expression,
-      lookup_feature,
-      switch_ranges,
-      default_range_exists,
-      allow_persistent_storage,
-      table,
-      action2_tables,
-    )
-    return finalize_expression(expression, [], var_placeholders, False, built.todo_comment)
-
-  if reason == "conditional assignment":
-    from .switch_stores import _conditional_todo
-
-    return "0", _conditional_todo(original_code or source_code or "")
-  if reason != "no_store":
-    return "0", _switch_unsupported_todo(reason or "unsupported switch expression", original_code or source_code or "")
-
-  # Non-store expressions still use the existing formatter until stage 4.
-  if original_code is not None:
-    return format_switch_expression(
-      original_code,
-      feat_feature,
-      switch_ranges,
-      default_range_exists,
-      allow_persistent_storage,
-      callback_variable_contexts,
-      cargo_labels,
-      variable_feature,
-      variable_index,
-      action2_tables,
-      format_store_condition,
-      acceptance_cargo_ids,
-      production_cargo_ids,
-    )
-
-  serialized = serialize_switch_expression(code_ast, source_code or "")
-  return format_switch_expression(
-    serialized,
-    feat_feature,
-    switch_ranges,
-    default_range_exists,
-    allow_persistent_storage,
-    callback_variable_contexts,
-    cargo_labels,
-    variable_feature,
-    variable_index,
-    action2_tables,
-    format_store_condition,
-    acceptance_cargo_ids,
-    production_cargo_ids,
-  )
+    return serialized, todo_comment if built is not None else None
+  except (ValueError, TypeError) as exc:
+    return "0", _switch_unsupported_todo(str(exc), original_code or source_code or "")
 
 
 def prepare_expression(

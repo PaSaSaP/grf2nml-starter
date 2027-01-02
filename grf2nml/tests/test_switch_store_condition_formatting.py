@@ -199,11 +199,11 @@ class StoreSwitchConditionFormattingTests(unittest.TestCase):
       ),
       (
         "PSTO(42, 255)\nTEMP[0x100] = 56324",
-        "[STORE_PERM(42, 0xFF), STORE_TEMP(0xDC04, 0x100)]",
+        "[STORE_PERM(42 /* 0x2A */, 0xFF), STORE_TEMP(0xDC04, 0x100)]",
       ),
       (
         "TEMP[0x100] = 56324\nPSTO(42, 255)",
-        "[STORE_TEMP(0xDC04, 0x100), STORE_PERM(42, 0xFF)]",
+        "[STORE_TEMP(0xDC04, 0x100), STORE_PERM(42 /* 0x2A */, 0xFF)]",
       ),
     )
     for code, expected_condition in cases:

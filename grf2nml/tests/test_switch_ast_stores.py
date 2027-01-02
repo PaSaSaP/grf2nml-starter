@@ -148,7 +148,7 @@ class SwitchASTStoreIntegrationTests(unittest.TestCase):
     generated = _code_without_original_expression(output)
 
     self.assertIn(
-      "STORE_PERM((LOAD_PERM(0x03) & 0xFFFF00FF) | ((getbits(LOAD_PERM(0x03), 8, 8) + 1) << 8), 0x03)",
+      "STORE_PERM(LOAD_PERM(0x03) & 0xFFFF00FF | getbits(LOAD_PERM(0x03), 8, 8) + 1 << 8, 0x03)",
       generated,
     )
 

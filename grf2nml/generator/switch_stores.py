@@ -95,6 +95,8 @@ def _extract_expression(node: ast.expr, stores: list[tuple[str, ast.expr, ast.ex
       right=_extract_expression(node.right, stores),
     )
     ast.copy_location(new_node, node)
+    if bool(getattr(node, "_switch_parenthesized", False)):
+      new_node._switch_parenthesized = True
     return new_node
 
   if isinstance(node, ast.UnaryOp):
@@ -472,6 +474,18 @@ def _source_segment(source: str | None, node: ast.AST) -> str | None:
   return None
 
 
+def _serialize_source_argument(source: str | None, node: ast.AST) -> str | None:
+  segment = _source_segment(source, node)
+  if segment is not None:
+    return segment
+  try:
+    from .switch_expression_serializer import serialize_switch_expression
+
+    return serialize_switch_expression(node, source or "")
+  except ValueError:
+    return None
+
+
 class _AstVarPlaceholderTransformer(ast.NodeTransformer):
   def __init__(
     self,
@@ -521,9 +535,9 @@ class _AstVarPlaceholderTransformer(ast.NodeTransformer):
       ):
         self.unsupported_reason = "var() argument unpacking"
         return node
-      argument_segments = [_source_segment(self.source, argument) for argument in node.args]
+      argument_segments = [_serialize_source_argument(self.source, argument) for argument in node.args]
       if any(argument is None for argument in argument_segments):
-        self.unsupported_reason = "var() source segment unavailable"
+        self.unsupported_reason = "var() argument has no supported AST-to-NML mapping"
         return node
       arguments = [argument for argument in argument_segments if argument is not None]
       for keyword in node.keywords:
@@ -532,9 +546,9 @@ class _AstVarPlaceholderTransformer(ast.NodeTransformer):
           name = "and"
         elif name == "Or":
           name = "or"
-        value = _source_segment(self.source, keyword.value)
+        value = _serialize_source_argument(self.source, keyword.value)
         if value is None:
-          self.unsupported_reason = "var() source segment unavailable"
+          self.unsupported_reason = "var() argument has no supported AST-to-NML mapping"
           return node
         arguments.append(f"{name}={value}")
       return self._placeholder(node, ", ".join(arguments))
@@ -542,10 +556,10 @@ class _AstVarPlaceholderTransformer(ast.NodeTransformer):
 
   def visit_Subscript(self, node: ast.Subscript) -> ast.AST:
     if isinstance(node.value, ast.Name) and node.value.id == "var" and isinstance(node.slice, (ast.Tuple, ast.List)):
-      parts = [_source_segment(self.source, element) for element in node.slice.elts]
+      parts = [_serialize_source_argument(self.source, element) for element in node.slice.elts]
       part_text = [part for part in parts if part is not None]
       if len(part_text) != len(parts):
-        self.unsupported_reason = "var[] source segment unavailable"
+        self.unsupported_reason = "var[] element has no supported AST-to-NML mapping"
         return node
       variable_id = parse_integer_literal(part_text[0]) if part_text else None
       if len(part_text) == 4 and variable_id in {0x7C, 0x7D, 0x7F}:

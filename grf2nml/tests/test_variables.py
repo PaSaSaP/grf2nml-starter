@@ -143,7 +143,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       ),
       (
         "PSTO(((LOAD_PERM(0) & 0xFF) << 8) + (LOAD_PERM(0) & 0xFFFF00FF), 0)",
-        "STORE_PERM(((LOAD_PERM(0x00) & 0xFF) << 8) | (LOAD_PERM(0x00) & 0xFFFF00FF), 0x00)",
+        "STORE_PERM((LOAD_PERM(0x00) & 0xFF) << 8 | LOAD_PERM(0x00) & 0xFFFF00FF, 0x00)",
       ),
       (
         "PSTO(((LOAD_PERM(0) & 0xFF) << 8) + (LOAD_PERM(0) & 0xFF00), 0)",
@@ -151,7 +151,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       ),
       (
         "PSTO((getbits(LOAD_PERM(0), 8, 8) - 1) * 256 + (getbits(LOAD_PERM(0), 0, 32) & 0xFFFF00FF), 0)",
-        "STORE_PERM(((getbits(LOAD_PERM(0x00), 8, 8) - 1) << 8) + (LOAD_PERM(0x00) & 0xFFFF00FF), 0x00)",
+        "STORE_PERM((getbits(LOAD_PERM(0x00), 8, 8) - 1 << 8) + (LOAD_PERM(0x00) & 0xFFFF00FF), 0x00)",
       ),
     )
     for expression, expected in examples:
@@ -206,7 +206,7 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     output = generate_switch(node)
 
     self.assertIn(
-      "STORE_PERM((LOAD_PERM(0x03) & 0xFFFF00FF) | ((getbits(LOAD_PERM(0x03), 8, 8) + 1) << 8), 0x03)",
+      "STORE_PERM(LOAD_PERM(0x03) & 0xFFFF00FF | getbits(LOAD_PERM(0x03), 8, 8) + 1 << 8, 0x03)",
       output,
     )
 

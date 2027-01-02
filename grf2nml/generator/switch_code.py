@@ -134,45 +134,191 @@ def _strip_block_comments(text: str) -> str:
   return "".join(output)
 
 
-def _prepare_parse_text(text: str) -> str:
-  """Escape NML pseudo-keywords and unsigned division outside literals.
+def _normalize_nml_ternaries(text: str) -> str:
+  """Convert recognized NML conditional expressions to Python IfExp syntax."""
+
+  def conditional_separator(expression: str) -> tuple[int, int] | None:
+    quote: str | None = None
+    escaped = False
+    depth = 0
+    question = -1
+    for index, char in enumerate(expression):
+      if quote is not None:
+        if escaped:
+          escaped = False
+        elif char == "\\":
+          escaped = True
+        elif char == quote:
+          quote = None
+        continue
+      if char in {"'", '"'}:
+        quote = char
+      elif char in "([{":
+        depth += 1
+      elif char in ")]}":
+        depth -= 1
+      elif char == "?" and depth == 0:
+        question = index
+        break
+    if question < 0:
+      return None
+
+    quote = None
+    escaped = False
+    depth = 0
+    nested = 0
+    for index in range(question + 1, len(expression)):
+      char = expression[index]
+      if quote is not None:
+        if escaped:
+          escaped = False
+        elif char == "\\":
+          escaped = True
+        elif char == quote:
+          quote = None
+        continue
+      if char in {"'", '"'}:
+        quote = char
+      elif char in "([{":
+        depth += 1
+      elif char in ")]}":
+        depth -= 1
+      elif depth == 0 and char == "?":
+        nested += 1
+      elif depth == 0 and char == ":":
+        if nested == 0:
+          return question, index
+        nested -= 1
+    return None
+
+  def normalize(expression: str) -> str:
+    separator = conditional_separator(expression)
+    if separator is not None:
+      question, colon = separator
+      condition = normalize(expression[:question].strip())
+      when_true = normalize(expression[question + 1 : colon].strip())
+      when_false = normalize(expression[colon + 1 :].strip())
+      if condition and when_true and when_false:
+        return f"({when_true} if {condition} else {when_false})"
+      return expression
+
+    result: list[str] = []
+    index = 0
+    while index < len(expression):
+      char = expression[index]
+      if char in {"'", '"'}:
+        literal, index = _read_string_literal(expression, index)
+        result.append(literal)
+      elif char in "([{":
+        closing = { "(": ")", "[": "]", "{": "}"}[char]
+        depth = 1
+        end = index + 1
+        quote: str | None = None
+        escaped = False
+        while end < len(expression) and depth:
+          current = expression[end]
+          if quote is not None:
+            if escaped:
+              escaped = False
+            elif current == "\\":
+              escaped = True
+            elif current == quote:
+              quote = None
+          elif current in {"'", '"'}:
+            quote = current
+          elif current == char:
+            depth += 1
+          elif current == closing:
+            depth -= 1
+          end += 1
+        if depth:
+          result.append(expression[index:])
+          break
+        result.append(char + normalize(expression[index + 1 : end - 1]) + closing)
+        index = end
+      else:
+        result.append(char)
+        index += 1
+    return "".join(result)
+
+  return normalize(text)
+
+
+def _prepare_parse_text(text: str, logical_not_locations: set[tuple[int, int]] | None = None) -> str:
+  """Normalize NML keyword/operator spellings outside literals.
 
   String and comment contents are copied verbatim so the AST keeps their
   original values.  ``and=``/``or=`` become ``And=``/``Or=`` for Python
-  parsing; ``u/`` becomes ``/`` for parsing only.
+  parsing; NML unary ``!`` is marked as ``~`` then converted to ``ast.Not``;
+  unsigned/signed division and shifts are normalized for parsing only.
   """
 
   output: list[str] = []
   index = 0
   length = len(text)
+  line = 1
+  column = 0
+
+  def append(value: str) -> None:
+    nonlocal line, column
+    output.append(value)
+    for character in value:
+      if character == "\n":
+        line += 1
+        column = 0
+      else:
+        column += len(character.encode("utf-8"))
+
   while index < length:
     char = text[index]
     if char == "#":
       newline = text.find("\n", index)
       if newline == -1:
-        output.append(text[index:])
+        append(text[index:])
         break
-      output.append(text[index : newline + 1])
+      append(text[index : newline + 1])
       index = newline + 1
       continue
     if char in {"'", '"'}:
       literal, index = _read_string_literal(text, index)
-      output.append(literal)
+      append(literal)
       continue
 
     keyword = re.match(r"(and|or)(\s*)=", text[index:])
     if keyword is not None and _word_boundary_before(text, index):
-      output.append(keyword.group(1).capitalize() + keyword.group(2) + "=")
+      append(keyword.group(1).capitalize() + keyword.group(2) + "=")
       index += keyword.end()
       continue
+    shift = re.match(r"[us](>>|<<)", text[index:])
+    if shift is not None and _word_boundary_before(text, index):
+      append(shift.group(1))
+      index += shift.end()
+      continue
     if text.startswith("u/", index) and _word_boundary_before(text, index):
-      output.append("/")
+      append("/")
       index += 2
       continue
+    if char == "!" and not text.startswith("!=", index):
+      if logical_not_locations is not None:
+        logical_not_locations.add((line, column))
+      append("~")
+      index += 1
+      continue
 
-    output.append(char)
+    append(char)
     index += 1
   return "".join(output)
+
+
+class _NormalizeLogicalNot(ast.NodeTransformer):
+  def __init__(self, locations: set[tuple[int, int]]) -> None:
+    self.locations = locations
+
+  def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.AST:
+    self.generic_visit(node)
+    if isinstance(node.op, ast.Invert) and (node.lineno, node.col_offset) in self.locations:
+      node.op = ast.Not()
+    return node
 
 
 def _split_top_level_semicolons(statement: str) -> list[str]:
@@ -283,9 +429,9 @@ def _validate_module(
 def prepare_switch_code_for_parse(original_code: str) -> str:
   """Return the text used for AST parsing, including assignment normalization."""
 
-  stripped = original_code.strip()
+  stripped = _strip_block_comments(original_code.strip())
   normalized = _normalise_assignment_statements(stripped)
-  return _prepare_parse_text(normalized)
+  return _prepare_parse_text(_normalize_nml_ternaries(normalized))
 
 
 def parse_switch_code(
@@ -317,7 +463,10 @@ def parse_switch_code(
       line=line,
     )
 
-  parse_text = prepare_switch_code_for_parse(stripped)
+  normalized = _normalise_assignment_statements(stripped)
+  ternary_text = _normalize_nml_ternaries(normalized)
+  logical_not_locations: set[tuple[int, int]] = set()
+  parse_text = _prepare_parse_text(ternary_text, logical_not_locations)
   try:
     module = ast.parse(parse_text, mode="exec")
   except SyntaxError as exc:
@@ -328,6 +477,8 @@ def parse_switch_code(
       line=exc.lineno or line,
     ) from exc
 
+  if logical_not_locations:
+    module = _NormalizeLogicalNot(logical_not_locations).visit(module)
   ast.fix_missing_locations(module)
   _validate_module(
     module,
