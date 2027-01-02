@@ -366,7 +366,9 @@ def _parse_var_spec_ast(
   if isinstance(expression, ast.Call) and isinstance(expression.func, ast.Name) and expression.func.id == "var":
     arguments = list(expression.args)
     keywords = [(keyword.arg, keyword.value) for keyword in expression.keywords]
-  elif isinstance(expression, ast.Subscript) and isinstance(expression.value, ast.Name) and expression.value.id == "var":
+  elif (
+    isinstance(expression, ast.Subscript) and isinstance(expression.value, ast.Name) and expression.value.id == "var"
+  ):
     arguments = expression.slice.elts if isinstance(expression.slice, ast.Tuple) else [expression.slice]
     keywords = []
   else:
@@ -610,6 +612,7 @@ def _narrow_named_variable(
   feat_feature: str,
   start: int,
   mask: int,
+  param: int | str | None,
   width: int,
   query_end: int,
   switch_ranges: list[tuple[int, int]],
@@ -651,7 +654,30 @@ def _narrow_named_variable(
     candidate for candidate in valid_candidates if int(candidate[1].get("size", 32)) == largest_size
   ]
   largest_candidates.sort(key=lambda candidate: candidate[0])
-  return largest_candidates[0][0]
+  name, entry = largest_candidates[0]
+  if param is None:
+    return name
+  if not isinstance(param, int):
+    return None
+  if "param" in entry:
+    return name
+  return f"{name}({param})"
+
+
+def _action2_variable_call(
+  name: str,
+  entry: dict[str, object],
+  param: int | str | None,
+) -> str | None:
+  if param is None:
+    return name
+  if (
+    not isinstance(param, int) or entry.get("param_function") or entry.get("replaced_by") or entry.get("value_function")
+  ):
+    return None
+  if "param" in entry:
+    return name
+  return f"{name}({param})"
 
 
 def _resolve_action2_candidate(
@@ -701,17 +727,18 @@ def _resolve_action2_candidate(
       return extracted, False
     return None, True
 
-  if param is not None and ("param" not in entry or not isinstance(param, int)):
-    # Plain fixed `param` entries (HOUSE 0x7D coordinates) are
-    # direct variables; any integer parameter selects them.
+  if param is not None and not isinstance(param, int):
     return None, True
 
   if not entry.get("param_function") and not entry.get("replaced_by"):
+    mapped_name = _action2_variable_call(name, entry, param)
+    if mapped_name is None:
+      return None, True
     if exact_range and full_mask:
-      return name, False
+      return mapped_name, False
     if not entry.get("value_function"):
       relative_start = start - entry_start
-      extracted = f"getbits({name}, {relative_start}, {width})"
+      extracted = f"getbits({mapped_name}, {relative_start}, {width})"
       if mask != (1 << width) - 1:
         extracted = f"({extracted} & 0x{mask:X})"
       return extracted, False
@@ -835,6 +862,7 @@ def format_var_inner(
       feat_feature,
       start,
       mask,
+      param,
       width,
       query_end,
       switch_ranges or [],

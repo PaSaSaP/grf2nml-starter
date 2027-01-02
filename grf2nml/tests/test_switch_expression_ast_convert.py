@@ -5,13 +5,17 @@ from tempfile import TemporaryDirectory
 from grf2nml.converter import convert
 
 
-def convert_switch_code(code: str) -> str:
+def convert_switch_code(
+  code: str,
+  feature: str = "INDUSTRY",
+  ranges: str = "{1: CB(0x400)}",
+) -> str:
   source = (
-    f"target = Switch(feature=INDUSTRY, ref_id=1, related_scope=False, code={code!r}, "
-    "ranges={1: CB(0x400)}, default=CB(0))\n"
-    "disp = Switch(feature=INDUSTRY, ref_id=2, related_scope=False, "
+    f"target = Switch(feature={feature}, ref_id=1, related_scope=False, code={code!r}, "
+    f"ranges={ranges}, default=CB(0))\n"
+    f"disp = Switch(feature={feature}, ref_id=2, related_scope=False, "
     "code='build_type', ranges={1: target}, default=CB(0))\n"
-    "Action3(feature=INDUSTRY, ids=[1], default=disp)"
+    f"Action3(feature={feature}, ids=[1], default=disp)"
   )
   with TemporaryDirectory() as tmp:
     input_path = Path(tmp) / "input.py"
@@ -40,10 +44,48 @@ class SwitchExpressionAstConvertTests(unittest.TestCase):
 
     self.assertIn("getbits(layout_num, 0, 4)", output)
 
-  def test_normalizes_temp_and_perm_pseudo_stores_in_source_order(self) -> None:
+  def test_maps_exact_variable_and_passes_vavar_parameter(self) -> None:
     output = convert_switch_code(
-      "TSTO(0x2A, 0x02)\nPSTO(0x31, 0x04)\nTEMP[0x02] + PERM[0x04]"
+      "var(0x60, param=(651), shift=0, and=0xFF)",
+      "TRAIN",
     )
+
+    self.assertIn("count_veh_id(651)", output)
+    self.assertNotIn("var[0x60", output)
+    self.assertNotIn("based on NML variable count_veh_id", output)
+
+  def test_maps_exact_variable_without_range_based_narrowing(self) -> None:
+    output = convert_switch_code(
+      "var(0x60, param=(651), shift=0, and=0xFF)",
+      "TRAIN",
+      ranges="{}",
+    )
+
+    self.assertIn("count_veh_id(651)", output)
+    self.assertNotIn("based on NML variable count_veh_id", output)
+
+  def test_preserves_bit_extraction_for_narrow_variable_mapping(self) -> None:
+    output = convert_switch_code(
+      "var(0x60, param=(651), shift=1, and=0x3)",
+      "TRAIN",
+    )
+
+    self.assertIn("getbits(count_veh_id(651), 1, 2)", output)
+    self.assertNotIn("based on NML variable count_veh_id", output)
+
+  def test_keeps_raw_var_and_basis_comment_when_mapping_fails(self) -> None:
+    output = convert_switch_code(
+      "var(0x62, param=(not_a_number), shift=0, and=0xF)",
+      "TRAIN",
+    )
+
+    self.assertIn(
+      "var[0x62, 0, 0xF] /* based on NML variable other_veh_curv_info */",
+      output,
+    )
+
+  def test_normalizes_temp_and_perm_pseudo_stores_in_source_order(self) -> None:
+    output = convert_switch_code("TSTO(0x2A, 0x02)\nPSTO(0x31, 0x04)\nTEMP[0x02] + PERM[0x04]")
 
     store_temp = output.index("STORE_TEMP(0x2A, 0x02)")
     store_perm = output.index("STORE_PERM(0x31, 0x04)")
