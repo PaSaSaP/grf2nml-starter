@@ -477,12 +477,12 @@ def _switch_output_name(node: Node, object_new_names: dict[str, str] | None) -> 
   return original
 
 
-def _resolve_switch_call_target(
+def resolve_switch_call_target(
   ref_id: int,
   node: Node,
   all_nodes: list[Node],
   node_index: int,
-  object_new_names: dict[str, str] | None,
+  object_new_names: dict[str, str] | None = None,
 ) -> str | None:
   """Find the nearest preceding switch with the same feature and ref_id."""
   current_feature = normalize_feature_name(NodeArguments(node).normalized.get("feature", "UNKNOWN"))
@@ -534,7 +534,7 @@ def _resolve_switch_call_references(
         isinstance(argument, ast.Constant) and isinstance(argument.value, int) and not isinstance(argument.value, bool)
       ):
         return call_node
-      target = _resolve_switch_call_target(
+      target = resolve_switch_call_target(
         argument.value,
         node,
         all_nodes,

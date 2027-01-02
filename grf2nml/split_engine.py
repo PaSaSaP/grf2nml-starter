@@ -18,6 +18,7 @@ from .generator.action3 import (
   normalize_feature_name,
   generate_action3_impl,
   iter_reference_edges,
+  iter_reference_edges_with_calls,
   parse_eval,
   reference_targets_in_ast,
 )
@@ -368,10 +369,18 @@ def _reference_edge_deps(
   ctx: SplitContext,
   nodes_by_ref_id: dict[int, list[str]],
   resolve_to_element_ids,
+  node_index_by_id: dict[int, int],
 ) -> set[str]:
   """Zależności switch/layout: cele z iteracji krawędzi referencji."""
   deps: set[str] = set()
-  for target_name in iter_reference_edges(element.node, ctx.nodes_by_name, nodes_by_ref_id, include_code=True):
+  node_index = node_index_by_id.get(id(element.node))
+  if node_index is None:
+    targets = iter_reference_edges(element.node, ctx.nodes_by_name, nodes_by_ref_id, include_code=True)
+  else:
+    targets = iter_reference_edges_with_calls(
+      element.node, ctx.nodes_by_name, nodes_by_ref_id, ctx.all_nodes, node_index
+    )
+  for target_name in targets:
     if target_name is None:
       continue
     deps.update(resolve_to_element_ids(target_name))
@@ -555,6 +564,7 @@ def compute_dependencies(
 
   nodes_by_ref_id = ctx.action2_by_ref_id
   action1_element_ids = {id(element.node): element.id for element in elements if element.kind == "action1"}
+  node_index_by_id = {id(node): index for index, node in enumerate(ctx.all_nodes)}
 
   for element in elements:
     kind = element.kind
@@ -571,7 +581,7 @@ def compute_dependencies(
     if kind in {"action3", "industry", "industry_tile"}:
       deps |= _action3_style_deps(element, ctx, resolve_to_element_ids)
     elif kind in {"switch", "layout"}:
-      deps |= _reference_edge_deps(element, ctx, nodes_by_ref_id, resolve_to_element_ids)
+      deps |= _reference_edge_deps(element, ctx, nodes_by_ref_id, resolve_to_element_ids, node_index_by_id)
       if kind == "layout":
         deps |= _sprite_ref_to_action1_deps(element, ctx, elements, nodes_by_ref_id, resolve_to_element_ids)
         if element.node.kind == "GenericSpriteLayout":

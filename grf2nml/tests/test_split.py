@@ -517,6 +517,132 @@ class SplitTrainTests(unittest.TestCase):
     self.assertNotIn("cb_purchase_switch_veh_ref_54_8", shared_content)
     self.assertNotIn("cb_purchase_switch_veh_ref_55_8", shared_content)
 
+  def test_switch_ref_call_uses_weak_source_context_and_train_file(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(44),
+        (
+          "ref_0_44 = Switch(feature=TRAIN, ref_id=0, related_scope=False, "
+          "code='ref_57_3()', ranges={0xFFFF: ref_30_2}, default=ref_60_7)"
+        ),
+        (
+          "ref_1_44 = Switch(feature=TRAIN, ref_id=1, related_scope=False, code='ref_57_3()', ranges={}, default=CB(0))"
+        ),
+        "ref_57_3 = Switch(feature=TRAIN, ref_id=57, related_scope=False, code='1', ranges={}, default=CB(4))",
+        "ref_30_2 = Switch(feature=TRAIN, ref_id=30, related_scope=False, code='1', ranges={}, default=CB(5))",
+        "ref_60_7 = Switch(feature=TRAIN, ref_id=60, related_scope=False, code='1', ranges={}, default=CB(6))",
+        (
+          "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+          "code='getbits(extra_callback_info1, 0, 8)', ranges={0x21: ref_0_44, 0x09: ref_1_44}, default=CB(0))"
+        ),
+        (
+          "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, "
+          "code='current_callback', ranges={0x36: sub, 0x16: ref_57_3}, default=CB(0))"
+        ),
+        _action3_train([44], "disp"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_44.pnml"]
+    shared_content = files.get("shared.pnml", "")
+    self.assertIn("cb_length_switch_veh_ref_0_44", train_content)
+    self.assertIn("cb_speed_switch_veh_ref_1_44", train_content)
+    self.assertIn("switch(FEAT_TRAINS, SELF, cb_articulated_part_switch_veh_ref_57_3, 1)", train_content)
+    self.assertNotIn("ref_57_3", shared_content)
+    self.assertNotIn("cb_articulated_part_switch_veh_ref_57_3", shared_content)
+
+  def test_switch_ref_call_weak_only_in_speed_context(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(44),
+        "ref_57_3 = Switch(feature=TRAIN, ref_id=57, related_scope=False, code='1', ranges={}, default=CB(4))",
+        (
+          "ref_0_44 = Switch(feature=TRAIN, ref_id=0, related_scope=False, code='ref_57_3()', ranges={}, default=CB(0))"
+        ),
+        (
+          "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+          "code='getbits(extra_callback_info1, 0, 8)', ranges={0x09: ref_0_44}, default=CB(0))"
+        ),
+        "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, code='current_callback', ranges={0x36: sub}, default=CB(0))",
+        _action3_train([44], "disp"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_44.pnml"]
+    self.assertIn("cb_speed_switch_veh_ref_57_3", train_content)
+    self.assertNotIn("ambiguous callback contexts", train_content)
+    self.assertNotIn("ref_57_3", files.get("shared.pnml", ""))
+
+  def test_switch_ref_call_weak_default_does_not_override_strong_callback(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(44),
+        "ref_58_3 = Switch(feature=TRAIN, ref_id=58, related_scope=False, code='1', ranges={}, default=CB(5))",
+        ("ref_0_44 = Switch(feature=TRAIN, ref_id=0, related_scope=False, code='1', ranges={}, default=ref_58_3())"),
+        (
+          "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+          "code='getbits(extra_callback_info1, 0, 8)', ranges={0x21: ref_0_44}, default=CB(0))"
+        ),
+        (
+          "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, "
+          "code='current_callback', ranges={0x36: sub, 0x16: ref_58_3}, default=CB(0))"
+        ),
+        _action3_train([44], "disp"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_44.pnml"]
+    self.assertIn("cb_articulated_part_switch_veh_ref_58_3", train_content)
+    self.assertNotIn("ambiguous callback contexts", train_content)
+
+  def test_switch_ref_call_weak_range_value_does_not_override_strong_callback(self) -> None:
+    source = "\n".join(
+      [
+        _define_train(44),
+        "ref_59_3 = Switch(feature=TRAIN, ref_id=59, related_scope=False, code='1', ranges={}, default=CB(6))",
+        (
+          "ref_0_44 = Switch(feature=TRAIN, ref_id=0, related_scope=False, "
+          "code='1', ranges={0: ref_59_3()}, default=CB(0))"
+        ),
+        (
+          "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, "
+          "code='getbits(extra_callback_info1, 0, 8)', ranges={0x21: ref_0_44}, default=CB(0))"
+        ),
+        (
+          "disp = Switch(feature=TRAIN, ref_id=3, related_scope=False, "
+          "code='current_callback', ranges={0x36: sub, 0x16: ref_59_3}, default=CB(0))"
+        ),
+        _action3_train([44], "disp"),
+      ]
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_44.pnml"]
+    self.assertIn("cb_articulated_part_switch_veh_ref_59_3", train_content)
+    self.assertNotIn("ambiguous callback contexts", train_content)
+
+  def test_switch_numeric_call_resolves_weak_source_context(self) -> None:
+    source = """ref_4_5 = Switch(feature=TRAIN, ref_id=4, related_scope=False, code='1', ranges={}, default=CB(40))
+ref_3_5 = Switch(feature=TRAIN, ref_id=3, related_scope=False, code='call(4)', ranges={}, default=CB(30))
+ref_2_5 = Switch(feature=TRAIN, ref_id=2, related_scope=False, code='current_callback', ranges={}, default=ref_3_5)
+Action3(feature=TRAIN, wagon_override=False, ids=[2], maps={}, default=ref_2_5)"""
+    with tempfile.TemporaryDirectory() as tmp:
+      files = self._run(source, tmp)
+
+    train_content = files["train_2.pnml"]
+    self.assertIn("cb_default_switch_veh_ref_4_5", train_content)
+    self.assertIn("cb_default_switch_veh_ref_3_5", train_content)
+    self.assertIn("ref_4_5()", train_content)
+    self.assertNotIn("Switch ref_4_5: no callback name", train_content)
+    self.assertNotIn("shared.pnml", files)
+
   def test_nested_dependencies_are_grouped_by_exact_train_owners(self) -> None:
     source = "\n".join(
       [

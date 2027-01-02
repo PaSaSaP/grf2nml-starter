@@ -2,6 +2,8 @@
 
 import ast
 import re
+from collections.abc import Iterator
+from dataclasses import replace
 
 from .ast_helpers import ast_integer
 from .comments import normalize_feature_name
@@ -11,7 +13,7 @@ from .loader import ACTION3_CALLBACK_CONFLICTS, ACTION3_CALLBACK_NAMES, CALLBACK
 from .train_change_properties import is_change_properties_subdispatcher, change_property_callback_name
 from .switch_code import switch_code_expression_ast
 from .references import build_reference_maps, is_referenceable_node, resolve_reference_name
-from .switches import switch_range_bounds
+from .switches import resolve_switch_call_target, switch_range_bounds
 from ..project_logging import get_logger
 from ..parser import Node, NodeArguments
 
@@ -248,11 +250,154 @@ def iter_code_reference_edges(
 
   Code references are switch calls.  Unlike plain dependencies, a called
   target inherits the caller's callback context even when it is a dispatcher
-  boundary: the caller invokes it, rather than merely depending on it.
+  boundary.  Explicit ``ref_*()`` calls inherit a weak copy of that context.
   """
   code_ast = code_ast_from_node(node)
   if code_ast is not None:
     yield from reference_targets_in_ast(code_ast, nodes_by_name, nodes_by_ref_id)
+
+
+def _iter_ref_call_targets(
+  expr: ast.AST | None,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+):
+  """Yield targets of explicit ``ref_*()`` calls in *expr*."""
+  if not isinstance(expr, ast.AST):
+    return
+  for child in ast.walk(expr):
+    if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id.startswith("ref_"):
+      target = resolve_reference_name(child.func, nodes_by_name, nodes_by_ref_id)
+      if target is not None:
+        yield target
+
+
+def _iter_switch_call_targets(
+  expr: ast.AST | None,
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+):
+  """Yield targets of ``call(<ref_id>)`` calls in *expr*.
+
+  ``call(<ref_id>)`` is shorthand for the nearest preceding switch with the
+  same feature and ref_id, so it must be resolved before weak-context
+  collection can observe the target.
+  """
+  if not isinstance(expr, ast.AST):
+    return
+  for child in ast.walk(expr):
+    if not (
+      isinstance(child, ast.Call)
+      and isinstance(child.func, ast.Name)
+      and child.func.id == "call"
+      and len(child.args) == 1
+      and not child.keywords
+    ):
+      continue
+    argument = child.args[0]
+    if not (
+      isinstance(argument, ast.Constant) and isinstance(argument.value, int) and not isinstance(argument.value, bool)
+    ):
+      continue
+    target = resolve_switch_call_target(argument.value, node, all_nodes, node_index)
+    if target is not None:
+      yield target
+
+
+def _noncode_expressions(node: Node) -> Iterator[ast.AST | None]:
+  """Yield a switch's default and range value expressions."""
+  args = NodeArguments(node).normalized
+  yield from ranges_value_nodes(args.get("ranges"))
+  default_node = args.get("default")
+  if isinstance(default_node, str):
+    default_node = parse_eval(default_node)
+  yield default_node
+
+
+def _weak_code_targets(
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+) -> set[str]:
+  """Yield code references whose context must be weak."""
+  expression = code_ast_from_node(node)
+  if not isinstance(expression, ast.AST):
+    return set()
+  targets = set(_iter_ref_call_targets(expression, nodes_by_name, nodes_by_ref_id))
+  targets.update(_iter_switch_call_targets(expression, node, all_nodes, node_index))
+  return targets
+
+
+def _weak_noncode_targets(
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+) -> set[str]:
+  """Yield default/range references whose context must be weak."""
+  targets: set[str] = set()
+  for expression in _noncode_expressions(node):
+    if not isinstance(expression, ast.AST):
+      continue
+    targets.update(_iter_ref_call_targets(expression, nodes_by_name, nodes_by_ref_id))
+    targets.update(_iter_switch_call_targets(expression, node, all_nodes, node_index))
+  return targets
+
+
+def _code_edges_with_ref_calls(
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+) -> Iterator[str]:
+  """Yield code targets, including resolved ``call(<ref_id>)`` edges."""
+  edges = list(iter_code_reference_edges(node, nodes_by_name, nodes_by_ref_id))
+  expression = code_ast_from_node(node)
+  if isinstance(expression, ast.AST):
+    edges.extend(_iter_switch_call_targets(expression, node, all_nodes, node_index))
+  yield from dict.fromkeys(edges)
+
+
+def _noncode_edges_with_ref_calls(
+  node: Node,
+  all_nodes: list[Node],
+  node_index: int,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+) -> Iterator[str]:
+  """Yield default/range targets, including resolved ``call(<ref_id>)`` edges."""
+  edges = list(iter_reference_edges(node, nodes_by_name, nodes_by_ref_id, include_code=False))
+  for expression in _noncode_expressions(node):
+    if isinstance(expression, ast.AST):
+      edges.extend(_iter_switch_call_targets(expression, node, all_nodes, node_index))
+  yield from dict.fromkeys(edges)
+
+
+def iter_reference_edges_with_calls(
+  node: Node,
+  nodes_by_name: dict[str, Node],
+  nodes_by_ref_id: dict[int, list[str]],
+  all_nodes: list[Node],
+  node_index: int,
+) -> Iterator[str]:
+  """Yield reference targets including resolved ``call(<ref_id>)`` edges.
+
+  ``call(<ref_id>)`` is resolved to the nearest preceding switch with the
+  same feature and ref_id, so split ownership sees the same target as the
+  generated NML output.
+  """
+  edges = list(iter_reference_edges(node, nodes_by_name, nodes_by_ref_id, include_code=True))
+  expressions: list[ast.AST | None] = [code_ast_from_node(node), *_noncode_expressions(node)]
+  for expression in expressions:
+    if not isinstance(expression, ast.AST):
+      continue
+    edges.extend(_iter_switch_call_targets(expression, node, all_nodes, node_index))
+  yield from dict.fromkeys(edges)
 
 
 def _collect_boundary_info_uncached(
@@ -329,6 +474,7 @@ def collect_contexts_by_node(
   from extending a context beyond the Action3 boundary.
   """
   nodes_by_name, nodes_by_ref_id = build_reference_maps(all_nodes)
+  index_by_id = {id(node): index for index, node in enumerate(all_nodes)}
   dispatcher_targets, boundaries = collect_boundary_info(all_nodes, nodes_by_name, nodes_by_ref_id)
   contexts_by_node: dict[str, list[object]] = {}
 
@@ -349,19 +495,36 @@ def collect_contexts_by_node(
       candidate = nodes_by_name.get(current)
       if candidate is None:
         continue
-      for target in iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code=False):
+      node_index = index_by_id.get(id(candidate))
+      if node_index is not None and include_code:
+        weak_noncode_targets = _weak_noncode_targets(candidate, all_nodes, node_index, nodes_by_name, nodes_by_ref_id)
+        noncode_edges = _noncode_edges_with_ref_calls(candidate, all_nodes, node_index, nodes_by_name, nodes_by_ref_id)
+        weak_code_targets = _weak_code_targets(candidate, all_nodes, node_index, nodes_by_name, nodes_by_ref_id)
+        code_edges = _code_edges_with_ref_calls(candidate, all_nodes, node_index, nodes_by_name, nodes_by_ref_id)
+      else:
+        weak_noncode_targets = set()
+        noncode_edges = iter_reference_edges(candidate, nodes_by_name, nodes_by_ref_id, include_code=False)
+        weak_code_targets = set()
+        code_edges = iter(())
+
+      for target in noncode_edges:
         if (
           target in boundaries and target in dispatcher_targets and target not in dispatcher_targets.get(current, set())
         ):
           # Plain (non-callback) dependency into a dispatcher
           # boundary must not carry context into it.
           continue
-        stack.append((target, current_context))
+        target_context = current_context
+        if target in weak_noncode_targets and isinstance(current_context, CallbackUsage):
+          target_context = replace(current_context, weak=True)
+        stack.append((target, target_context))
+
       if include_code:
-        # Code references are switch calls: a target invoked by *current*
-        # inherits its context even when it is a dispatcher boundary.
-        for target in iter_code_reference_edges(candidate, nodes_by_name, nodes_by_ref_id):
-          stack.append((target, current_context))
+        for target in code_edges:
+          target_context = current_context
+          if target in weak_code_targets and isinstance(current_context, CallbackUsage):
+            target_context = replace(current_context, weak=True)
+          stack.append((target, target_context))
 
   for node in all_nodes:
     if node.kind != "Action3":

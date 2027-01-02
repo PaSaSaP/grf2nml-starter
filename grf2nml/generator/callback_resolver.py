@@ -35,7 +35,8 @@ class CallbackUsage:
   ``callback_id`` jest None dla użyć niezwiązanych z konkretnym callbackiem
   (np. graphics default, mapy kontekstowe), wtedy nazwa pochodzi z ``name``.
   ``feature`` określa feature Action3, w którym użycie wystąpiło.
-  ``weak`` oznacza kontekst cargo-related pochodzący z map Action3.
+  ``weak`` oznacza nieautorytatywny kontekst z map Action3 lub wywołania
+  ``ref_*()`` wewnątrz switcha.
   """
 
   source: str

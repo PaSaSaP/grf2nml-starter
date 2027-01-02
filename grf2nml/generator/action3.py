@@ -45,6 +45,7 @@ from .action3_analysis import (
   feature_abbreviation,
   is_current_callback_expression,
   iter_reference_edges,
+  iter_reference_edges_with_calls,
   object_type_for_node,
   parse_eval,
   plan_callback_name_seeds,
