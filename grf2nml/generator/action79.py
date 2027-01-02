@@ -523,7 +523,7 @@ def _get_label_number(node: Node) -> int | None:
       value = positional[0]
       if isinstance(value, int) and not isinstance(value, bool):
         return value
-  except Exception:
+  except RuntimeError:
     pass
   return None
 
@@ -545,7 +545,7 @@ def _get_label_text(node: Node) -> str:
       if isinstance(value, bytes):
         return value.decode("latin-1", errors="replace")
       return str(value)
-  except Exception:
+  except RuntimeError:
     pass
   return ""
 

@@ -54,7 +54,7 @@ try:
     ),
   )
   HOUSE_REGISTRY = REGISTRY.get("FEAT_HOUSES")
-except Exception:  # pragma: no cover
+except RuntimeError:  # pragma: no cover
   pass
 
 __all__ = ["HOUSE_REGISTRY"]

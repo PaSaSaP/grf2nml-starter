@@ -449,6 +449,21 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
     self.assertIn("50 .. 100: ref_high;", output)
     self.assertIn("Overlapping percentage ranges", output)
 
+    for code in (
+      "TEMP[0x100] = 1\\nvar(0x9C)",
+      "TEMP[0x100] = 1; var(0x9C)",
+    ):
+      with self.subTest(code=code):
+        multiline_pct = make_node(
+          "ref_113_6 = Switch(feature=INDUSTRY, ref_id=113, "
+          f"related_scope=False, code='{code}', "
+          "ranges={(0, 0x7F): ref_low, (0xA0, 0xFF): ref_high}, default=ref_mid)"
+        )
+        output = generate_switch(multiline_pct)
+        self.assertIn("[STORE_TEMP(1, 0x100), transported_last_month_pct(CARGO_OUTPUT_1)]", output)
+        self.assertIn("0 .. 50: ref_low;", output)
+        self.assertIn("63 .. 100: ref_high;", output)
+
   def test_optimizes_cmpu_used_results(self) -> None:
     cases = [
       ("{0: ref_less}", "less", "a < b", "1: ref_less;", "ref_other;"),

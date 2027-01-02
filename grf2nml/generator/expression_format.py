@@ -1698,7 +1698,7 @@ def extract_nested_register_assignments_ast(expression: str, var_placeholders: d
     result_expr = format_load_addresses(
       unescape_python_keywords(unparse_preserving_hex(transformed_expr, transformed_tree))
     )
-  except Exception:
+  except RuntimeError:
     return expression, [], False, False
 
   formatted_stores = []

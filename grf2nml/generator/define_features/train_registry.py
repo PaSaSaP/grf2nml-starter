@@ -67,7 +67,7 @@ try:
     ),
   )
   TRAIN_REGISTRY = REGISTRY.get("FEAT_TRAINS")
-except Exception:  # pragma: no cover
+except RuntimeError:  # pragma: no cover
   pass
 
 __all__ = ["TRAIN_REGISTRY"]

@@ -434,7 +434,7 @@ def _sprite_ref_to_action1_deps(
           try:
             c_args = NodeArguments(candidate).normalized
             c_feature = normalize_feature_name(c_args.get("feature", "UNKNOWN"))
-          except Exception:
+          except RuntimeError:
             logger.debug("Skipping Action1 candidate with invalid arguments", exc_info=True)
             continue
           if candidate.line >= layout_line:
