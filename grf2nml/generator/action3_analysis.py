@@ -232,10 +232,6 @@ def iter_reference_edges(
     code_ast = code_ast_from_node(node)
     if code_ast is not None:
       yield from reference_targets_in_ast(code_ast, nodes_by_name, nodes_by_ref_id)
-    else:
-      code = code_from_node(node)
-      if code:
-        yield from reference_targets_in_text(code, nodes_by_name, nodes_by_ref_id)
 
 
 def iter_code_reference_edges(
@@ -925,8 +921,6 @@ def collect_object_callback_names(
     code_ast = code_ast_from_node(node)
     if code_ast is not None:
       referenced |= extract_names_from_ast(code_ast)
-    else:
-      referenced |= extract_names_from_code(code_from_node(node))
     args_node = NodeArguments(node).raw
     ranges_node = args_node.get("ranges")
     if isinstance(ranges_node, ast.Dict):

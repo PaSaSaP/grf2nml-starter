@@ -8,6 +8,8 @@ from grf2nml.parser import Node, parse_file
 from grf2nml.generator import (
   generate_node,
   generate_switch,
+  optimize_comparison_switch,
+  parse_comparison_call,
 )
 
 
@@ -487,6 +489,20 @@ class GenerateIndustryTileDefineTests(unittest.TestCase):
       self.assertIn(optimized_range, output)
       self.assertIn(default_text, output)
       self.assertNotIn("? 0 :", output)
+
+  def test_text_comparison_optimizer_compatibility_api(self) -> None:
+    self.assertEqual(parse_comparison_call("cmpu(a, b)"), ("cmpu", "a", "b"))
+
+    optimized = optimize_comparison_switch(
+      "cmpu(a, b)",
+      [(ast.Constant(value=0), "ref_less;")],
+      ast.Name(id="ref_other", ctx=ast.Load()),
+    )
+
+    self.assertIsNotNone(optimized)
+    self.assertEqual(optimized[0], "(a < b)")
+    self.assertEqual(optimized[1], [("1", "ref_less;")])
+    self.assertEqual(optimized[2], "ref_other;")
 
   def test_keeps_ternary_for_0_and_2_or_all_results(self) -> None:
     for ranges_text in ("{0: ref_less, 1: ref_equal, 2: ref_greater}",):

@@ -82,6 +82,19 @@ class SwitchASTStoreIntegrationTests(unittest.TestCase):
     self.assertIn("[STORE_TEMP(5, 0x01), LOAD_TEMP(0x80) == LOAD_TEMP(0x81)]", code)
     self.assertNotIn("TEMP[0x01] =", code)
 
+  def test_comparison_optimization_preserves_prior_store_and_source_hex(self) -> None:
+    source = (
+      "ref_1 = Switch(feature=FEAT_INDUSTRIES, ref_id=1, related_scope=False, "
+      "code='TEMP[0x01] = 0x2A\\ncmpu(0x2A, 0x2B)', "
+      "ranges={0: CB(1)}, default=CB(0))"
+    )
+    output = _convert(source)
+    code = _code_without_original_expression(output)
+
+    self.assertIn("[STORE_TEMP(42 /* 0x2A */, 0x01), 0x2A < 0x2B]", code)
+    self.assertIn("1: return 1;", code)
+    self.assertIn("return 0;", code)
+
   def test_plain_expression_store_and_final_expression_keep_sequence_order(self) -> None:
     output = _convert(_switch("TEMP[0x80] == 1\nTEMP[0x01] = 2\nTEMP[0x81] == 3"))
     code = _code_without_original_expression(output)

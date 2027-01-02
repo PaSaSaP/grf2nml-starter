@@ -9,7 +9,7 @@ from .callback_results import apply_callback_return_codes
 from .callback_resolver import SwitchCallbackContext, resolve_context_names
 from .loader import CALLBACK_RESOLVER
 from .comments import normalize_feature_name
-from .expressions import format_switch_expression, format_switch_expression_ast
+from .expressions import format_switch_expression_ast
 from .references import resolve_action2_name
 from .switches import switch_return_value
 from .switch_modify_sprites import apply_random_switch_modifications

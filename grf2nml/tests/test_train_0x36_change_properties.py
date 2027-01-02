@@ -45,6 +45,16 @@ class Train036Tests(unittest.TestCase):
       output = convert_source(self._source(prop_id))
       self.assertIn(f"{name}: cb_", output, msg=f"prop 0x{prop_id:02X}")
 
+  def test_getbits_dispatcher_matches_equivalent_integer_literals(self) -> None:
+    source = self._source(0x07).replace(
+      "getbits(extra_callback_info1, 0, 8)",
+      "getbits(extra_callback_info1, (0x00), 0x08)",
+    )
+
+    output = convert_source(source)
+
+    self.assertIn("loading_speed: cb_", output)
+
   def test_invalid_subdispatcher_code_keeps_todo(self) -> None:
     source = (
       "sub = Switch(feature=TRAIN, ref_id=1, related_scope=False, code='1', ranges={0x07: target}, default=CB(0))\n"

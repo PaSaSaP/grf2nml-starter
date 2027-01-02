@@ -35,23 +35,20 @@ def is_change_properties_subdispatcher(code_node: ast.AST | None) -> bool:
       return False
     code_node = code_node.body[-1].value
   if isinstance(code_node, ast.Constant) and isinstance(code_node.value, str):
-    text = code_node.value.strip()
-    if text == "extra_callback_info1_byte":
-      return True
-    try:
-      parsed = ast.parse(text, mode="eval").body
-    except SyntaxError:
-      return False
-    code_node = parsed
-  try:
-    text = ast.unparse(code_node)
-  except (ValueError, TypeError):
+    return code_node.value.strip() == "extra_callback_info1_byte"
+  if isinstance(code_node, ast.Name):
+    return code_node.id == "extra_callback_info1_byte"
+  if not (
+    isinstance(code_node, ast.Call)
+    and isinstance(code_node.func, ast.Name)
+    and code_node.func.id == "getbits"
+    and len(code_node.args) == 3
+    and not code_node.keywords
+    and isinstance(code_node.args[0], ast.Name)
+    and code_node.args[0].id == "extra_callback_info1"
+  ):
     return False
-  normalized = "".join(text.split())
-  return normalized in {
-    "extra_callback_info1_byte",
-    "getbits(extra_callback_info1,0,8)",
-  }
+  return ast_integer(code_node.args[1]) == 0 and ast_integer(code_node.args[2]) == 8
 
 
 def change_property_callback_name(prop_id: int | None, *, purchase: bool = False) -> str | None:

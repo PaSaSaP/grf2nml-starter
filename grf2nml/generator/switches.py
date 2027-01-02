@@ -25,7 +25,6 @@ from .expressions import (
   action2_variable_feature,
   constant_context_for_expression,
   format_pseudo_operator,
-  format_switch_expression,
   format_switch_expression_ast,
   global_constant_name,
   split_expression_arguments,
@@ -37,12 +36,7 @@ from .switch_modify_sprites import (
 )
 from .callback_results import apply_callback_return_codes
 from .references import resolve_action2_name
-from .switch_code import (
-  SwitchCodeParseError,
-  parse_switch_code,
-  switch_code_has_store_ast,
-  switch_code_parts,
-)
+from .switch_code import SwitchCodeParseError, parse_switch_code, switch_code_has_store_ast, switch_code_parts
 from .switch_expression_serializer import serialize_switch_expression
 from .variable_sizes import resolve_size_override_set
 from ..cargotable import coerce_cargo_table, resolve_cargo_label
@@ -223,7 +217,7 @@ def parse_comparison_call(code: str) -> tuple[str, str, str] | None:
   return operator, left, right
 
 
-def _parse_comparison_call_ast(code: ast.AST, source_code: str | None = None) -> tuple[str, str, str] | None:
+def _parse_comparison_call_ast(code: ast.AST) -> tuple[ast.Call, ast.expr, ast.expr] | None:
   if not (
     isinstance(code, ast.Call)
     and isinstance(code.func, ast.Name)
@@ -232,29 +226,24 @@ def _parse_comparison_call_ast(code: ast.AST, source_code: str | None = None) ->
     and not code.keywords
   ):
     return None
-  left_source = ast.get_source_segment(source_code, code.args[0]) if source_code else None
-  right_source = ast.get_source_segment(source_code, code.args[1]) if source_code else None
-  left = format_pseudo_operator(left_source or serialize_switch_expression(code.args[0], source_code or ""))
-  right = format_pseudo_operator(right_source or serialize_switch_expression(code.args[1], source_code or ""))
-  return code.func.id.lower(), left, right
+  return code, code.args[0], code.args[1]
 
 
-def optimize_comparison_switch(
-  code: str | ast.AST,
+def _optimize_comparison_switch_ast(
+  code: ast.AST,
   range_entries: list[tuple[ast.AST, str]],
   default_node: ast.AST | None,
   nodes_by_name: dict[str, Node] | None = None,
   action2_by_ref_id: dict[int, list[str]] | None = None,
   object_new_names: dict[str, str] | None = None,
-  source_code: str | None = None,
-) -> tuple[str, list[tuple[str, str]], str | None] | None:
-  parsed = _parse_comparison_call_ast(code, source_code) if isinstance(code, ast.AST) else parse_comparison_call(code)
+) -> tuple[ast.expr, list[tuple[str, str]], str | None] | None:
+  parsed = _parse_comparison_call_ast(code)
   if parsed is None:
     return None
   if isinstance(default_node, ast.Constant) and default_node.value is None:
     return None
 
-  _, left, right = parsed
+  comparison_call, left, right = parsed
   default_target = (
     switch_return_value(
       default_node,
@@ -286,23 +275,23 @@ def optimize_comparison_switch(
     return None
 
   candidates_by_used = {
-    frozenset({0}): ((f"({left} < {right})", {0}, {1, 2}),),
-    frozenset({1}): ((f"({left} == {right})", {1}, {0, 2}),),
-    frozenset({2}): ((f"({left} > {right})", {2}, {0, 1}),),
-    frozenset({0, 1}): ((f"({left} <= {right})", {0, 1}, {2}),),
-    frozenset({1, 2}): ((f"({left} >= {right})", {1, 2}, {0}),),
+    frozenset({0}): ((ast.Lt, {0}, {1, 2}),),
+    frozenset({1}): ((ast.Eq, {1}, {0, 2}),),
+    frozenset({2}): ((ast.Gt, {2}, {0, 1}),),
+    frozenset({0, 1}): ((ast.LtE, {0, 1}, {2}),),
+    frozenset({1, 2}): ((ast.GtE, {1, 2}, {0}),),
   }
   candidates = candidates_by_used.get(frozenset(explicit_results))
   if candidates is None:
     candidates = (
-      (f"({left} < {right})", {0}, {1, 2}),
-      (f"({left} == {right})", {1}, {0, 2}),
-      (f"({left} <= {right})", {0, 1}, {2}),
-      (f"({left} >= {right})", {1, 2}, {0}),
-      (f"({left} > {right})", {2}, {0, 1}),
+      (ast.Lt, {0}, {1, 2}),
+      (ast.Eq, {1}, {0, 2}),
+      (ast.LtE, {0, 1}, {2}),
+      (ast.GtE, {1, 2}, {0}),
+      (ast.Gt, {2}, {0, 1}),
     )
 
-  for expression, true_results, false_results in candidates:
+  for operator_type, true_results, false_results in candidates:
     true_targets = {result_targets[result] for result in true_results}
     false_targets = {result_targets[result] for result in false_results}
     if not targets_equal(true_targets) or not targets_equal(false_targets):
@@ -325,9 +314,77 @@ def optimize_comparison_switch(
     if true_target is None and false_target is not None:
       continue
 
+    expression = ast.Compare(
+      left=copy.deepcopy(left),
+      ops=[operator_type()],
+      comparators=[copy.deepcopy(right)],
+    )
+    ast.copy_location(expression, comparison_call)
+    ast.copy_location(expression.ops[0], comparison_call)
+    expression._switch_parenthesized = True
+    ast.fix_missing_locations(expression)
     return expression, optimized_ranges, optimized_default
 
   return None
+
+
+def optimize_comparison_switch(
+  code: str | ast.AST,
+  range_entries: list[tuple[ast.AST, str]],
+  default_node: ast.AST | None,
+  nodes_by_name: dict[str, Node] | None = None,
+  action2_by_ref_id: dict[int, list[str]] | None = None,
+  object_new_names: dict[str, str] | None = None,
+  source_code: str | None = None,
+) -> tuple[str, list[tuple[str, str]], str | None] | None:
+  """Compatibility adapter returning the former formatted expression string."""
+
+  if isinstance(code, str):
+    parsed_text = parse_comparison_call(code)
+    if parsed_text is None:
+      return None
+    try:
+      code_ast = _effective_expression_ast(parse_switch_code(code))
+    except SwitchCodeParseError:
+      return None
+    if code_ast is None:
+      return None
+    _, left_text, right_text = parsed_text
+    code = code_ast
+  else:
+    parsed_ast = _parse_comparison_call_ast(code)
+    if parsed_ast is None:
+      return None
+    _comparison_call, left, right = parsed_ast
+    left_text = format_pseudo_operator(
+      ast.get_source_segment(source_code, left)
+      or serialize_switch_expression(left, source_code or "")
+    )
+    right_text = format_pseudo_operator(
+      ast.get_source_segment(source_code, right)
+      or serialize_switch_expression(right, source_code or "")
+    )
+
+  optimized = _optimize_comparison_switch_ast(
+    code,
+    range_entries,
+    default_node,
+    nodes_by_name,
+    action2_by_ref_id,
+    object_new_names,
+  )
+  if optimized is None:
+    return None
+  expression, optimized_ranges, optimized_default = optimized
+  operator_symbols = {
+    ast.Lt: "<",
+    ast.Eq: "==",
+    ast.Gt: ">",
+    ast.LtE: "<=",
+    ast.GtE: ">=",
+  }
+  operator = operator_symbols[type(expression.ops[0])]
+  return f"({left_text} {operator} {right_text})", optimized_ranges, optimized_default
 
 
 def rewrite_industry_var_64_switch(
@@ -639,13 +696,6 @@ def _map_label_range_key(
     fallback=switch_range_key(ast.Constant(high), context),
   )
   return f"{low_text} .. {high_text}"
-
-
-def _parse_switch_code_ast(code: str, ctx: _SwitchContext, node: Node) -> ast.Module | None:
-  try:
-    return parse_switch_code(code, switch_name=ctx.original_switch_name, line=node.line)
-  except SwitchCodeParseError:
-    return None
 
 
 def _effective_expression_ast(code_ast: ast.Module | None) -> ast.AST | None:
@@ -1121,14 +1171,13 @@ def generate_switch_impl(inputs) -> str:
   optimized = (
     None
     if modify_sprites
-    else optimize_comparison_switch(
+    else _optimize_comparison_switch_ast(
       _effective_expression_ast(final_ast) or final_ast,
       ast_range_entries,
       ctx.default_node,
       ctx.action2_nodes_by_name,
       ctx.action2_by_ref_id,
       ctx.object_new_names,
-      source_code=effective_source_text,
     )
   )
 
@@ -1136,35 +1185,22 @@ def generate_switch_impl(inputs) -> str:
   optimized_range_entries: list[tuple[str, str]] | None = None
   optimized_default: str | None = None
   if optimized is not None:
-    expression, optimized_range_entries, optimized_default = optimized
-    optimized_ast = _parse_switch_code_ast(expression, ctx, node)
-    if optimized_ast is not None:
-      expression, expression_todo = format_switch_expression_ast(
-        optimized_ast,
-        ctx.feat_feature,
-        callback_variable_contexts=ctx.callback_variable_contexts,
-        cargo_labels=ctx.cargo_labels,
-        variable_feature=ctx.variable_feature,
-        variable_index=ctx.variable_index,
-        action2_tables=ctx.action2_tables,
-        format_store_condition=ctx.store_condition,
-        acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
-        production_cargo_ids=ctx.expr_production_cargo_ids,
-        original_code=expression,
-      )
-    else:
-      expression, expression_todo = format_switch_expression(
-        expression,
-        ctx.feat_feature,
-        callback_variable_contexts=ctx.callback_variable_contexts,
-        cargo_labels=ctx.cargo_labels,
-        variable_feature=ctx.variable_feature,
-        variable_index=ctx.variable_index,
-        action2_tables=ctx.action2_tables,
-        format_store_condition=ctx.store_condition,
-        acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
-        production_cargo_ids=ctx.expr_production_cargo_ids,
-      )
+    optimized_expression, optimized_range_entries, optimized_default = optimized
+    optimized_module = _replace_last_expression(final_ast, optimized_expression)
+    expression, expression_todo = format_switch_expression_ast(
+      optimized_module,
+      ctx.feat_feature,
+      callback_variable_contexts=ctx.callback_variable_contexts,
+      cargo_labels=ctx.cargo_labels,
+      variable_feature=ctx.variable_feature,
+      variable_index=ctx.variable_index,
+      action2_tables=ctx.action2_tables,
+      format_store_condition=ctx.store_condition,
+      acceptance_cargo_ids=ctx.expr_acceptance_cargo_ids,
+      production_cargo_ids=ctx.expr_production_cargo_ids,
+      original_code=effective_source_text or ctx.original_code,
+      source_code_for_literals=code_source if effective_source_text is None else None,
+    )
     range_entries = optimized_range_entries or []
   else:
     if final_ast is not None:
