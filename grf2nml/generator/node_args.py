@@ -39,7 +39,7 @@ class SwitchArgs(BaseArgs, total=False):
   """Argumenty węzła `Switch` odczytywane przez `get_arguments()`."""
 
   related_scope: bool
-  code: str
+  code: ast.Module | None
   code_ast: ast.Module | None
   original_code: str
   code_error: str | None

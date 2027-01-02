@@ -466,7 +466,8 @@ class _SwitchContext:
   switch_name: str
   original_switch_name: str
   line: int
-  code: str
+  code: ast.Module | None
+  code_text: str
   code_ast: ast.Module | None
   original_code: str
   code_error: str | None
@@ -653,7 +654,7 @@ def _refresh_switch_code_ast(ctx: _SwitchContext, node: Node) -> None:
   if ctx.code_non_string:
     return
   try:
-    ctx.code_ast = parse_switch_code(ctx.code, switch_name=ctx.original_switch_name, line=node.line)
+    ctx.code_ast = parse_switch_code(ctx.code_text, switch_name=ctx.original_switch_name, line=node.line)
     ctx.code_error = None
   except SwitchCodeParseError as exc:
     ctx.code_error = str(exc)
@@ -707,7 +708,7 @@ def _build_switch_context(
   _switch_args: SwitchArgs = {
     "feature": normalize_feature_name(args.get("feature", "UNKNOWN")),
     "related_scope": args.get("related_scope") is True,
-    "code": original_code,
+    "code": code_ast,
     "code_ast": code_ast,
     "original_code": original_code,
     "code_error": code_error,
@@ -723,7 +724,7 @@ def _build_switch_context(
   switch_name = (
     object_new_names.get(original_switch_name, original_switch_name) if object_new_names else original_switch_name
   )
-  code = _switch_args.get("code", "")
+  code = original_code if not code_non_string else ""
   store_condition = is_store_condition(code)
 
   return _SwitchContext(
@@ -732,7 +733,8 @@ def _build_switch_context(
     switch_name=switch_name,
     original_switch_name=original_switch_name,
     line=node.line,
-    code=code,
+    code=code_ast,
+    code_text=code,
     code_ast=code_ast,
     original_code=original_code,
     code_error=code_error,
@@ -771,7 +773,7 @@ def _process_ranges(
   range_entries: list[tuple[str, str]] = []
   switch_notes: list[str] = []
   switch_ranges: list[tuple[int, int]] | None = None
-  code = ctx.code
+  code = ctx.code_text
   effective_code = code
   effective_ast: ast.Module | None = _parse_switch_code_ast(code, ctx, node)
   effective_expression: ast.AST | str = _effective_expression_ast(effective_ast) or effective_code
@@ -981,7 +983,7 @@ def _switch_location_header(ctx: _SwitchContext) -> str:
 
 
 def _invalid_switch_output(ctx: _SwitchContext, node: Node) -> str:
-  original = "<non-string>" if ctx.code_non_string else (ctx.code or "")
+  original = "<non-string>" if ctx.code_non_string else (ctx.code_text or "")
   lines = [
     _switch_location_header(ctx),
     f"// TODO: Switch code could not be formatted: {ctx.code_error or 'unknown error'}",
@@ -1104,12 +1106,12 @@ def generate_switch_impl(inputs) -> str:
       modification for modification in modify_sprites if modification.get("offset") == SWITCH_CODE_OFFSET
     ]
     if code_modifications:
-      ctx.code, code_notes = apply_code_modifications(ctx.code, code_modifications)
-      ctx.store_condition = is_store_condition(ctx.code)
+      ctx.code_text, code_notes = apply_code_modifications(ctx.code_text, code_modifications)
+      ctx.store_condition = is_store_condition(ctx.code_text)
 
   if inputs.all_nodes is not None and inputs.node_index is not None:
-    ctx.code = _resolve_switch_call_references(
-      ctx.code,
+    ctx.code_text = _resolve_switch_call_references(
+      ctx.code_text,
       node,
       inputs.all_nodes,
       inputs.node_index,

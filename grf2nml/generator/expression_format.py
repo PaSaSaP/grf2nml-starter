@@ -9,6 +9,8 @@ from .expression_utils import (
 
 import ast
 
+from .switch_expression_serializer import serialize_switch_expression
+
 import copy
 
 import re
@@ -416,10 +418,8 @@ def format_switch_expression_ast(
   if not isinstance(code_ast, ast.AST):
     return str(code_ast), "// TODO: Cannot convert non-string switch expression"
 
+  # Preserve comments and NML pseudo-syntax through the existing text path.
   if original_code is not None:
-    # Keep the source spelling for constants/parentheses; the AST is used by
-    # callers for decisions and for store extraction, not as a replacement
-    # for the NML formatter's source-aware spelling rules.
     return format_switch_expression(
       original_code,
       feat_feature,
@@ -436,11 +436,9 @@ def format_switch_expression_ast(
       production_cargo_ids,
     )
 
-  source = ""
-  expression_text = unparse_preserving_hex(source, code_ast)
-  expression_text = unescape_python_keywords(expression_text)
+  serialized = serialize_switch_expression(code_ast, "")
   return format_switch_expression(
-    expression_text,
+    serialized,
     feat_feature,
     switch_ranges,
     default_range_exists,
